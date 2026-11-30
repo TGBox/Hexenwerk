@@ -1,0 +1,13 @@
+[package]
+name = "Hexenwerk"
+version = "0.1.0"
+edition = "2021"
+description = "A Rust based Hexen Heretic adaptation."
+
+[dependencies]
+eframe = "0.31"
+egui = "0.31"
+
+[[bin]]
+name = "Hexenwerk"
+path = "src/main.rs"
