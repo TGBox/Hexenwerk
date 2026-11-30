@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 use bevy::prelude::*;
 
 use crate::domain::collision::CollisionWorld;
-use crate::domain::level::RoomDefinition;
+use crate::domain::combat::ManaPoolKind;
+use crate::domain::level::{PropVisualKind, RoomDefinition};
+use crate::game::combat::{CombatTarget, ManaPickup};
 use crate::game::state::{ActiveRoom, RoomScoped, StartupPhase, VisualMode};
 use crate::game::visuals::{create_tiled_cuboid_mesh, FlickerLight, VisualRegistry};
 
@@ -94,7 +96,26 @@ fn load_sanctuary_hub(
     }
 
     for prop in &definition.props {
-        registry.spawn_dual_prop(&mut commands, prop, *visual_mode);
+        let entity = registry.spawn_dual_prop(&mut commands, prop, *visual_mode);
+        let pos = Vec3::from_array(prop.position);
+        match prop.kind {
+            PropVisualKind::RuneTargetDummy => {
+                commands
+                    .entity(entity)
+                    .insert(CombatTarget::new_training_dummy(pos, prop.scale));
+            }
+            PropVisualKind::ManaCrystalBlue => {
+                commands
+                    .entity(entity)
+                    .insert(ManaPickup::new(ManaPoolKind::Blue, 25, pos));
+            }
+            PropVisualKind::ManaCrystalGreen => {
+                commands
+                    .entity(entity)
+                    .insert(ManaPickup::new(ManaPoolKind::Green, 25, pos));
+            }
+            _ => {}
+        }
     }
 
     let collision = CollisionWorld::from_room(&definition);

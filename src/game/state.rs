@@ -3,6 +3,7 @@
 use bevy::prelude::*;
 
 use crate::domain::collision::CollisionWorld;
+use crate::domain::combat::{PlayerClass, PlayerCombatState};
 use crate::domain::level::RoomDefinition;
 
 /// Startup system ordering sets so registry, room loading, and player spawning run sequentially.
@@ -81,6 +82,57 @@ pub struct WeaponBobState {
     pub phase: f32,
     /// Normalized movement speed intensity (`0.0..1.0`).
     pub intensity: f32,
+}
+
+/// Active player combat state wrapped as a Bevy resource.
+#[derive(Resource, Debug, Clone)]
+pub struct PlayerCombat(pub PlayerCombatState);
+
+impl Default for PlayerCombat {
+    fn default() -> Self {
+        Self(PlayerCombatState::new(PlayerClass::IronPriest))
+    }
+}
+
+/// Transient camera shake, hitmarker, muzzle flash, and combat notice state.
+#[derive(Resource, Debug, Default, Clone)]
+pub struct CombatFeedbackState {
+    /// Decaying camera trauma in `0.0..=1.0`.
+    pub camera_trauma: f32,
+    /// Accumulated oscillation phase for smooth camera shake.
+    pub shake_time: f32,
+    /// Remaining hitmarker highlight duration in seconds.
+    pub hitmarker_timer: f32,
+    /// Whether the most recent hit eliminated a target.
+    pub hitmarker_kill: bool,
+    /// Damage value of the most recent hit.
+    pub last_hit_damage: Option<i32>,
+    /// Remaining muzzle/cast light flash duration in seconds.
+    pub muzzle_flash_timer: f32,
+    /// Transient localized German combat notice (e.g. insufficient mana or target felled).
+    pub combat_notice: Option<String>,
+    /// Remaining display duration for `combat_notice` in seconds.
+    pub combat_notice_timer: f32,
+}
+
+impl CombatFeedbackState {
+    /// Adds decaying trauma clamped to `0.0..=1.0`.
+    pub fn add_trauma(&mut self, amount: f32) {
+        self.camera_trauma = (self.camera_trauma + amount.max(0.0)).clamp(0.0, 1.0);
+    }
+
+    /// Records a hit confirmation for crosshair hitmarker and damage readout.
+    pub fn register_hit(&mut self, damage: i32, killed: bool) {
+        self.hitmarker_timer = if killed { 0.34 } else { 0.22 };
+        self.hitmarker_kill = killed;
+        self.last_hit_damage = Some(damage);
+    }
+
+    /// Displays a transient localized German combat notice.
+    pub fn set_notice(&mut self, text: impl Into<String>, secs: f32) {
+        self.combat_notice = Some(text.into());
+        self.combat_notice_timer = secs.max(0.1);
+    }
 }
 
 /// Marker for entities tied to the currently loaded room.

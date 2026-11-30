@@ -84,6 +84,11 @@
         (id: "portal_frame_catacombs", kind: PortalFrame, position: (-11.0, 0.25, 1.5), scale: 1.25),
         (id: "portal_frame_belfry", kind: PortalFrame, position: (11.0, 0.25, 1.5), scale: 1.25),
         (id: "portal_frame_boss", kind: PortalFrame, position: (0.0, 1.40, -12.6), scale: 1.45),
+
+        // Training target dummies for M2 combat testing in the Sanctuary Hub
+        (id: "training_dummy_left", kind: RuneTargetDummy, position: (-2.5, 0.0, 1.2), scale: 1.0),
+        (id: "training_dummy_right", kind: RuneTargetDummy, position: (2.5, 0.0, 1.2), scale: 1.0),
+        (id: "training_dummy_dais", kind: RuneTargetDummy, position: (0.0, 1.40, -6.4), scale: 1.05),
     ],
     portals: [
         (
