@@ -1,0 +1,40 @@
+//! Bevy 0.20 game plugins, presentation systems, and user interface.
+
+pub mod hud;
+pub mod level_loader;
+pub mod player;
+pub mod state;
+pub mod visuals;
+
+use bevy::prelude::*;
+
+use crate::game::hud::HudPlugin;
+use crate::game::level_loader::LevelPlugin;
+use crate::game::player::PlayerPlugin;
+use crate::game::state::{
+    AppState, InteractionHint, PortalNotice, StartupPhase, VisualMode, WeaponBobState,
+};
+use crate::game::visuals::VisualsPlugin;
+
+/// Root Bevy plugin registering all Hexenwerk systems and resources.
+pub struct HexenwerkPlugin;
+
+impl Plugin for HexenwerkPlugin {
+    fn build(&self, app: &mut App) {
+        app.configure_sets(
+            Startup,
+            (
+                StartupPhase::Registry,
+                StartupPhase::Level,
+                StartupPhase::Player,
+            )
+                .chain(),
+        )
+        .init_state::<AppState>()
+        .init_resource::<VisualMode>()
+        .init_resource::<InteractionHint>()
+        .init_resource::<PortalNotice>()
+        .init_resource::<WeaponBobState>()
+        .add_plugins((VisualsPlugin, LevelPlugin, PlayerPlugin, HudPlugin));
+    }
+}

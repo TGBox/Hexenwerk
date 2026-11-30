@@ -1,20 +1,23 @@
-fn main() -> eframe::Result<()> {
-    let options = eframe::NativeOptions::default();
-    eframe::run_native(
-        "Hexenwerk",
-        options,
-        Box::new(|_cc| Ok(Box::new(HexenwerkApp::default()))),
-    )
-}
+//! Application entry point for Hexenwerk.
 
-#[derive(Default)]
-struct HexenwerkApp;
+use anyhow::Result;
+use bevy::prelude::*;
+use bevy::window::WindowResolution;
 
-impl eframe::App for HexenwerkApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            ui.heading("Hexenwerk");
-            ui.label("Hallo aus Hexenwerk!");
-        });
-    }
+use hexenwerk::game::HexenwerkPlugin;
+
+fn main() -> Result<()> {
+    let mut app = App::new();
+    app.add_plugins(DefaultPlugins.set(WindowPlugin {
+        primary_window: Some(Window {
+            title: "Hexenwerk".to_string(),
+            resolution: WindowResolution::new(1280, 720),
+            ..default()
+        }),
+        ..default()
+    }))
+    .add_plugins(HexenwerkPlugin)
+    .run();
+
+    Ok(())
 }
