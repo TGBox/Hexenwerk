@@ -4,6 +4,7 @@ use std::path::Path;
 
 use hexenwerk::domain::collision::{CollisionWorld, CylinderCollider};
 use hexenwerk::domain::combat::{ray_intersect_cylinder, TargetCylinder};
+use hexenwerk::domain::enemy::EnemyKind;
 use hexenwerk::domain::level::{PropVisualKind, RoomDefinition};
 
 #[test]
@@ -112,4 +113,32 @@ fn sanctuary_hub_training_dummy_has_clear_line_of_sight_from_spawn() {
             "training dummy should not be occluded by walls"
         );
     }
+}
+
+#[test]
+fn wing_catacombs_loads_validates_and_contains_all_enemy_archetypes() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/rooms/wing_catacombs.ron");
+    let room = RoomDefinition::load_from_file(&path).expect("wing_catacombs.ron should be valid");
+
+    assert_eq!(room.id, "wing_catacombs");
+    assert_eq!(room.enemies.len(), 5);
+    for kind in EnemyKind::ALL {
+        assert!(
+            room.enemies.iter().any(|e| e.kind == kind),
+            "wing_catacombs must spawn enemy archetype {kind:?}"
+        );
+    }
+    assert!(room
+        .portals
+        .iter()
+        .any(|p| p.target_room == "sanctuary_hub" && p.required_seals == 0));
+
+    let world = CollisionWorld::from_room(&room);
+    let result = world.move_and_slide(
+        room.player_spawn,
+        [0.0, -5.0, 0.0],
+        CylinderCollider::default(),
+        1.0 / 60.0,
+    );
+    assert!(result.grounded, "catacombs spawn must rest on floor");
 }

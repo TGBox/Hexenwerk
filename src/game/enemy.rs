@@ -1,0 +1,284 @@
+//! Runtime enemy AI stepping, grounded/flying movement, and hostile projectiles.
+
+use bevy::prelude::*;
+
+use crate::domain::collision::CylinderCollider;
+use crate::domain::combat::{segment_hits_cylinder, TargetCylinder, WeaponId};
+use crate::domain::enemy::{enemy_spec, EnemyAttackKind, EnemyBrain, EnemyKind, EnemyStepInput};
+use crate::game::combat::{CombatTarget, SparkParticle};
+use crate::game::player::PlayerMotor;
+use crate::game::state::{ActiveRoom, AppState, CombatFeedbackState, PlayerCombat, VisualMode};
+use crate::game::visuals::VisualRegistry;
+
+const ENEMY_GRAVITY: f32 = 20.0;
+
+/// Plugin advancing enemy AI, movement, melee strikes, and hostile projectiles.
+pub struct EnemyPlugin;
+
+impl Plugin for EnemyPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (step_enemies, step_enemy_projectiles)
+                .chain()
+                .run_if(in_state(AppState::Playing)),
+        );
+    }
+}
+
+/// Active enemy AI controller and kinematic body state.
+#[derive(Component, Debug, Clone)]
+pub struct EnemyAgent {
+    /// Deterministic finite-state-machine brain.
+    pub brain: EnemyBrain,
+    /// Current velocity `[vx, vy, vz]` in m/s.
+    pub velocity: [f32; 3],
+    /// Kinematic collision cylinder matching the archetype spec.
+    pub collider: CylinderCollider,
+}
+
+impl EnemyAgent {
+    /// Creates an `EnemyAgent` initialized from `enemy_spec(kind)`.
+    #[must_use]
+    pub fn new(kind: EnemyKind, strafe_sign: f32) -> Self {
+        let spec = enemy_spec(kind);
+        Self {
+            brain: EnemyBrain::new(kind, strafe_sign),
+            velocity: [0.0, 0.0, 0.0],
+            collider: CylinderCollider {
+                radius: spec.radius,
+                height: spec.height,
+                step_height: 0.55,
+            },
+        }
+    }
+}
+
+/// Hostile projectile fired by ranged enemy archetypes.
+#[derive(Component, Debug, Clone)]
+pub struct EnemyProjectile {
+    /// Velocity vector in m/s.
+    pub velocity: Vec3,
+    /// Collision radius in meters.
+    pub radius: f32,
+    /// Damage applied to the player on impact.
+    pub damage: i32,
+    /// Remaining lifetime in seconds.
+    pub remaining_secs: f32,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn step_enemies(
+    mut commands: Commands,
+    time: Res<Time>,
+    active_room: Option<Res<ActiveRoom>>,
+    visual_mode: Res<VisualMode>,
+    registry: Res<VisualRegistry>,
+    mut player_combat: ResMut<PlayerCombat>,
+    mut feedback: ResMut<CombatFeedbackState>,
+    mut next_state: ResMut<NextState<AppState>>,
+    player_query: Query<&Transform, (With<PlayerMotor>, Without<EnemyAgent>)>,
+    mut enemy_query: Query<
+        (&mut EnemyAgent, &mut CombatTarget, &mut Transform),
+        Without<PlayerMotor>,
+    >,
+) {
+    let Some(room) = active_room else {
+        return;
+    };
+    let Ok(player_tf) = player_query.single() else {
+        return;
+    };
+
+    let dt = time.delta_secs().min(0.05);
+    let player_pos = player_tf.translation;
+    let player_eye = player_pos + Vec3::new(0.0, 1.45, 0.0);
+
+    for (mut agent, mut target, mut tf) in &mut enemy_query {
+        if !target.is_active() {
+            continue;
+        }
+        if target.hit_flash_timer > 0.0 {
+            agent.brain.alert();
+        }
+
+        let spec = enemy_spec(agent.brain.kind);
+        let enemy_eye = tf.translation + Vec3::new(0.0, spec.height * 0.72, 0.0);
+        let to_player = player_eye - enemy_eye;
+        let dist_eyes = to_player.length();
+        let has_los = if dist_eyes < 1e-4 {
+            true
+        } else {
+            room.collision
+                .raycast(enemy_eye.to_array(), to_player.to_array(), dist_eyes)
+                .is_none()
+        };
+
+        let out = agent.brain.step(EnemyStepInput {
+            self_pos: tf.translation.to_array(),
+            player_pos: player_pos.to_array(),
+            has_line_of_sight: has_los,
+            dt,
+        });
+
+        if spec.is_flying {
+            let delta = Vec3::from_array(out.desired_velocity) * dt;
+            let mut next = tf.translation + delta;
+            let center_y = spec.height * 0.5;
+            if room
+                .collision
+                .sphere_overlaps_solid([next.x, next.y + center_y, next.z], spec.radius * 0.85)
+            {
+                let try_x = Vec3::new(next.x, tf.translation.y, tf.translation.z);
+                let try_z = Vec3::new(tf.translation.x, tf.translation.y, next.z);
+                if !room.collision.sphere_overlaps_solid(
+                    [try_x.x, try_x.y + center_y, try_x.z],
+                    spec.radius * 0.85,
+                ) {
+                    next = try_x;
+                } else if !room.collision.sphere_overlaps_solid(
+                    [try_z.x, try_z.y + center_y, try_z.z],
+                    spec.radius * 0.85,
+                ) {
+                    next = try_z;
+                } else {
+                    next = tf.translation;
+                }
+            }
+            tf.translation = next;
+        } else {
+            agent.velocity[0] = out.desired_velocity[0];
+            agent.velocity[2] = out.desired_velocity[2];
+            agent.velocity[1] -= ENEMY_GRAVITY * dt;
+            let res = room.collision.move_and_slide(
+                tf.translation.to_array(),
+                agent.velocity,
+                agent.collider,
+                dt,
+            );
+            tf.translation = Vec3::from_array(res.position);
+            agent.velocity = res.velocity;
+        }
+
+        target.base_position = tf.translation;
+
+        let look_flat = Vec3::new(
+            player_pos.x - tf.translation.x,
+            0.0,
+            player_pos.z - tf.translation.z,
+        );
+        if look_flat.length_squared() > 1e-4 {
+            tf.rotation = Quat::from_rotation_y(look_flat.x.atan2(look_flat.z));
+        }
+
+        if out.perform_attack {
+            match spec.attack {
+                EnemyAttackKind::Melee { range } => {
+                    if tf.translation.distance(player_pos) <= range + 0.4 && has_los {
+                        let outcome = player_combat.0.take_damage(spec.damage);
+                        feedback.register_player_damage(0.36);
+                        if outcome.dead {
+                            next_state.set(AppState::Defeated);
+                            return;
+                        }
+                    }
+                }
+                EnemyAttackKind::Projectile { speed, radius } => {
+                    let spawn_pos =
+                        enemy_eye + to_player.normalize_or_zero() * (spec.radius + 0.25);
+                    let dir = (player_eye - spawn_pos).normalize_or_zero();
+                    let proj = registry.spawn_enemy_projectile_visual(
+                        &mut commands,
+                        spec.kind,
+                        spawn_pos,
+                        *visual_mode,
+                    );
+                    commands.entity(proj).insert(EnemyProjectile {
+                        velocity: dir * speed,
+                        radius,
+                        damage: spec.damage,
+                        remaining_secs: 4.0,
+                    });
+                }
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn step_enemy_projectiles(
+    mut commands: Commands,
+    time: Res<Time>,
+    active_room: Option<Res<ActiveRoom>>,
+    registry: Res<VisualRegistry>,
+    mut player_combat: ResMut<PlayerCombat>,
+    mut feedback: ResMut<CombatFeedbackState>,
+    mut next_state: ResMut<NextState<AppState>>,
+    player_query: Query<&Transform, (With<PlayerMotor>, Without<EnemyProjectile>)>,
+    mut projectiles: Query<(Entity, &mut Transform, &mut EnemyProjectile), Without<PlayerMotor>>,
+) {
+    let Some(room) = active_room else {
+        return;
+    };
+    let Ok(player_tf) = player_query.single() else {
+        return;
+    };
+
+    let dt = time.delta_secs().min(0.05);
+    let player_cyl = TargetCylinder {
+        feet: player_tf.translation.to_array(),
+        radius: 0.42,
+        height: 1.8,
+    };
+
+    for (entity, mut tf, mut proj) in &mut projectiles {
+        proj.remaining_secs -= dt;
+        if proj.remaining_secs <= 0.0 {
+            commands.entity(entity).despawn();
+            continue;
+        }
+
+        let start = tf.translation;
+        let end = start + proj.velocity * dt;
+        let delta = end - start;
+        let step_len = delta.length();
+        let wall_hit =
+            room.collision
+                .raycast(start.to_array(), delta.to_array(), step_len + proj.radius);
+        let max_t = wall_hit.unwrap_or(step_len);
+
+        let player_hit =
+            segment_hits_cylinder(start.to_array(), end.to_array(), proj.radius, player_cyl)
+                .filter(|&t| t <= max_t + proj.radius);
+
+        if let Some(hit_t) = player_hit {
+            let impact = start + delta.normalize_or_zero() * hit_t;
+            let outcome = player_combat.0.take_damage(proj.damage);
+            feedback.register_player_damage(0.28);
+            spawn_enemy_impact_sparks(&mut commands, &registry, impact);
+            commands.entity(entity).despawn();
+            if outcome.dead {
+                next_state.set(AppState::Defeated);
+                return;
+            }
+        } else if let Some(w_dist) = wall_hit {
+            let impact = start + delta.normalize_or_zero() * w_dist.min(step_len);
+            spawn_enemy_impact_sparks(&mut commands, &registry, impact);
+            commands.entity(entity).despawn();
+        } else {
+            tf.translation = end;
+        }
+    }
+}
+
+fn spawn_enemy_impact_sparks(commands: &mut Commands, registry: &VisualRegistry, position: Vec3) {
+    for i in 0..5 {
+        let angle = (i as f32 / 5.0) * std::f32::consts::TAU;
+        let spark = registry.spawn_spark_cube(commands, position, WeaponId::BaneTorch);
+        commands.entity(spark).insert(SparkParticle {
+            velocity: Vec3::new(angle.cos() * 2.5, 2.0, angle.sin() * 2.5),
+            remaining_secs: 0.25,
+            total_secs: 0.25,
+        });
+    }
+}

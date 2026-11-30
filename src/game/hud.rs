@@ -1,4 +1,4 @@
-//! German gothic HUD, class selection main menu, pause overlay, and 2D weapon viewmodel.
+//! German gothic HUD, class selection main menu, pause/defeated overlays, and 2D weapon viewmodel.
 
 use std::f32::consts::PI;
 
@@ -9,10 +9,10 @@ use bevy::ui::Pressed;
 use bevy::ui_widgets::{Activate, Button as UiButton};
 use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode};
 
-use crate::domain::combat::{weapon_spec, ManaPoolKind, PlayerClass};
+use crate::domain::combat::{weapon_spec_for_mode, ArtifactKind, ManaPoolKind, PlayerClass};
 use crate::game::state::{
-    ActiveRoom, AppState, CombatFeedbackState, InteractionHint, PlayerCombat, VisualMode,
-    WeaponBobState,
+    ActiveRoom, AppState, CombatFeedbackState, InteractionHint, PlayerCombat,
+    RoomTransitionRequest, VisualMode, WeaponBobState,
 };
 use crate::game::visuals::{Viewmodel2d, VisualRegistry};
 
@@ -31,6 +31,7 @@ const TEXT_MUTED: Color = Color::srgb(0.68, 0.65, 0.72);
 const HP_FILL: Color = Color::srgb(0.76, 0.18, 0.20);
 const BLUE_MANA_FILL: Color = Color::srgb(0.20, 0.56, 0.92);
 const GREEN_MANA_FILL: Color = Color::srgb(0.22, 0.76, 0.36);
+const OVERDRIVE_FILL: Color = Color::srgb(0.78, 0.36, 0.92);
 
 /// Plugin managing menus and in-game HUD overlays in German.
 pub struct HudPlugin;
@@ -44,6 +45,11 @@ impl Plugin for HudPlugin {
             .add_systems(OnExit(AppState::Playing), despawn_tagged::<PlayingHudRoot>)
             .add_systems(OnEnter(AppState::Paused), spawn_pause_menu)
             .add_systems(OnExit(AppState::Paused), despawn_tagged::<PauseMenuRoot>)
+            .add_systems(OnEnter(AppState::Defeated), spawn_defeated_menu)
+            .add_systems(
+                OnExit(AppState::Defeated),
+                despawn_tagged::<DefeatedMenuRoot>,
+            )
             .add_systems(
                 Update,
                 (
@@ -67,6 +73,12 @@ struct PlayingHudRoot;
 
 #[derive(Component)]
 struct PauseMenuRoot;
+
+#[derive(Component)]
+struct DefeatedMenuRoot;
+
+#[derive(Component)]
+struct RoomTitleText;
 
 #[derive(Component)]
 struct ModeBadgeText;
@@ -93,6 +105,9 @@ struct CrosshairNode;
 struct HitFeedbackText;
 
 #[derive(Component)]
+struct DamageFlashOverlay;
+
+#[derive(Component)]
 struct CombatClassText;
 
 #[derive(Component)]
@@ -113,6 +128,15 @@ struct GreenManaBarFill;
 #[derive(Component)]
 struct GreenManaValueText;
 
+#[derive(Component)]
+struct OverdriveBarFill;
+
+#[derive(Component)]
+struct OverdriveValueText;
+
+#[derive(Component)]
+struct ArtifactStripText;
+
 #[derive(Component, Clone, Copy)]
 struct WeaponSlotBox(usize);
 
@@ -122,7 +146,10 @@ struct WeaponSlotText(usize);
 #[derive(Component, Clone, Copy)]
 enum MenuAction {
     EnterSanctuary,
+    EnterCombatTrial,
     ResumeGame,
+    RetryCurrentRoom,
+    ReturnToSanctuary,
     SelectClass(PlayerClass),
     ToggleClass,
     ToggleVisualMode,
@@ -172,7 +199,7 @@ fn spawn_main_menu(
                     flex_direction: FlexDirection::Column,
                     align_items: AlignItems::Center,
                     padding: UiRect::all(Val::Px(32.0)),
-                    row_gap: Val::Px(14.0),
+                    row_gap: Val::Px(12.0),
                     border: UiRect::all(Val::Px(2.0)),
                     ..default()
                 },
@@ -189,7 +216,7 @@ fn spawn_main_menu(
                     TextColor(TEXT_GOLD),
                 ));
                 panel.spawn((
-                    Text::new("Stufe 1 – Meilenstein M2: Klassen & Kampf-Fundament"),
+                    Text::new("Stufe 1 – Meilenstein M3: Gegner-KI, Overdrive & Artefakte"),
                     TextFont {
                         font_size: FontSize::Px(16.0),
                         ..default()
@@ -214,6 +241,12 @@ fn spawn_main_menu(
                     panel,
                     "Sanktuarium betreten",
                     MenuAction::EnterSanctuary,
+                    ButtonTextTag::None,
+                );
+                spawn_menu_button(
+                    panel,
+                    "Kampfprobe: Katakomben",
+                    MenuAction::EnterCombatTrial,
                     ButtonTextTag::None,
                 );
                 spawn_menu_button(
@@ -243,9 +276,9 @@ fn spawn_class_card(
     let loadout = format!(
         "LP {} · {} · {} · {}",
         class.max_health(),
-        weapon_spec(weapons[0]).name_de,
-        weapon_spec(weapons[1]).name_de,
-        weapon_spec(weapons[2]).name_de,
+        weapon_spec_for_mode(weapons[0], false).name_de,
+        weapon_spec_for_mode(weapons[1], false).name_de,
+        weapon_spec_for_mode(weapons[2], false).name_de,
     );
 
     parent
@@ -372,11 +405,82 @@ fn spawn_pause_menu(
                 );
                 spawn_menu_button(
                     panel,
+                    "Zurück zum Sanktuarium",
+                    MenuAction::ReturnToSanctuary,
+                    ButtonTextTag::None,
+                );
+                spawn_menu_button(
+                    panel,
                     "Hauptmenü",
                     MenuAction::BackToMainMenu,
                     ButtonTextTag::None,
                 );
                 spawn_menu_button(panel, "Beenden", MenuAction::QuitGame, ButtonTextTag::None);
+            });
+        });
+}
+
+fn spawn_defeated_menu(mut commands: Commands) {
+    commands
+        .spawn((
+            DefeatedMenuRoot,
+            Node {
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.16, 0.02, 0.03, 0.80)),
+        ))
+        .with_children(|root| {
+            root.spawn((
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    padding: UiRect::all(Val::Px(32.0)),
+                    row_gap: Val::Px(12.0),
+                    border: UiRect::all(Val::Px(2.0)),
+                    ..default()
+                },
+                BackgroundColor(PANEL_BG),
+                BorderColor::all(Color::srgb(0.85, 0.25, 0.25)),
+            ))
+            .with_children(|panel| {
+                panel.spawn((
+                    Text::new("GEFALLEN"),
+                    TextFont {
+                        font_size: FontSize::Px(42.0),
+                        ..default()
+                    },
+                    TextColor(Color::srgb(0.95, 0.34, 0.30)),
+                ));
+                panel.spawn((
+                    Text::new("Die Dunkelheit hat dich verschlungen."),
+                    TextFont {
+                        font_size: FontSize::Px(16.0),
+                        ..default()
+                    },
+                    TextColor(TEXT_MUTED),
+                ));
+                spawn_menu_button(
+                    panel,
+                    "Erneut versuchen",
+                    MenuAction::RetryCurrentRoom,
+                    ButtonTextTag::None,
+                );
+                spawn_menu_button(
+                    panel,
+                    "Zurück zum Sanktuarium",
+                    MenuAction::ReturnToSanctuary,
+                    ButtonTextTag::None,
+                );
+                spawn_menu_button(
+                    panel,
+                    "Hauptmenü",
+                    MenuAction::BackToMainMenu,
+                    ButtonTextTag::None,
+                );
             });
         });
 }
@@ -398,6 +502,7 @@ fn spawn_playing_hud(
     } else {
         Visibility::Hidden
     };
+    let combat = &player_combat.0;
 
     commands
         .spawn((
@@ -410,6 +515,18 @@ fn spawn_playing_hud(
             },
         ))
         .with_children(|root| {
+            // Fullscreen crimson damage flash overlay
+            root.spawn((
+                DamageFlashOverlay,
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: Val::Percent(100.0),
+                    height: Val::Percent(100.0),
+                    ..default()
+                },
+                BackgroundColor(Color::srgba(0.85, 0.10, 0.10, 0.0)),
+            ));
+
             // Top-left room title
             root.spawn((
                 Node {
@@ -425,6 +542,7 @@ fn spawn_playing_hud(
             ))
             .with_children(|box_node| {
                 box_node.spawn((
+                    RoomTitleText,
                     Text::new(room_title),
                     TextFont {
                         font_size: FontSize::Px(18.0),
@@ -502,7 +620,7 @@ fn spawn_playing_hud(
             // 2D pixel weapon viewmodel (visible only in RetroSprites mode)
             root.spawn((
                 Viewmodel2d,
-                ImageNode::new(registry.weapon_hud_image(player_combat.0.active_weapon())),
+                ImageNode::new(registry.weapon_hud_image(combat.active_weapon())),
                 Node {
                     position_type: PositionType::Absolute,
                     bottom: Val::Px(-8.0),
@@ -514,17 +632,17 @@ fn spawn_playing_hud(
                 vm2d_vis,
             ));
 
-            // Bottom-left Combat Status Panel (Class + Health + Blue/Green Mana)
+            // Bottom-left Combat Status Panel (Class + Health/Shield + Blue/Green Mana + Overdrive)
             root.spawn((
                 Node {
                     position_type: PositionType::Absolute,
                     bottom: Val::Px(50.0),
                     left: Val::Px(20.0),
                     flex_direction: FlexDirection::Column,
-                    row_gap: Val::Px(6.0),
+                    row_gap: Val::Px(5.0),
                     padding: UiRect::all(Val::Px(10.0)),
                     border: UiRect::all(Val::Px(1.5)),
-                    width: Val::Px(245.0),
+                    width: Val::Px(255.0),
                     ..default()
                 },
                 BackgroundColor(Color::srgba(0.06, 0.05, 0.09, 0.82)),
@@ -533,7 +651,7 @@ fn spawn_playing_hud(
             .with_children(|vitals| {
                 vitals.spawn((
                     CombatClassText,
-                    Text::new(player_combat.0.class.display_name_de()),
+                    Text::new(combat.class.display_name_de()),
                     TextFont {
                         font_size: FontSize::Px(16.0),
                         ..default()
@@ -546,46 +664,48 @@ fn spawn_playing_hud(
                     HP_FILL,
                     HealthBarFill,
                     HealthValueText,
-                    format!(
-                        "LP {}/{}",
-                        player_combat.0.health, player_combat.0.max_health
-                    ),
+                    format_health_label(combat),
                 );
                 spawn_vital_bar(
                     vitals,
                     BLUE_MANA_FILL,
                     BlueManaBarFill,
                     BlueManaValueText,
-                    format!(
-                        "Blau {}/{}",
-                        player_combat.0.blue_mana, player_combat.0.max_blue_mana
-                    ),
+                    format!("Blau {}/{}", combat.blue_mana, combat.max_blue_mana),
                 );
                 spawn_vital_bar(
                     vitals,
                     GREEN_MANA_FILL,
                     GreenManaBarFill,
                     GreenManaValueText,
-                    format!(
-                        "Grün {}/{}",
-                        player_combat.0.green_mana, player_combat.0.max_green_mana
-                    ),
+                    format!("Grün {}/{}", combat.green_mana, combat.max_green_mana),
+                );
+                spawn_vital_bar(
+                    vitals,
+                    OVERDRIVE_FILL,
+                    OverdriveBarFill,
+                    OverdriveValueText,
+                    format_overdrive_label(&combat.overdrive),
                 );
             });
 
-            // Bottom-right Weapon Slot Bar
+            // Bottom-right Weapon Slot Bar & Artifact Strip
             root.spawn(Node {
                 position_type: PositionType::Absolute,
-                bottom: Val::Px(50.0),
+                bottom: Val::Px(46.0),
                 right: Val::Px(20.0),
                 flex_direction: FlexDirection::Column,
+                align_items: AlignItems::FlexEnd,
                 row_gap: Val::Px(5.0),
                 ..default()
             })
             .with_children(|slots_col| {
                 for slot_idx in 0..3 {
-                    let is_active = player_combat.0.active_slot == slot_idx;
-                    let spec = weapon_spec(player_combat.0.class.weapons()[slot_idx]);
+                    let is_active = combat.active_slot == slot_idx;
+                    let spec = weapon_spec_for_mode(
+                        combat.class.weapons()[slot_idx],
+                        combat.overdrive.is_active(),
+                    );
                     let label = format_weapon_slot_label(slot_idx, &spec);
 
                     slots_col
@@ -619,6 +739,28 @@ fn spawn_playing_hud(
                             ));
                         });
                 }
+
+                slots_col
+                    .spawn((
+                        Node {
+                            padding: UiRect::axes(Val::Px(10.0), Val::Px(5.0)),
+                            border: UiRect::all(Val::Px(1.0)),
+                            ..default()
+                        },
+                        BackgroundColor(Color::srgba(0.06, 0.05, 0.09, 0.80)),
+                        BorderColor::all(BTN_BORDER),
+                    ))
+                    .with_children(|art_box| {
+                        art_box.spawn((
+                            ArtifactStripText,
+                            Text::new(format_artifact_strip(combat)),
+                            TextFont {
+                                font_size: FontSize::Px(13.0),
+                                ..default()
+                            },
+                            TextColor(TEXT_PARCHMENT),
+                        ));
+                    });
             });
 
             // Bottom-center interaction / combat notice prompt
@@ -645,9 +787,9 @@ fn spawn_playing_hud(
             root.spawn((
                 Node {
                     position_type: PositionType::Absolute,
-                    bottom: Val::Px(14.0),
+                    bottom: Val::Px(12.0),
                     left: Val::Px(20.0),
-                    padding: UiRect::axes(Val::Px(10.0), Val::Px(5.0)),
+                    padding: UiRect::axes(Val::Px(10.0), Val::Px(4.0)),
                     ..default()
                 },
                 BackgroundColor(Color::srgba(0.05, 0.04, 0.07, 0.65)),
@@ -655,10 +797,10 @@ fn spawn_playing_hud(
             .with_children(|strip| {
                 strip.spawn((
                     Text::new(
-                        "WASD Bewegen · LMB Angriff · 1-3/Q/Rad Waffe · E Portal · F2 2.5D/3D · F11 Vollbild · Esc Pause",
+                        "WASD Bewegen · LMB Angriff · 1-3/Q/Rad Waffe · R Overdrive · F/G/C Artefakte · E Portal · F2 2.5D/3D · F11 Vollbild · Esc Pause",
                     ),
                     TextFont {
-                        font_size: FontSize::Px(13.0),
+                        font_size: FontSize::Px(12.5),
                         ..default()
                     },
                     TextColor(TEXT_MUTED),
@@ -678,7 +820,7 @@ fn spawn_vital_bar<F: Component, T: Component>(
         .spawn((
             Node {
                 width: Val::Percent(100.0),
-                height: Val::Px(20.0),
+                height: Val::Px(19.0),
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
                 border: UiRect::all(Val::Px(1.0)),
@@ -704,12 +846,42 @@ fn spawn_vital_bar<F: Component, T: Component>(
                 text_marker,
                 Text::new(initial_label),
                 TextFont {
-                    font_size: FontSize::Px(13.0),
+                    font_size: FontSize::Px(12.5),
                     ..default()
                 },
                 TextColor(TEXT_PARCHMENT),
             ));
         });
+}
+
+fn format_health_label(state: &crate::domain::combat::PlayerCombatState) -> String {
+    if state.shield > 0 {
+        format!(
+            "LP {}/{} (+{} Schild)",
+            state.health, state.max_health, state.shield
+        )
+    } else {
+        format!("LP {}/{}", state.health, state.max_health)
+    }
+}
+
+fn format_overdrive_label(od: &crate::domain::combat::OverdriveMeter) -> String {
+    if od.is_active() {
+        format!("OVERDRIVE AKTIV ({:.1}s)", od.active_secs)
+    } else if od.is_ready() {
+        "OVERDRIVE BEREIT [R]".to_string()
+    } else {
+        format!("Overdrive {:.0}%", od.charge)
+    }
+}
+
+fn format_artifact_strip(state: &crate::domain::combat::PlayerCombatState) -> String {
+    format!(
+        "[F] Phiole: {} · [G] Aegis: {} · [C] Frost: {}",
+        state.artifacts.count(ArtifactKind::QuartzFlask),
+        state.artifacts.count(ArtifactKind::AegisSeal),
+        state.artifacts.count(ArtifactKind::FrostUrn),
+    )
 }
 
 fn format_weapon_slot_label(slot_idx: usize, spec: &crate::domain::combat::WeaponSpec) -> String {
@@ -742,7 +914,7 @@ fn spawn_menu_button(
             action,
             Node {
                 width: Val::Px(310.0),
-                height: Val::Px(44.0),
+                height: Val::Px(42.0),
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
                 border: UiRect::all(Val::Px(1.5)),
@@ -775,12 +947,15 @@ fn spawn_menu_button(
         });
 }
 
+#[allow(clippy::too_many_arguments)]
 fn on_menu_button_activate(
     activate: On<Activate>,
     actions: Query<&MenuAction>,
+    active_room: Option<Res<ActiveRoom>>,
     mut next_state: ResMut<NextState<AppState>>,
     mut visual_mode: ResMut<VisualMode>,
     mut player_combat: ResMut<PlayerCombat>,
+    mut room_transition: ResMut<RoomTransitionRequest>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
     mut exit_writer: MessageWriter<AppExit>,
 ) {
@@ -788,7 +963,35 @@ fn on_menu_button_activate(
         return;
     };
     match *action {
-        MenuAction::EnterSanctuary | MenuAction::ResumeGame => {
+        MenuAction::EnterSanctuary => {
+            if active_room
+                .as_ref()
+                .is_some_and(|r| r.definition.id != "sanctuary_hub")
+            {
+                player_combat.0.reset_for_respawn();
+                room_transition.0 = Some("sanctuary_hub".to_string());
+            }
+            next_state.set(AppState::Playing);
+        }
+        MenuAction::EnterCombatTrial => {
+            player_combat.0.reset_for_respawn();
+            room_transition.0 = Some("wing_catacombs".to_string());
+            next_state.set(AppState::Playing);
+        }
+        MenuAction::ResumeGame => {
+            next_state.set(AppState::Playing);
+        }
+        MenuAction::RetryCurrentRoom => {
+            player_combat.0.reset_for_respawn();
+            let room_id = active_room
+                .as_ref()
+                .map_or("sanctuary_hub".to_string(), |r| r.definition.id.clone());
+            room_transition.0 = Some(room_id);
+            next_state.set(AppState::Playing);
+        }
+        MenuAction::ReturnToSanctuary => {
+            player_combat.0.reset_for_respawn();
+            room_transition.0 = Some("sanctuary_hub".to_string());
             next_state.set(AppState::Playing);
         }
         MenuAction::SelectClass(class) => {
@@ -917,37 +1120,54 @@ fn sync_class_and_display_labels(
     }
 }
 
-type HitTextQuery<'w, 's> = Query<
+type PromptAndRoomTextSet<'w, 's> = ParamSet<
     'w,
     's,
-    (&'static mut Text, &'static mut TextColor),
-    (With<HitFeedbackText>, Without<InteractionHintText>),
+    (
+        Query<'static, 'static, &'static mut Text, With<InteractionHintText>>,
+        Query<'static, 'static, (&'static mut Text, &'static mut TextColor), With<HitFeedbackText>>,
+        Query<'static, 'static, &'static mut Text, With<RoomTitleText>>,
+    ),
+>;
+
+type HudOverlayNodeSet<'w, 's> = ParamSet<
+    'w,
+    's,
+    (
+        Query<
+            'static,
+            'static,
+            (&'static mut Node, &'static mut BackgroundColor),
+            With<CrosshairNode>,
+        >,
+        Query<'static, 'static, &'static mut Node, With<Viewmodel2d>>,
+        Query<'static, 'static, &'static mut BackgroundColor, With<DamageFlashOverlay>>,
+    ),
 >;
 
 #[allow(clippy::too_many_arguments)]
 fn update_hud_prompts_and_viewmodel(
+    active_room: Option<Res<ActiveRoom>>,
     hint: Res<InteractionHint>,
     feedback: Res<CombatFeedbackState>,
     bob_state: Res<WeaponBobState>,
     player_combat: Res<PlayerCombat>,
-    mut hint_query: Query<&mut Text, (With<InteractionHintText>, Without<HitFeedbackText>)>,
-    mut hit_text_query: HitTextQuery<'_, '_>,
-    mut crosshair_query: Query<(&mut Node, &mut BackgroundColor), With<CrosshairNode>>,
-    mut vm2d_query: Query<&mut Node, (With<Viewmodel2d>, Without<CrosshairNode>)>,
+    mut texts: PromptAndRoomTextSet<'_, '_>,
+    mut nodes: HudOverlayNodeSet<'_, '_>,
 ) {
     let active_prompt = feedback
         .combat_notice
         .as_deref()
         .or(hint.0.as_deref())
         .unwrap_or("");
-    for mut text in &mut hint_query {
+    for mut text in &mut texts.p0() {
         if text.0 != active_prompt {
             text.0 = active_prompt.to_string();
         }
     }
 
     let hit_active = feedback.hitmarker_timer > 0.0;
-    for (mut text, mut color) in &mut hit_text_query {
+    for (mut text, mut color) in &mut texts.p1() {
         if hit_active {
             if let Some(dmg) = feedback.last_hit_damage {
                 text.0 = if feedback.hitmarker_kill {
@@ -966,7 +1186,15 @@ fn update_hud_prompts_and_viewmodel(
         }
     }
 
-    for (mut node, mut bg) in &mut crosshair_query {
+    if let Some(room) = active_room {
+        if room.is_changed() {
+            for mut text in &mut texts.p2() {
+                text.0 = room.definition.title_de.clone();
+            }
+        }
+    }
+
+    for (mut node, mut bg) in &mut nodes.p0() {
         if hit_active {
             let size = if feedback.hitmarker_kill { 11.0 } else { 9.0 };
             node.width = Val::Px(size);
@@ -987,7 +1215,7 @@ fn update_hud_prompts_and_viewmodel(
         }
     }
 
-    if let Ok(mut node) = vm2d_query.single_mut() {
+    if let Ok(mut node) = nodes.p1().single_mut() {
         let offset_x = (bob_state.phase * 0.5).cos() * 10.0 * bob_state.intensity;
         let offset_y = bob_state.phase.sin().abs() * 12.0 * bob_state.intensity;
         let swing = (player_combat.0.attack_progress() * PI).sin();
@@ -1000,87 +1228,59 @@ fn update_hud_prompts_and_viewmodel(
         node.right = Val::Percent(22.0);
         node.margin.right = Val::Px(offset_x + attack_x);
     }
+
+    let flash_alpha = (feedback.damage_flash_timer / 0.28).clamp(0.0, 1.0) * 0.42;
+    for mut bg in &mut nodes.p2() {
+        bg.0 = Color::srgba(0.85, 0.10, 0.10, flash_alpha);
+    }
 }
 
-#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+type VitalTextSet<'w, 's> = ParamSet<
+    'w,
+    's,
+    (
+        Query<'static, 'static, &'static mut Text, With<CombatClassText>>,
+        Query<'static, 'static, &'static mut Text, With<HealthValueText>>,
+        Query<'static, 'static, &'static mut Text, With<BlueManaValueText>>,
+        Query<'static, 'static, &'static mut Text, With<GreenManaValueText>>,
+        Query<'static, 'static, &'static mut Text, With<OverdriveValueText>>,
+    ),
+>;
+
+type VitalFillSet<'w, 's> = ParamSet<
+    'w,
+    's,
+    (
+        Query<'static, 'static, &'static mut Node, With<HealthBarFill>>,
+        Query<'static, 'static, &'static mut Node, With<BlueManaBarFill>>,
+        Query<'static, 'static, &'static mut Node, With<GreenManaBarFill>>,
+        Query<'static, 'static, &'static mut Node, With<OverdriveBarFill>>,
+    ),
+>;
+
 fn update_hud_combat_vitals(
     player_combat: Res<PlayerCombat>,
-    mut class_text: Query<
-        &mut Text,
-        (
-            With<CombatClassText>,
-            Without<HealthValueText>,
-            Without<BlueManaValueText>,
-            Without<GreenManaValueText>,
-        ),
-    >,
-    mut hp_text: Query<
-        &mut Text,
-        (
-            With<HealthValueText>,
-            Without<CombatClassText>,
-            Without<BlueManaValueText>,
-            Without<GreenManaValueText>,
-        ),
-    >,
-    mut blue_text: Query<
-        &mut Text,
-        (
-            With<BlueManaValueText>,
-            Without<CombatClassText>,
-            Without<HealthValueText>,
-            Without<GreenManaValueText>,
-        ),
-    >,
-    mut green_text: Query<
-        &mut Text,
-        (
-            With<GreenManaValueText>,
-            Without<CombatClassText>,
-            Without<HealthValueText>,
-            Without<BlueManaValueText>,
-        ),
-    >,
-    mut hp_fill: Query<
-        &mut Node,
-        (
-            With<HealthBarFill>,
-            Without<BlueManaBarFill>,
-            Without<GreenManaBarFill>,
-        ),
-    >,
-    mut blue_fill: Query<
-        &mut Node,
-        (
-            With<BlueManaBarFill>,
-            Without<HealthBarFill>,
-            Without<GreenManaBarFill>,
-        ),
-    >,
-    mut green_fill: Query<
-        &mut Node,
-        (
-            With<GreenManaBarFill>,
-            Without<HealthBarFill>,
-            Without<BlueManaBarFill>,
-        ),
-    >,
+    mut texts: VitalTextSet<'_, '_>,
+    mut fills: VitalFillSet<'_, '_>,
 ) {
     if !player_combat.is_changed() {
         return;
     }
     let state = &player_combat.0;
-    for mut text in &mut class_text {
+    for mut text in &mut texts.p0() {
         text.0 = state.class.display_name_de().to_string();
     }
-    for mut text in &mut hp_text {
-        text.0 = format!("LP {}/{}", state.health, state.max_health);
+    for mut text in &mut texts.p1() {
+        text.0 = format_health_label(state);
     }
-    for mut text in &mut blue_text {
+    for mut text in &mut texts.p2() {
         text.0 = format!("Blau {}/{}", state.blue_mana, state.max_blue_mana);
     }
-    for mut text in &mut green_text {
+    for mut text in &mut texts.p3() {
         text.0 = format!("Grün {}/{}", state.green_mana, state.max_green_mana);
+    }
+    for mut text in &mut texts.p4() {
+        text.0 = format_overdrive_label(&state.overdrive);
     }
 
     let hp_pct = ((state.health as f32 / state.max_health.max(1) as f32) * 100.0).clamp(0.0, 100.0);
@@ -1088,28 +1288,37 @@ fn update_hud_combat_vitals(
         ((state.blue_mana as f32 / state.max_blue_mana.max(1) as f32) * 100.0).clamp(0.0, 100.0);
     let green_pct =
         ((state.green_mana as f32 / state.max_green_mana.max(1) as f32) * 100.0).clamp(0.0, 100.0);
+    let od_pct = (state.overdrive.fill_ratio() * 100.0).clamp(0.0, 100.0);
 
-    for mut node in &mut hp_fill {
+    for mut node in &mut fills.p0() {
         node.width = Val::Percent(hp_pct);
     }
-    for mut node in &mut blue_fill {
+    for mut node in &mut fills.p1() {
         node.width = Val::Percent(blue_pct);
     }
-    for mut node in &mut green_fill {
+    for mut node in &mut fills.p2() {
         node.width = Val::Percent(green_pct);
+    }
+    for mut node in &mut fills.p3() {
+        node.width = Val::Percent(od_pct);
     }
 }
 
 fn update_hud_weapon_slots(
     player_combat: Res<PlayerCombat>,
     mut box_query: Query<(&WeaponSlotBox, &mut BackgroundColor, &mut BorderColor)>,
-    mut text_query: Query<(&WeaponSlotText, &mut Text, &mut TextColor)>,
+    mut slot_text_query: Query<
+        (&WeaponSlotText, &mut Text, &mut TextColor),
+        Without<ArtifactStripText>,
+    >,
+    mut artifact_text_query: Query<&mut Text, (With<ArtifactStripText>, Without<WeaponSlotText>)>,
 ) {
     if !player_combat.is_changed() {
         return;
     }
     let state = &player_combat.0;
     let weapons = state.class.weapons();
+    let overdriven = state.overdrive.is_active();
 
     for (slot_box, mut bg, mut border) in &mut box_query {
         let active = state.active_slot == slot_box.0;
@@ -1125,18 +1334,27 @@ fn update_hud_weapon_slots(
         });
     }
 
-    for (slot_text, mut text, mut color) in &mut text_query {
+    for (slot_text, mut text, mut color) in &mut slot_text_query {
         if let Some(&weapon_id) = weapons.get(slot_text.0) {
-            let spec = weapon_spec(weapon_id);
+            let spec = weapon_spec_for_mode(weapon_id, overdriven);
             text.0 = format_weapon_slot_label(slot_text.0, &spec);
             let active = state.active_slot == slot_text.0;
             color.0 = if active {
-                TEXT_GOLD
+                if overdriven {
+                    Color::srgb(1.0, 0.62, 0.96)
+                } else {
+                    TEXT_GOLD
+                }
             } else if state.has_mana_for(&spec) {
                 TEXT_PARCHMENT
             } else {
                 Color::srgb(0.72, 0.36, 0.36)
             };
         }
+    }
+
+    let strip = format_artifact_strip(state);
+    for mut text in &mut artifact_text_query {
+        text.0 = strip.clone();
     }
 }

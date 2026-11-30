@@ -1,6 +1,7 @@
 //! Bevy 0.20 game plugins, presentation systems, and user interface.
 
 pub mod combat;
+pub mod enemy;
 pub mod hud;
 pub mod level_loader;
 pub mod player;
@@ -10,12 +11,13 @@ pub mod visuals;
 use bevy::prelude::*;
 
 use crate::game::combat::CombatPlugin;
+use crate::game::enemy::EnemyPlugin;
 use crate::game::hud::HudPlugin;
 use crate::game::level_loader::LevelPlugin;
 use crate::game::player::PlayerPlugin;
 use crate::game::state::{
-    AppState, CombatFeedbackState, InteractionHint, PlayerCombat, PortalNotice, StartupPhase,
-    VisualMode, WeaponBobState,
+    AppState, CombatFeedbackState, InteractionHint, PlayerCombat, PortalNotice,
+    RoomTransitionRequest, StartupPhase, VisualMode, WeaponBobState,
 };
 use crate::game::visuals::VisualsPlugin;
 
@@ -40,11 +42,13 @@ impl Plugin for HexenwerkPlugin {
         .init_resource::<WeaponBobState>()
         .init_resource::<PlayerCombat>()
         .init_resource::<CombatFeedbackState>()
+        .init_resource::<RoomTransitionRequest>()
         .add_plugins((
             VisualsPlugin,
             LevelPlugin,
             PlayerPlugin,
             CombatPlugin,
+            EnemyPlugin,
             HudPlugin,
         ));
     }
