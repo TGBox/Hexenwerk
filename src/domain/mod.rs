@@ -4,5 +4,6 @@
 //! level validation, and collision math can be unit-tested quickly.
 
 pub mod collision;
+pub mod combat;
 pub mod error;
 pub mod level;

@@ -15,6 +15,31 @@ pub struct Aabb3 {
 }
 
 impl Aabb3 {
+    /// Builds an axis-aligned bounding box enclosing an upright cylinder at `feet_pos`.
+    #[must_use]
+    pub fn from_cylinder(feet_pos: [f32; 3], radius: f32, height: f32) -> Self {
+        Self {
+            min: [feet_pos[0] - radius, feet_pos[1], feet_pos[2] - radius],
+            max: [
+                feet_pos[0] + radius,
+                feet_pos[1] + height,
+                feet_pos[2] + radius,
+            ],
+        }
+    }
+
+    /// Returns true if a sphere centered at `center` with `radius` overlaps this box.
+    #[must_use]
+    pub fn overlaps_sphere(&self, center: [f32; 3], radius: f32) -> bool {
+        let cx = center[0].clamp(self.min[0], self.max[0]);
+        let cy = center[1].clamp(self.min[1], self.max[1]);
+        let cz = center[2].clamp(self.min[2], self.max[2]);
+        let dx = center[0] - cx;
+        let dy = center[1] - cy;
+        let dz = center[2] - cz;
+        (dx * dx + dy * dy + dz * dz) < (radius * radius)
+    }
+
     /// Returns true if a vertical cylinder centered in XZ at `pos` with `radius`
     /// and spanning `[pos[1], pos[1] + height]` overlaps this box.
     #[must_use]
@@ -306,6 +331,14 @@ impl CollisionWorld {
         closest
     }
 
+    /// Returns true if a sphere at `center` with `radius` overlaps any blocking solid.
+    #[must_use]
+    pub fn sphere_overlaps_solid(&self, center: [f32; 3], radius: f32) -> bool {
+        self.solids
+            .iter()
+            .any(|solid| solid.overlaps_sphere(center, radius))
+    }
+
     fn is_grounded_at(&self, pos: [f32; 3], radius: f32) -> bool {
         self.solids.iter().any(|b| {
             b.overlaps_circle_xz(pos[0], pos[2], radius)
@@ -477,5 +510,19 @@ mod tests {
 
         let miss = world.raycast([0.0, 1.0, 0.0], [1.0, 0.0, 0.0], 5.0);
         assert!(miss.is_none());
+    }
+
+    #[test]
+    fn cylinder_aabb_and_sphere_overlap_work_as_expected() {
+        let box_aabb = Aabb3::from_cylinder([1.0, 0.0, -2.0], 0.5, 2.0);
+        assert_eq!(box_aabb.min, [0.5, 0.0, -2.5]);
+        assert_eq!(box_aabb.max, [1.5, 2.0, -1.5]);
+
+        assert!(box_aabb.overlaps_sphere([1.0, 1.0, -1.3], 0.25));
+        assert!(!box_aabb.overlaps_sphere([1.0, 1.0, -1.0], 0.25));
+
+        let world = basic_world();
+        assert!(world.sphere_overlaps_solid([0.0, 1.0, -2.9], 0.25));
+        assert!(!world.sphere_overlaps_solid([0.0, 1.5, 0.0], 0.25));
     }
 }

@@ -66,6 +66,7 @@ pub enum PropVisualKind {
     ManaCrystalBlue,
     ManaCrystalGreen,
     PortalFrame,
+    RuneTargetDummy,
 }
 
 /// Decorative or interactive prop placed inside a room.

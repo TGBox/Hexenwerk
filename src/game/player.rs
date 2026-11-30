@@ -1,23 +1,26 @@
-//! First-person player controller, camera, cursor locking, and portal interaction.
+//! First-person player controller, camera, cursor locking, fullscreen toggle, and portal interaction.
+
+use std::f32::consts::PI;
 
 use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::prelude::*;
-use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
+use bevy::window::{CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindow, WindowMode};
 
 use crate::domain::collision::CylinderCollider;
+use crate::game::combat::MuzzleFlashLight;
 use crate::game::state::{
-    ActiveRoom, AppState, InteractionHint, PortalNotice, StartupPhase, VisualMode, WeaponBobState,
+    ActiveRoom, AppState, CombatFeedbackState, InteractionHint, PlayerCombat, PortalNotice,
+    StartupPhase, VisualMode, WeaponBobState,
 };
 use crate::game::visuals::{Viewmodel3d, VisualRegistry};
 
 const EYE_HEIGHT: f32 = 1.62;
-const MOVE_SPEED: f32 = 7.4;
 const JUMP_VELOCITY: f32 = 7.4;
 const GRAVITY: f32 = 20.0;
 const MOUSE_SENSITIVITY: f32 = 0.0022;
 const MAX_PITCH: f32 = 1.48;
 
-/// Plugin managing the FPS player entity, camera, input, and portal hints.
+/// Plugin managing the FPS player entity, camera, input, display toggle, and portal hints.
 pub struct PlayerPlugin;
 
 impl Plugin for PlayerPlugin {
@@ -30,6 +33,7 @@ impl Plugin for PlayerPlugin {
                 Update,
                 (
                     handle_pause_input,
+                    toggle_fullscreen_input,
                     player_look_and_move.run_if(in_state(AppState::Playing)),
                     check_portal_interaction.run_if(in_state(AppState::Playing)),
                     tick_portal_notice.run_if(in_state(AppState::Playing)),
@@ -62,6 +66,7 @@ fn spawn_player(
     active_room: Option<Res<ActiveRoom>>,
     registry: Res<VisualRegistry>,
     visual_mode: Res<VisualMode>,
+    player_combat: Res<PlayerCombat>,
 ) {
     let (spawn_pos, yaw_deg, fog_color, fog_density) = match active_room {
         Some(room) => (
@@ -83,7 +88,21 @@ fn spawn_player(
     };
 
     let yaw = yaw_deg.to_radians();
-    let vm3d = registry.spawn_viewmodel_3d(&mut commands, *visual_mode);
+    let vm3d =
+        registry.spawn_viewmodel_3d(&mut commands, player_combat.0.active_weapon(), *visual_mode);
+    let muzzle_light = commands
+        .spawn((
+            MuzzleFlashLight,
+            PointLight {
+                color: Color::srgb(1.0, 0.85, 0.55),
+                intensity: 0.0,
+                range: 6.5,
+                shadow_maps_enabled: false,
+                ..default()
+            },
+            Transform::from_xyz(0.22, -0.18, -0.45),
+        ))
+        .id();
 
     let camera = commands
         .spawn((
@@ -104,7 +123,7 @@ fn spawn_player(
             },
             Transform::from_xyz(0.0, EYE_HEIGHT, 0.0),
         ))
-        .add_child(vm3d)
+        .add_children(&[vm3d, muzzle_light])
         .id();
 
     commands
@@ -151,12 +170,29 @@ fn handle_pause_input(
     }
 }
 
+fn toggle_fullscreen_input(
+    keyboard: Res<ButtonInput<KeyCode>>,
+    mut windows: Query<&mut Window, With<PrimaryWindow>>,
+) {
+    if !keyboard.just_pressed(KeyCode::F11) {
+        return;
+    }
+    if let Ok(mut window) = windows.single_mut() {
+        window.mode = match window.mode {
+            WindowMode::Windowed => WindowMode::BorderlessFullscreen(MonitorSelection::Current),
+            _ => WindowMode::Windowed,
+        };
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn player_look_and_move(
     time: Res<Time>,
     keyboard: Res<ButtonInput<KeyCode>>,
     mouse_motion: Res<AccumulatedMouseMotion>,
     active_room: Option<Res<ActiveRoom>>,
+    player_combat: Res<PlayerCombat>,
+    feedback: Res<CombatFeedbackState>,
     mut bob_state: ResMut<WeaponBobState>,
     mut player_query: Query<(&mut PlayerMotor, &mut Transform), Without<PlayerCamera>>,
     mut camera_query: Query<&mut Transform, (With<PlayerCamera>, Without<Viewmodel3d>)>,
@@ -176,9 +212,7 @@ fn player_look_and_move(
     motor.yaw -= delta.x * MOUSE_SENSITIVITY;
     motor.pitch = (motor.pitch - delta.y * MOUSE_SENSITIVITY).clamp(-MAX_PITCH, MAX_PITCH);
 
-    player_tf.rotation = Quat::from_rotation_y(motor.yaw);
-    cam_tf.rotation = Quat::from_rotation_x(motor.pitch);
-
+    let move_speed = player_combat.0.class.move_speed();
     let forward = Vec3::new(-motor.yaw.sin(), 0.0, -motor.yaw.cos());
     let right = Vec3::new(motor.yaw.cos(), 0.0, -motor.yaw.sin());
 
@@ -197,8 +231,8 @@ fn player_look_and_move(
     }
 
     let horiz_dir = wish.normalize_or_zero();
-    motor.velocity[0] = horiz_dir.x * MOVE_SPEED;
-    motor.velocity[2] = horiz_dir.z * MOVE_SPEED;
+    motor.velocity[0] = horiz_dir.x * move_speed;
+    motor.velocity[2] = horiz_dir.z * move_speed;
 
     if motor.grounded && keyboard.just_pressed(KeyCode::Space) {
         motor.velocity[1] = JUMP_VELOCITY;
@@ -218,12 +252,22 @@ fn player_look_and_move(
         .move_and_slide(pos, motor.velocity, motor.collider, dt);
 
     player_tf.translation = Vec3::from_array(step.position);
+    player_tf.rotation = Quat::from_rotation_y(motor.yaw);
     motor.velocity = step.velocity;
     motor.grounded = step.grounded;
 
-    // Update shared viewmodel bobbing for both 2D and 3D presentation modes.
+    // Apply decaying trauma camera shake on the camera visual offset (never on the body).
+    let shake = feedback.camera_trauma * feedback.camera_trauma;
+    let shake_x = shake * 0.032 * (feedback.shake_time * 1.7).sin();
+    let shake_y = shake * 0.024 * (feedback.shake_time * 2.3).cos();
+    let shake_roll = shake * 0.026 * (feedback.shake_time * 1.1).sin();
+    let recoil_pitch = shake * 0.036;
+    cam_tf.translation = Vec3::new(shake_x, EYE_HEIGHT + shake_y, 0.0);
+    cam_tf.rotation = Quat::from_euler(EulerRot::YXZ, 0.0, motor.pitch + recoil_pitch, shake_roll);
+
+    // Update shared viewmodel bobbing + weapon attack animation.
     let speed_ratio = if motor.grounded {
-        (Vec2::new(motor.velocity[0], motor.velocity[2]).length() / MOVE_SPEED).clamp(0.0, 1.0)
+        (Vec2::new(motor.velocity[0], motor.velocity[2]).length() / move_speed).clamp(0.0, 1.0)
     } else {
         0.0
     };
@@ -235,7 +279,29 @@ fn player_look_and_move(
     if let Ok(mut vm_tf) = vm3d_query.single_mut() {
         let bob_x = (bob_state.phase * 0.5).cos() * 0.018 * bob_state.intensity;
         let bob_y = bob_state.phase.sin().abs() * 0.022 * bob_state.intensity;
-        vm_tf.translation = Vec3::new(0.32 + bob_x, -0.34 - bob_y, -0.55);
+
+        let attack = player_combat.0.attack_progress();
+        let swing = (attack * PI).sin();
+        if attack > 0.0 && player_combat.0.active_weapon().is_melee() {
+            vm_tf.translation = Vec3::new(
+                0.32 + bob_x - 0.18 * swing,
+                -0.34 - bob_y - 0.08 * swing,
+                -0.55 - 0.16 * swing,
+            );
+            vm_tf.rotation = Quat::from_euler(
+                EulerRot::XYZ,
+                -0.45 - 0.95 * swing,
+                -0.18 + 0.48 * swing,
+                0.16 + 0.65 * swing,
+            );
+        } else {
+            vm_tf.translation = Vec3::new(
+                0.32 + bob_x,
+                -0.34 - bob_y + 0.03 * swing,
+                -0.55 + 0.12 * swing,
+            );
+            vm_tf.rotation = Quat::from_euler(EulerRot::XYZ, -0.45 + 0.22 * swing, -0.18, 0.16);
+        }
     }
 }
 

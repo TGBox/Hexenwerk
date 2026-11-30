@@ -8,6 +8,7 @@ use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerD
 use bevy::mesh::{Indices, VertexAttributeValues};
 use bevy::prelude::*;
 
+use crate::domain::combat::WeaponId;
 use crate::domain::level::{MaterialTag, PropSpawnDef, PropVisualKind};
 use crate::game::player::PlayerCamera;
 use crate::game::state::{AppState, RoomScoped, StartupPhase, VisualMode};
@@ -47,6 +48,10 @@ pub struct Billboard;
 #[derive(Component, Debug)]
 pub struct Viewmodel3d;
 
+/// Tracks which `WeaponId` is currently represented by the 3D viewmodel children.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Viewmodel3dWeapon(pub WeaponId);
+
 /// Marker for the 2D retro pixel-art HUD weapon viewmodel.
 #[derive(Component, Debug)]
 pub struct Viewmodel2d;
@@ -62,13 +67,21 @@ pub struct FlickerLight {
     pub phase: f32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum ProjectileVisualKind {
+    SerpentBolt,
+    BaneFireball,
+    FrostShard,
+}
+
 /// Central registry supplying materials, 2.5D sprite quads, and low-poly 3D prototypes.
 #[derive(Resource)]
 pub struct VisualRegistry {
     wall_materials: HashMap<MaterialTag, Handle<StandardMaterial>>,
     sprite_materials: HashMap<PropVisualKind, Handle<StandardMaterial>>,
+    projectile_sprite_materials: HashMap<ProjectileVisualKind, Handle<StandardMaterial>>,
     sprite_quad_mesh: Handle<Mesh>,
-    weapon_hud_image: Handle<Image>,
+    weapon_hud_images: HashMap<WeaponId, Handle<Image>>,
     lowpoly_materials: LowPolyMaterials,
     lowpoly_meshes: LowPolyMeshes,
 }
@@ -79,9 +92,14 @@ struct LowPolyMaterials {
     ember: Handle<StandardMaterial>,
     blue_crystal: Handle<StandardMaterial>,
     green_crystal: Handle<StandardMaterial>,
+    frost_crystal: Handle<StandardMaterial>,
+    lightning_glow: Handle<StandardMaterial>,
+    spark_gold: Handle<StandardMaterial>,
     rune_glow: Handle<StandardMaterial>,
     steel: Handle<StandardMaterial>,
     dark_wood: Handle<StandardMaterial>,
+    leather: Handle<StandardMaterial>,
+    crimson: Handle<StandardMaterial>,
 }
 
 struct LowPolyMeshes {
@@ -97,6 +115,12 @@ struct LowPolyMeshes {
     mace_shaft: Handle<Mesh>,
     mace_head: Handle<Mesh>,
     mace_spike: Handle<Mesh>,
+    blade_prism: Handle<Mesh>,
+    tome_cover: Handle<Mesh>,
+    tome_page: Handle<Mesh>,
+    projectile_orb: Handle<Mesh>,
+    beam_unit: Handle<Mesh>,
+    spark_cube: Handle<Mesh>,
 }
 
 fn init_visual_registry(
@@ -159,6 +183,7 @@ fn init_visual_registry(
         PropVisualKind::ManaCrystalBlue,
         PropVisualKind::ManaCrystalGreen,
         PropVisualKind::PortalFrame,
+        PropVisualKind::RuneTargetDummy,
     ] {
         let key = prop_key(kind);
         let tex = load_or_generate_texture(
@@ -173,6 +198,7 @@ fn init_visual_registry(
             PropVisualKind::ManaCrystalBlue => LinearRgba::rgb(0.10, 0.35, 0.75),
             PropVisualKind::ManaCrystalGreen => LinearRgba::rgb(0.10, 0.65, 0.22),
             PropVisualKind::PortalFrame => LinearRgba::rgb(0.18, 0.10, 0.42),
+            PropVisualKind::RuneTargetDummy => LinearRgba::rgb(0.35, 0.08, 0.06),
             _ => LinearRgba::BLACK,
         };
         sprite_materials.insert(
@@ -189,13 +215,43 @@ fn init_visual_registry(
         );
     }
 
-    let weapon_hud_image = load_or_generate_texture(
-        &asset_server,
-        &mut images,
-        "assets/overrides/sprites/mace_hud.png",
-        generate_mace_hud_sprite,
-        false,
-    );
+    let mut projectile_sprite_materials = HashMap::new();
+    for kind in [
+        ProjectileVisualKind::SerpentBolt,
+        ProjectileVisualKind::BaneFireball,
+        ProjectileVisualKind::FrostShard,
+    ] {
+        let tex = images.add(generate_projectile_sprite(kind));
+        let emissive = match kind {
+            ProjectileVisualKind::SerpentBolt => LinearRgba::rgb(0.25, 0.95, 1.8),
+            ProjectileVisualKind::BaneFireball => LinearRgba::rgb(2.1, 0.75, 0.18),
+            ProjectileVisualKind::FrostShard => LinearRgba::rgb(0.45, 1.35, 2.2),
+        };
+        projectile_sprite_materials.insert(
+            kind,
+            materials.add(StandardMaterial {
+                base_color_texture: Some(tex),
+                alpha_mode: AlphaMode::Mask(0.4),
+                cull_mode: None,
+                unlit: true,
+                emissive,
+                ..default()
+            }),
+        );
+    }
+
+    let mut weapon_hud_images = HashMap::new();
+    for weapon in WeaponId::ALL {
+        let key = weapon.key();
+        let img = load_or_generate_texture(
+            &asset_server,
+            &mut images,
+            &format!("assets/overrides/sprites/{key}_hud.png"),
+            || generate_weapon_hud_sprite(weapon),
+            false,
+        );
+        weapon_hud_images.insert(weapon, img);
+    }
 
     let sprite_quad_mesh = meshes.add(Rectangle::new(1.0, 1.0));
 
@@ -229,6 +285,24 @@ fn init_visual_registry(
             perceptual_roughness: 0.2,
             ..default()
         }),
+        frost_crystal: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.65, 0.92, 1.0),
+            emissive: LinearRgba::rgb(0.45, 1.4, 2.3),
+            perceptual_roughness: 0.15,
+            ..default()
+        }),
+        lightning_glow: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.55, 1.0, 0.68),
+            emissive: LinearRgba::rgb(0.6, 2.8, 1.1),
+            unlit: true,
+            ..default()
+        }),
+        spark_gold: materials.add(StandardMaterial {
+            base_color: Color::srgb(1.0, 0.86, 0.42),
+            emissive: LinearRgba::rgb(2.2, 1.4, 0.35),
+            unlit: true,
+            ..default()
+        }),
         rune_glow: materials.add(StandardMaterial {
             base_color: Color::srgba(0.55, 0.32, 0.95, 0.75),
             emissive: LinearRgba::rgb(0.75, 0.35, 1.8),
@@ -245,6 +319,17 @@ fn init_visual_registry(
         dark_wood: materials.add(StandardMaterial {
             base_color: Color::srgb(0.26, 0.16, 0.10),
             perceptual_roughness: 0.85,
+            ..default()
+        }),
+        leather: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.22, 0.12, 0.16),
+            perceptual_roughness: 0.78,
+            ..default()
+        }),
+        crimson: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.76, 0.18, 0.18),
+            emissive: LinearRgba::rgb(0.95, 0.16, 0.12),
+            perceptual_roughness: 0.45,
             ..default()
         }),
     };
@@ -267,13 +352,20 @@ fn init_visual_registry(
         mace_shaft: meshes.add(Cylinder::new(0.032, 0.62)),
         mace_head: meshes.add(lowpoly_crystal_mesh(0.11)),
         mace_spike: meshes.add(Cone::new(0.035, 0.11)),
+        blade_prism: meshes.add(Cuboid::new(0.045, 0.38, 0.09)),
+        tome_cover: meshes.add(Cuboid::new(0.20, 0.28, 0.025)),
+        tome_page: meshes.add(Cuboid::new(0.17, 0.24, 0.015)),
+        projectile_orb: meshes.add(lowpoly_crystal_mesh(0.16)),
+        beam_unit: meshes.add(Cuboid::new(0.055, 0.055, 1.0)),
+        spark_cube: meshes.add(Cuboid::from_length(0.09)),
     };
 
     commands.insert_resource(VisualRegistry {
         wall_materials,
         sprite_materials,
+        projectile_sprite_materials,
         sprite_quad_mesh,
-        weapon_hud_image,
+        weapon_hud_images,
         lowpoly_materials,
         lowpoly_meshes,
     });
@@ -288,8 +380,11 @@ impl VisualRegistry {
 
     /// Returns the 2D HUD weapon sprite handle for `RetroSprites` mode.
     #[must_use]
-    pub fn weapon_hud_image(&self) -> Handle<Image> {
-        self.weapon_hud_image.clone()
+    pub fn weapon_hud_image(&self, weapon: WeaponId) -> Handle<Image> {
+        self.weapon_hud_images
+            .get(&weapon)
+            .cloned()
+            .unwrap_or_default()
     }
 
     /// Spawns a prop entity containing both a 2.5D billboard sprite child and a low-poly 3D mesh child.
@@ -301,16 +396,7 @@ impl VisualRegistry {
     ) -> Entity {
         let base_pos = Vec3::from_array(def.position);
         let sprite_size = prop_sprite_size(def.kind);
-        let sprite_vis = if mode == VisualMode::RetroSprites {
-            Visibility::Inherited
-        } else {
-            Visibility::Hidden
-        };
-        let mesh_vis = if mode == VisualMode::LowPoly3d {
-            Visibility::Inherited
-        } else {
-            Visibility::Hidden
-        };
+        let (sprite_vis, mesh_vis) = mode_visibilities(mode);
 
         let sprite_material = self
             .sprite_materials
@@ -348,49 +434,23 @@ impl VisualRegistry {
             .id()
     }
 
-    /// Spawns the low-poly 3D first-person mace viewmodel attached to the camera.
-    pub fn spawn_viewmodel_3d(&self, commands: &mut Commands, mode: VisualMode) -> Entity {
+    /// Spawns the low-poly 3D first-person weapon viewmodel attached to the camera.
+    pub fn spawn_viewmodel_3d(
+        &self,
+        commands: &mut Commands,
+        weapon: WeaponId,
+        mode: VisualMode,
+    ) -> Entity {
         let vis = if mode == VisualMode::LowPoly3d {
             Visibility::Inherited
         } else {
             Visibility::Hidden
         };
 
-        let shaft = commands
-            .spawn((
-                Mesh3d(self.lowpoly_meshes.mace_shaft.clone()),
-                MeshMaterial3d(self.lowpoly_materials.dark_wood.clone()),
-                Transform::from_xyz(0.0, 0.0, 0.0),
-            ))
-            .id();
-
-        let collar = commands
-            .spawn((
-                Mesh3d(self.lowpoly_meshes.mace_spike.clone()),
-                MeshMaterial3d(self.lowpoly_materials.dark_bronze.clone()),
-                Transform::from_xyz(0.0, 0.26, 0.0).with_scale(Vec3::new(1.3, 0.8, 1.3)),
-            ))
-            .id();
-
-        let head = commands
-            .spawn((
-                Mesh3d(self.lowpoly_meshes.mace_head.clone()),
-                MeshMaterial3d(self.lowpoly_materials.steel.clone()),
-                Transform::from_xyz(0.0, 0.36, 0.0),
-            ))
-            .id();
-
-        let top_spike = commands
-            .spawn((
-                Mesh3d(self.lowpoly_meshes.mace_spike.clone()),
-                MeshMaterial3d(self.lowpoly_materials.dark_bronze.clone()),
-                Transform::from_xyz(0.0, 0.48, 0.0),
-            ))
-            .id();
-
-        commands
+        let root = commands
             .spawn((
                 Viewmodel3d,
+                Viewmodel3dWeapon(weapon),
                 Transform::from_xyz(0.32, -0.34, -0.55).with_rotation(Quat::from_euler(
                     EulerRot::XYZ,
                     -0.45,
@@ -399,7 +459,358 @@ impl VisualRegistry {
                 )),
                 vis,
             ))
-            .add_children(&[shaft, collar, head, top_spike])
+            .id();
+
+        self.populate_viewmodel_3d_children(commands, root, weapon);
+        root
+    }
+
+    /// Populates child meshes under an existing `Viewmodel3d` root for `weapon`.
+    pub fn populate_viewmodel_3d_children(
+        &self,
+        commands: &mut Commands,
+        parent: Entity,
+        weapon: WeaponId,
+    ) {
+        let mut children = Vec::new();
+        match weapon {
+            WeaponId::IronMace => {
+                children.push(
+                    commands
+                        .spawn((
+                            Mesh3d(self.lowpoly_meshes.mace_shaft.clone()),
+                            MeshMaterial3d(self.lowpoly_materials.dark_wood.clone()),
+                            Transform::from_xyz(0.0, 0.0, 0.0),
+                        ))
+                        .id(),
+                );
+                children.push(
+                    commands
+                        .spawn((
+                            Mesh3d(self.lowpoly_meshes.mace_spike.clone()),
+                            MeshMaterial3d(self.lowpoly_materials.dark_bronze.clone()),
+                            Transform::from_xyz(0.0, 0.26, 0.0)
+                                .with_scale(Vec3::new(1.3, 0.8, 1.3)),
+                        ))
+                        .id(),
+                );
+                children.push(
+                    commands
+                        .spawn((
+                            Mesh3d(self.lowpoly_meshes.mace_head.clone()),
+                            MeshMaterial3d(self.lowpoly_materials.steel.clone()),
+                            Transform::from_xyz(0.0, 0.36, 0.0),
+                        ))
+                        .id(),
+                );
+                children.push(
+                    commands
+                        .spawn((
+                            Mesh3d(self.lowpoly_meshes.mace_spike.clone()),
+                            MeshMaterial3d(self.lowpoly_materials.dark_bronze.clone()),
+                            Transform::from_xyz(0.0, 0.48, 0.0),
+                        ))
+                        .id(),
+                );
+            }
+            WeaponId::SerpentStaff => {
+                children.push(
+                    commands
+                        .spawn((
+                            Mesh3d(self.lowpoly_meshes.mace_shaft.clone()),
+                            MeshMaterial3d(self.lowpoly_materials.dark_bronze.clone()),
+                            Transform::from_xyz(0.0, 0.02, 0.0)
+                                .with_scale(Vec3::new(0.85, 1.25, 0.85)),
+                        ))
+                        .id(),
+                );
+                children.push(
+                    commands
+                        .spawn((
+                            Mesh3d(self.lowpoly_meshes.hood_cone.clone()),
+                            MeshMaterial3d(self.lowpoly_materials.dark_bronze.clone()),
+                            Transform::from_xyz(0.0, 0.34, -0.04)
+                                .with_rotation(Quat::from_rotation_x(-0.55))
+                                .with_scale(Vec3::new(0.24, 0.24, 0.24)),
+                        ))
+                        .id(),
+                );
+                children.push(
+                    commands
+                        .spawn((
+                            Mesh3d(self.lowpoly_meshes.orb.clone()),
+                            MeshMaterial3d(self.lowpoly_materials.blue_crystal.clone()),
+                            Transform::from_xyz(0.0, 0.44, -0.06).with_scale(Vec3::splat(0.32)),
+                        ))
+                        .id(),
+                );
+            }
+            WeaponId::BaneTorch => {
+                children.push(
+                    commands
+                        .spawn((
+                            Mesh3d(self.lowpoly_meshes.mace_shaft.clone()),
+                            MeshMaterial3d(self.lowpoly_materials.dark_wood.clone()),
+                            Transform::from_xyz(0.0, -0.02, 0.0)
+                                .with_scale(Vec3::new(1.05, 0.95, 1.05)),
+                        ))
+                        .id(),
+                );
+                children.push(
+                    commands
+                        .spawn((
+                            Mesh3d(self.lowpoly_meshes.bowl.clone()),
+                            MeshMaterial3d(self.lowpoly_materials.dark_bronze.clone()),
+                            Transform::from_xyz(0.0, 0.28, 0.0)
+                                .with_scale(Vec3::new(0.24, 0.45, 0.24)),
+                        ))
+                        .id(),
+                );
+                children.push(
+                    commands
+                        .spawn((
+                            Mesh3d(self.lowpoly_meshes.flame_crystal.clone()),
+                            MeshMaterial3d(self.lowpoly_materials.ember.clone()),
+                            Transform::from_xyz(0.0, 0.42, 0.0)
+                                .with_scale(Vec3::new(0.34, 0.52, 0.34)),
+                        ))
+                        .id(),
+                );
+            }
+            WeaponId::CrystalDagger => {
+                children.push(
+                    commands
+                        .spawn((
+                            Mesh3d(self.lowpoly_meshes.mace_shaft.clone()),
+                            MeshMaterial3d(self.lowpoly_materials.leather.clone()),
+                            Transform::from_xyz(0.0, -0.06, 0.0)
+                                .with_scale(Vec3::new(0.85, 0.35, 0.85)),
+                        ))
+                        .id(),
+                );
+                children.push(
+                    commands
+                        .spawn((
+                            Mesh3d(self.lowpoly_meshes.portal_arch_bar.clone()),
+                            MeshMaterial3d(self.lowpoly_materials.dark_bronze.clone()),
+                            Transform::from_xyz(0.0, 0.08, 0.0)
+                                .with_scale(Vec3::new(0.09, 0.08, 0.12)),
+                        ))
+                        .id(),
+                );
+                children.push(
+                    commands
+                        .spawn((
+                            Mesh3d(self.lowpoly_meshes.blade_prism.clone()),
+                            MeshMaterial3d(self.lowpoly_materials.frost_crystal.clone()),
+                            Transform::from_xyz(0.0, 0.29, 0.0),
+                        ))
+                        .id(),
+                );
+            }
+            WeaponId::FrostShardStaff => {
+                children.push(
+                    commands
+                        .spawn((
+                            Mesh3d(self.lowpoly_meshes.mace_shaft.clone()),
+                            MeshMaterial3d(self.lowpoly_materials.steel.clone()),
+                            Transform::from_xyz(0.0, 0.0, 0.0)
+                                .with_scale(Vec3::new(0.8, 1.25, 0.8)),
+                        ))
+                        .id(),
+                );
+                children.push(
+                    commands
+                        .spawn((
+                            Mesh3d(self.lowpoly_meshes.crystal_shard.clone()),
+                            MeshMaterial3d(self.lowpoly_materials.frost_crystal.clone()),
+                            Transform::from_xyz(-0.06, 0.40, 0.0)
+                                .with_rotation(Quat::from_rotation_z(0.28))
+                                .with_scale(Vec3::new(0.18, 0.42, 0.18)),
+                        ))
+                        .id(),
+                );
+                children.push(
+                    commands
+                        .spawn((
+                            Mesh3d(self.lowpoly_meshes.crystal_shard.clone()),
+                            MeshMaterial3d(self.lowpoly_materials.blue_crystal.clone()),
+                            Transform::from_xyz(0.06, 0.42, 0.0)
+                                .with_rotation(Quat::from_rotation_z(-0.28))
+                                .with_scale(Vec3::new(0.18, 0.44, 0.18)),
+                        ))
+                        .id(),
+                );
+            }
+            WeaponId::StormGrimoire => {
+                children.push(
+                    commands
+                        .spawn((
+                            Mesh3d(self.lowpoly_meshes.tome_cover.clone()),
+                            MeshMaterial3d(self.lowpoly_materials.leather.clone()),
+                            Transform::from_xyz(-0.07, 0.16, 0.0)
+                                .with_rotation(Quat::from_rotation_y(0.42)),
+                        ))
+                        .id(),
+                );
+                children.push(
+                    commands
+                        .spawn((
+                            Mesh3d(self.lowpoly_meshes.tome_cover.clone()),
+                            MeshMaterial3d(self.lowpoly_materials.leather.clone()),
+                            Transform::from_xyz(0.07, 0.16, 0.0)
+                                .with_rotation(Quat::from_rotation_y(-0.42)),
+                        ))
+                        .id(),
+                );
+                children.push(
+                    commands
+                        .spawn((
+                            Mesh3d(self.lowpoly_meshes.tome_page.clone()),
+                            MeshMaterial3d(self.lowpoly_materials.green_crystal.clone()),
+                            Transform::from_xyz(0.0, 0.17, 0.03),
+                        ))
+                        .id(),
+                );
+                children.push(
+                    commands
+                        .spawn((
+                            Mesh3d(self.lowpoly_meshes.crystal_shard.clone()),
+                            MeshMaterial3d(self.lowpoly_materials.lightning_glow.clone()),
+                            Transform::from_xyz(0.0, 0.34, -0.02)
+                                .with_scale(Vec3::new(0.18, 0.32, 0.18)),
+                        ))
+                        .id(),
+                );
+            }
+        }
+
+        commands.entity(parent).add_children(&children);
+    }
+
+    /// Spawns a dual-visual projectile entity (2.5D sprite + low-poly 3D mesh + glow light).
+    pub fn spawn_projectile_visual(
+        &self,
+        commands: &mut Commands,
+        weapon: WeaponId,
+        position: Vec3,
+        mode: VisualMode,
+    ) -> Entity {
+        let (sprite_vis, mesh_vis) = mode_visibilities(mode);
+        let (proj_kind, mesh_mat, light_color, scale) = match weapon {
+            WeaponId::BaneTorch => (
+                ProjectileVisualKind::BaneFireball,
+                self.lowpoly_materials.ember.clone(),
+                Color::srgb(1.0, 0.55, 0.16),
+                0.56,
+            ),
+            WeaponId::FrostShardStaff => (
+                ProjectileVisualKind::FrostShard,
+                self.lowpoly_materials.frost_crystal.clone(),
+                Color::srgb(0.45, 0.85, 1.0),
+                0.34,
+            ),
+            _ => (
+                ProjectileVisualKind::SerpentBolt,
+                self.lowpoly_materials.blue_crystal.clone(),
+                Color::srgb(0.25, 0.78, 1.0),
+                0.40,
+            ),
+        };
+
+        let sprite_material = self
+            .projectile_sprite_materials
+            .get(&proj_kind)
+            .cloned()
+            .unwrap_or_default();
+
+        let sprite_entity = commands
+            .spawn((
+                Billboard,
+                Mesh3d(self.sprite_quad_mesh.clone()),
+                MeshMaterial3d(sprite_material),
+                Transform::from_scale(Vec3::splat(scale)),
+                sprite_vis,
+            ))
+            .id();
+
+        let mesh_entity = commands
+            .spawn((
+                Mesh3d(self.lowpoly_meshes.projectile_orb.clone()),
+                MeshMaterial3d(mesh_mat),
+                Transform::from_scale(Vec3::splat(scale * 2.1)),
+                mesh_vis,
+            ))
+            .id();
+
+        commands
+            .spawn((
+                RoomScoped,
+                DualVisual {
+                    sprite_entity,
+                    mesh_entity,
+                },
+                PointLight {
+                    color: light_color,
+                    intensity: 45_000.0,
+                    range: 6.5,
+                    shadow_maps_enabled: false,
+                    ..default()
+                },
+                Transform::from_translation(position),
+                Visibility::Visible,
+            ))
+            .add_children(&[sprite_entity, mesh_entity])
+            .id()
+    }
+
+    /// Spawns a glowing transient lightning beam connecting `start` and `end`.
+    pub fn spawn_lightning_beam(&self, commands: &mut Commands, start: Vec3, end: Vec3) -> Entity {
+        let delta = end - start;
+        let dist = delta.length().max(0.05);
+        let mid = (start + end) * 0.5;
+        let up = if delta.normalize_or_zero().y.abs() > 0.95 {
+            Vec3::X
+        } else {
+            Vec3::Y
+        };
+        let transform = Transform::from_translation(mid)
+            .looking_at(end, up)
+            .with_scale(Vec3::new(1.0, 1.0, dist));
+
+        commands
+            .spawn((
+                RoomScoped,
+                Mesh3d(self.lowpoly_meshes.beam_unit.clone()),
+                MeshMaterial3d(self.lowpoly_materials.lightning_glow.clone()),
+                transform,
+            ))
+            .id()
+    }
+
+    /// Spawns a single glowing impact spark cube at `position`.
+    pub fn spawn_spark_cube(
+        &self,
+        commands: &mut Commands,
+        position: Vec3,
+        weapon: WeaponId,
+    ) -> Entity {
+        let material = match weapon {
+            WeaponId::BaneTorch => self.lowpoly_materials.ember.clone(),
+            WeaponId::FrostShardStaff => self.lowpoly_materials.frost_crystal.clone(),
+            WeaponId::SerpentStaff => self.lowpoly_materials.blue_crystal.clone(),
+            WeaponId::StormGrimoire => self.lowpoly_materials.lightning_glow.clone(),
+            WeaponId::CrystalDagger => self.lowpoly_materials.rune_glow.clone(),
+            WeaponId::IronMace => self.lowpoly_materials.spark_gold.clone(),
+        };
+
+        commands
+            .spawn((
+                RoomScoped,
+                Mesh3d(self.lowpoly_meshes.spark_cube.clone()),
+                MeshMaterial3d(material),
+                Transform::from_translation(position),
+            ))
             .id()
     }
 
@@ -531,9 +942,49 @@ impl VisualRegistry {
                     .entity(root)
                     .add_children(&[left, right, lintel, field]);
             }
+            PropVisualKind::RuneTargetDummy => {
+                let base = commands
+                    .spawn((
+                        Mesh3d(self.lowpoly_meshes.cylinder_pedestal.clone()),
+                        MeshMaterial3d(self.lowpoly_materials.stone.clone()),
+                        Transform::from_xyz(0.0, 0.25, 0.0).with_scale(Vec3::new(0.9, 0.65, 0.9)),
+                    ))
+                    .id();
+                let post = commands
+                    .spawn((
+                        Mesh3d(self.lowpoly_meshes.pillar_tall.clone()),
+                        MeshMaterial3d(self.lowpoly_materials.dark_bronze.clone()),
+                        Transform::from_xyz(0.0, 1.15, 0.0).with_scale(Vec3::new(0.85, 0.72, 0.65)),
+                    ))
+                    .id();
+                let core = commands
+                    .spawn((
+                        Mesh3d(self.lowpoly_meshes.orb.clone()),
+                        MeshMaterial3d(self.lowpoly_materials.crimson.clone()),
+                        Transform::from_xyz(0.0, 1.26, 0.0).with_scale(Vec3::new(1.0, 1.0, 0.95)),
+                    ))
+                    .id();
+                let hood = commands
+                    .spawn((
+                        Mesh3d(self.lowpoly_meshes.hood_cone.clone()),
+                        MeshMaterial3d(self.lowpoly_materials.leather.clone()),
+                        Transform::from_xyz(0.0, 1.98, 0.0).with_scale(Vec3::splat(0.95)),
+                    ))
+                    .id();
+                commands
+                    .entity(root)
+                    .add_children(&[base, post, core, hood]);
+            }
         }
 
         root
+    }
+}
+
+fn mode_visibilities(mode: VisualMode) -> (Visibility, Visibility) {
+    match mode {
+        VisualMode::RetroSprites => (Visibility::Inherited, Visibility::Hidden),
+        VisualMode::LowPoly3d => (Visibility::Hidden, Visibility::Inherited),
     }
 }
 
@@ -599,10 +1050,7 @@ fn sync_visual_mode_visibility(
     };
 
     for dual in duals {
-        let (sprite_vis, mesh_vis) = match *visual_mode {
-            VisualMode::RetroSprites => (Visibility::Inherited, Visibility::Hidden),
-            VisualMode::LowPoly3d => (Visibility::Hidden, Visibility::Inherited),
-        };
+        let (sprite_vis, mesh_vis) = mode_visibilities(*visual_mode);
         if let Ok(mut vis) = vis_query.get_mut(dual.sprite_entity) {
             *vis = sprite_vis;
         }
@@ -711,6 +1159,7 @@ fn prop_key(kind: PropVisualKind) -> &'static str {
         PropVisualKind::ManaCrystalBlue => "mana_crystal_blue",
         PropVisualKind::ManaCrystalGreen => "mana_crystal_green",
         PropVisualKind::PortalFrame => "portal_frame",
+        PropVisualKind::RuneTargetDummy => "rune_target_dummy",
     }
 }
 
@@ -721,6 +1170,7 @@ fn prop_sprite_size(kind: PropVisualKind) -> Vec2 {
         PropVisualKind::AcolyteStatue => Vec2::new(1.3, 2.65),
         PropVisualKind::ManaCrystalBlue | PropVisualKind::ManaCrystalGreen => Vec2::new(0.85, 1.3),
         PropVisualKind::PortalFrame => Vec2::new(2.4, 3.1),
+        PropVisualKind::RuneTargetDummy => Vec2::new(1.25, 2.2),
     }
 }
 
@@ -873,13 +1323,10 @@ fn generate_prop_sprite(kind: PropVisualKind) -> Image {
 
     match kind {
         PropVisualKind::Brazier => {
-            // Stone pedestal
             fill_rect(&mut data, size, 11, 18, 20, 30, [92, 88, 98, 255]);
             fill_rect(&mut data, size, 13, 19, 18, 29, [118, 114, 126, 255]);
-            // Bronze bowl
             fill_rect(&mut data, size, 7, 13, 24, 17, [132, 92, 42, 255]);
             fill_rect(&mut data, size, 9, 14, 22, 16, [168, 122, 58, 255]);
-            // Pixel flames
             fill_rect(&mut data, size, 10, 6, 21, 12, [235, 92, 20, 255]);
             fill_rect(&mut data, size, 12, 3, 19, 11, [255, 168, 36, 255]);
             fill_rect(&mut data, size, 14, 5, 17, 11, [255, 238, 140, 255]);
@@ -891,11 +1338,9 @@ fn generate_prop_sprite(kind: PropVisualKind) -> Image {
             fill_rect(&mut data, size, 13, 9, 18, 13, [255, 210, 110, 255]);
         }
         PropVisualKind::AcolyteStatue => {
-            // Plinth + robed stone figure
             fill_rect(&mut data, size, 8, 25, 23, 30, [74, 74, 84, 255]);
             fill_rect(&mut data, size, 10, 11, 21, 24, [104, 104, 116, 255]);
             fill_rect(&mut data, size, 12, 12, 19, 23, [128, 128, 140, 255]);
-            // Hood & glowing eyes
             fill_rect(&mut data, size, 11, 4, 20, 11, [92, 74, 54, 255]);
             fill_rect(&mut data, size, 13, 6, 18, 10, [30, 26, 36, 255]);
             put_px(&mut data, size, 14, 8, [235, 165, 60, 255]);
@@ -931,7 +1376,6 @@ fn generate_prop_sprite(kind: PropVisualKind) -> Image {
             }
         }
         PropVisualKind::PortalFrame => {
-            // Stone archway + glowing violet energy
             fill_rect(&mut data, size, 4, 4, 9, 30, [92, 92, 106, 255]);
             fill_rect(&mut data, size, 22, 4, 27, 30, [92, 92, 106, 255]);
             fill_rect(&mut data, size, 3, 2, 28, 6, [145, 105, 52, 255]);
@@ -947,30 +1391,152 @@ fn generate_prop_sprite(kind: PropVisualKind) -> Image {
                 }
             }
         }
+        PropVisualKind::RuneTargetDummy => {
+            // Stone base & iron armor torso
+            fill_rect(&mut data, size, 9, 25, 22, 30, [70, 68, 78, 255]);
+            fill_rect(&mut data, size, 13, 20, 18, 25, [96, 68, 36, 255]);
+            fill_rect(&mut data, size, 9, 11, 22, 20, [118, 86, 46, 255]);
+            fill_rect(&mut data, size, 6, 12, 25, 15, [86, 86, 98, 255]);
+            // Glowing crimson/gold rune target bullseye on chest
+            fill_rect(&mut data, size, 12, 13, 19, 18, [185, 36, 36, 255]);
+            fill_rect(&mut data, size, 14, 14, 17, 17, [255, 196, 72, 255]);
+            // Hooded helm + red eyes
+            fill_rect(&mut data, size, 11, 4, 20, 11, [68, 42, 48, 255]);
+            fill_rect(&mut data, size, 13, 6, 18, 10, [24, 18, 28, 255]);
+            put_px(&mut data, size, 14, 8, [255, 80, 60, 255]);
+            put_px(&mut data, size, 17, 8, [255, 80, 60, 255]);
+        }
     }
 
     new_rgba_image(size, size, data)
 }
 
-fn generate_mace_hud_sprite() -> Image {
+fn generate_projectile_sprite(kind: ProjectileVisualKind) -> Image {
+    let size = 16_u32;
+    let mut data = vec![0_u8; (size * size * 4) as usize];
+    let (outer, inner, core) = match kind {
+        ProjectileVisualKind::SerpentBolt => (
+            [24, 145, 225, 230],
+            [95, 225, 255, 255],
+            [225, 255, 255, 255],
+        ),
+        ProjectileVisualKind::BaneFireball => (
+            [215, 65, 15, 235],
+            [255, 165, 38, 255],
+            [255, 245, 175, 255],
+        ),
+        ProjectileVisualKind::FrostShard => (
+            [60, 175, 245, 235],
+            [155, 235, 255, 255],
+            [240, 255, 255, 255],
+        ),
+    };
+
+    for y in 2..=13_i32 {
+        for x in 2..=13_i32 {
+            let dx = x - 7;
+            let dy = y - 7;
+            let d2 = dx * dx + dy * dy;
+            if d2 <= 25 {
+                let col = if d2 <= 4 {
+                    core
+                } else if d2 <= 12 {
+                    inner
+                } else {
+                    outer
+                };
+                put_px(&mut data, size, x, y, col);
+            }
+        }
+    }
+
+    new_rgba_image(size, size, data)
+}
+
+fn generate_weapon_hud_sprite(weapon: WeaponId) -> Image {
     let size = 64_u32;
     let mut data = vec![0_u8; (size * size * 4) as usize];
 
-    // Wooden shaft angled slightly from bottom-right toward center
-    for y in 26..=63 {
-        let cx = 32 + ((y - 26) / 6);
-        fill_rect(&mut data, size, cx - 3, y, cx + 3, y, [78, 46, 24, 255]);
-        fill_rect(&mut data, size, cx - 1, y, cx + 1, y, [108, 68, 36, 255]);
+    match weapon {
+        WeaponId::IronMace => {
+            for y in 26..=63 {
+                let cx = 32 + ((y - 26) / 6);
+                fill_rect(&mut data, size, cx - 3, y, cx + 3, y, [78, 46, 24, 255]);
+                fill_rect(&mut data, size, cx - 1, y, cx + 1, y, [108, 68, 36, 255]);
+            }
+            fill_rect(&mut data, size, 27, 23, 37, 28, [164, 120, 52, 255]);
+            fill_rect(&mut data, size, 22, 8, 42, 23, [120, 128, 142, 255]);
+            fill_rect(&mut data, size, 26, 6, 38, 24, [166, 174, 190, 255]);
+            fill_rect(&mut data, size, 30, 2, 34, 6, [196, 152, 72, 255]);
+            fill_rect(&mut data, size, 17, 13, 21, 17, [182, 188, 202, 255]);
+            fill_rect(&mut data, size, 43, 13, 47, 17, [182, 188, 202, 255]);
+        }
+        WeaponId::SerpentStaff => {
+            for y in 20..=63 {
+                let cx = 32 + ((y - 20) / 7);
+                fill_rect(&mut data, size, cx - 2, y, cx + 2, y, [118, 86, 40, 255]);
+                fill_rect(&mut data, size, cx - 1, y, cx + 1, y, [166, 124, 58, 255]);
+            }
+            // Twin serpent horns framing an arcane blue orb
+            fill_rect(&mut data, size, 22, 8, 26, 22, [142, 102, 46, 255]);
+            fill_rect(&mut data, size, 38, 8, 42, 22, [142, 102, 46, 255]);
+            fill_rect(&mut data, size, 26, 9, 38, 19, [36, 145, 235, 255]);
+            fill_rect(&mut data, size, 29, 11, 35, 17, [130, 235, 255, 255]);
+        }
+        WeaponId::BaneTorch => {
+            for y in 24..=63 {
+                let cx = 32 + ((y - 24) / 7);
+                fill_rect(&mut data, size, cx - 3, y, cx + 3, y, [72, 42, 22, 255]);
+            }
+            fill_rect(&mut data, size, 23, 18, 41, 25, [128, 92, 42, 255]);
+            fill_rect(&mut data, size, 25, 19, 39, 23, [172, 126, 56, 255]);
+            fill_rect(&mut data, size, 24, 6, 40, 18, [230, 72, 20, 255]);
+            fill_rect(&mut data, size, 27, 3, 37, 16, [255, 168, 36, 255]);
+            fill_rect(&mut data, size, 30, 7, 34, 15, [255, 244, 160, 255]);
+        }
+        WeaponId::CrystalDagger => {
+            for y in 34..=63 {
+                let cx = 32 + ((y - 34) / 6);
+                fill_rect(&mut data, size, cx - 2, y, cx + 2, y, [62, 34, 48, 255]);
+            }
+            fill_rect(&mut data, size, 22, 31, 42, 35, [168, 124, 54, 255]);
+            for y in 7..=31 {
+                let half_w = ((y - 5) / 4).clamp(1, 6);
+                fill_rect(
+                    &mut data,
+                    size,
+                    32 - half_w,
+                    y,
+                    32 + half_w,
+                    y,
+                    [72, 180, 245, 255],
+                );
+                fill_rect(&mut data, size, 31, y, 33, y, [210, 250, 255, 255]);
+            }
+        }
+        WeaponId::FrostShardStaff => {
+            for y in 22..=63 {
+                let cx = 32 + ((y - 22) / 7);
+                fill_rect(&mut data, size, cx - 2, y, cx + 2, y, [110, 120, 138, 255]);
+                fill_rect(&mut data, size, cx, y, cx + 1, y, [162, 174, 196, 255]);
+            }
+            fill_rect(&mut data, size, 21, 9, 26, 23, [95, 205, 255, 255]);
+            fill_rect(&mut data, size, 38, 9, 43, 23, [95, 205, 255, 255]);
+            fill_rect(&mut data, size, 29, 4, 35, 21, [195, 245, 255, 255]);
+        }
+        WeaponId::StormGrimoire => {
+            // Open tome held in lower foreground with glowing emerald lightning runes
+            fill_rect(&mut data, size, 12, 28, 52, 58, [58, 30, 44, 255]);
+            fill_rect(&mut data, size, 15, 31, 31, 55, [215, 204, 176, 255]);
+            fill_rect(&mut data, size, 33, 31, 49, 55, [202, 190, 162, 255]);
+            fill_rect(&mut data, size, 31, 29, 33, 57, [142, 102, 42, 255]);
+            // Glowing green rune glyph hovering above pages
+            fill_rect(&mut data, size, 25, 13, 39, 25, [35, 185, 92, 255]);
+            fill_rect(&mut data, size, 29, 8, 35, 29, [130, 255, 170, 255]);
+            fill_rect(&mut data, size, 18, 36, 28, 39, [48, 195, 102, 255]);
+            fill_rect(&mut data, size, 36, 42, 46, 45, [48, 195, 102, 255]);
+        }
     }
-    // Bronze collar
-    fill_rect(&mut data, size, 27, 23, 37, 28, [164, 120, 52, 255]);
-    // Flanged steel mace head
-    fill_rect(&mut data, size, 22, 8, 42, 23, [120, 128, 142, 255]);
-    fill_rect(&mut data, size, 26, 6, 38, 24, [166, 174, 190, 255]);
-    fill_rect(&mut data, size, 30, 2, 34, 6, [196, 152, 72, 255]);
-    // Lateral spikes
-    fill_rect(&mut data, size, 17, 13, 21, 17, [182, 188, 202, 255]);
-    fill_rect(&mut data, size, 43, 13, 47, 17, [182, 188, 202, 255]);
 
     new_rgba_image(size, size, data)
 }

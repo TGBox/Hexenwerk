@@ -3,7 +3,8 @@
 use std::path::Path;
 
 use hexenwerk::domain::collision::{CollisionWorld, CylinderCollider};
-use hexenwerk::domain::level::RoomDefinition;
+use hexenwerk::domain::combat::{ray_intersect_cylinder, TargetCylinder};
+use hexenwerk::domain::level::{PropVisualKind, RoomDefinition};
 
 #[test]
 fn sanctuary_hub_loads_validates_and_supports_spawn() {
@@ -14,6 +15,21 @@ fn sanctuary_hub_loads_validates_and_supports_spawn() {
     assert!(!room.props.is_empty());
     assert_eq!(room.portals.len(), 3);
     assert_eq!(room.connectors.len(), 3);
+
+    let dummy_count = room
+        .props
+        .iter()
+        .filter(|p| p.kind == PropVisualKind::RuneTargetDummy)
+        .count();
+    assert_eq!(dummy_count, 3);
+    assert!(room
+        .props
+        .iter()
+        .any(|p| p.kind == PropVisualKind::ManaCrystalBlue));
+    assert!(room
+        .props
+        .iter()
+        .any(|p| p.kind == PropVisualKind::ManaCrystalGreen));
 
     let world = CollisionWorld::from_room(&room);
     let result = world.move_and_slide(
@@ -49,4 +65,51 @@ fn sanctuary_hub_staircase_can_be_climbed_to_dais() {
         "expected player on 1.40 m dais, got y={}",
         pos[1]
     );
+}
+
+#[test]
+fn sanctuary_hub_training_dummy_has_clear_line_of_sight_from_spawn() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/rooms/sanctuary_hub.ron");
+    let room = RoomDefinition::load_from_file(&path).expect("sanctuary_hub.ron should be valid");
+    let world = CollisionWorld::from_room(&room);
+
+    let dummy = room
+        .props
+        .iter()
+        .find(|p| p.id == "training_dummy_left")
+        .expect("training_dummy_left must exist");
+
+    let eye = [
+        room.player_spawn[0],
+        room.player_spawn[1] + 1.62,
+        room.player_spawn[2],
+    ];
+    let target_center = [
+        dummy.position[0],
+        dummy.position[1] + 1.1 * dummy.scale,
+        dummy.position[2],
+    ];
+    let dir = [
+        target_center[0] - eye[0],
+        target_center[1] - eye[1],
+        target_center[2] - eye[2],
+    ];
+    let dist_to_dummy = ray_intersect_cylinder(
+        eye,
+        dir,
+        30.0,
+        TargetCylinder {
+            feet: dummy.position,
+            radius: 0.55 * dummy.scale,
+            height: 2.2 * dummy.scale,
+        },
+    )
+    .expect("ray from spawn should hit training_dummy_left");
+
+    if let Some(wall_dist) = world.raycast(eye, dir, 30.0) {
+        assert!(
+            dist_to_dummy < wall_dist,
+            "training dummy should not be occluded by walls"
+        );
+    }
 }
