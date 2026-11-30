@@ -1,0 +1,8 @@
+//! Pure Rust game domain models and deterministic simulation logic.
+//!
+//! This module intentionally avoids any dependency on Bevy so all rules,
+//! level validation, and collision math can be unit-tested quickly.
+
+pub mod collision;
+pub mod error;
+pub mod level;

@@ -1,0 +1,119 @@
+(
+    id: "sanctuary_hub",
+    title_de: "Sanktuarium der Runen",
+    ambient_color: (0.28, 0.24, 0.34),
+    ambient_brightness: 140.0,
+    fog_color: (0.05, 0.04, 0.07),
+    fog_density: 0.022,
+    player_spawn: (0.0, 0.0, 9.5),
+    player_yaw_deg: 0.0,
+    solids: [
+        // Main nave floor
+        (min: (-12.0, -0.5, -14.0), max: (12.0, 0.0, 14.0), material: CryptFloor, blocks_movement: true),
+        // Raised ceiling & dark timber beams
+        (min: (-12.5, 9.0, -14.5), max: (12.5, 9.6, 14.5), material: Obsidian, blocks_movement: true),
+        (min: (-12.0, 8.3, 4.6), max: (12.0, 9.0, 5.4), material: DarkWood, blocks_movement: true),
+        (min: (-12.0, 8.3, -0.4), max: (12.0, 9.0, 0.4), material: DarkWood, blocks_movement: true),
+        (min: (-12.0, 8.3, -5.4), max: (12.0, 9.0, -4.6), material: DarkWood, blocks_movement: true),
+
+        // Perimeter walls
+        (min: (-12.5, 0.0, -14.5), max: (12.5, 9.0, -14.0), material: CathedralStone, blocks_movement: true),
+        (min: (-12.5, 0.0, 14.0), max: (12.5, 9.0, 14.5), material: CathedralStone, blocks_movement: true),
+        (min: (-12.5, 0.0, -14.0), max: (-12.0, 9.0, 14.0), material: MossyBrick, blocks_movement: true),
+        (min: (12.0, 0.0, -14.0), max: (12.5, 9.0, 14.0), material: MossyBrick, blocks_movement: true),
+
+        // 4-step staircase ascending to the altar dais (0.35 m per step)
+        (min: (-3.2, 0.0, -2.0), max: (3.2, 0.35, -1.0), material: CathedralStone, blocks_movement: true),
+        (min: (-3.2, 0.0, -3.0), max: (3.2, 0.70, -2.0), material: CathedralStone, blocks_movement: true),
+        (min: (-3.2, 0.0, -4.0), max: (3.2, 1.05, -3.0), material: CathedralStone, blocks_movement: true),
+        (min: (-3.2, 0.0, -5.0), max: (3.2, 1.40, -4.0), material: CathedralStone, blocks_movement: true),
+
+        // Raised altar dais and flanking stone balustrade
+        (min: (-9.0, 0.0, -13.5), max: (9.0, 1.40, -5.0), material: RuneStone, blocks_movement: true),
+        (min: (-9.0, 1.40, -5.2), max: (-3.2, 2.25, -4.7), material: BronzeTrim, blocks_movement: true),
+        (min: (3.2, 1.40, -5.2), max: (9.0, 2.25, -4.7), material: BronzeTrim, blocks_movement: true),
+
+        // Central rune altar pedestal on the dais
+        (min: (-1.4, 1.40, -9.8), max: (1.4, 2.25, -7.8), material: Obsidian, blocks_movement: true),
+
+        // 6 Cathedral nave columns with bronze capitals
+        (min: (-6.2, 0.0, 4.4), max: (-5.0, 8.2, 5.6), material: CathedralStone, blocks_movement: true),
+        (min: (-6.4, 7.6, 4.2), max: (-4.8, 8.3, 5.8), material: BronzeTrim, blocks_movement: false),
+        (min: (5.0, 0.0, 4.4), max: (6.2, 8.2, 5.6), material: CathedralStone, blocks_movement: true),
+        (min: (4.8, 7.6, 4.2), max: (6.4, 8.3, 5.8), material: BronzeTrim, blocks_movement: false),
+
+        (min: (-6.2, 0.0, -0.6), max: (-5.0, 8.2, 0.6), material: CathedralStone, blocks_movement: true),
+        (min: (-6.4, 7.6, -0.8), max: (-4.8, 8.3, 0.8), material: BronzeTrim, blocks_movement: false),
+        (min: (5.0, 0.0, -0.6), max: (6.2, 8.2, 0.6), material: CathedralStone, blocks_movement: true),
+        (min: (4.8, 7.6, -0.8), max: (6.4, 8.3, 0.8), material: BronzeTrim, blocks_movement: false),
+
+        (min: (-6.2, 1.40, -6.2), max: (-5.0, 8.2, -5.0), material: CathedralStone, blocks_movement: true),
+        (min: (-6.4, 7.6, -6.4), max: (-4.8, 8.3, -4.8), material: BronzeTrim, blocks_movement: false),
+        (min: (5.0, 1.40, -6.2), max: (6.2, 8.2, -5.0), material: CathedralStone, blocks_movement: true),
+        (min: (4.8, 7.6, -6.4), max: (6.4, 8.3, -4.8), material: BronzeTrim, blocks_movement: false),
+
+        // West portal plinth (Catacombs) & East portal plinth (Belfry)
+        (min: (-11.9, 0.0, -0.6), max: (-10.2, 0.25, 3.6), material: RuneStone, blocks_movement: true),
+        (min: (10.2, 0.0, -0.6), max: (11.9, 0.25, 3.6), material: RuneStone, blocks_movement: true),
+    ],
+    lights: [
+        // Nave braziers
+        (position: (-4.2, 2.2, 5.0), color: (1.0, 0.58, 0.22), intensity: 280000.0, range: 16.0, flicker_amplitude: 0.14),
+        (position: (4.2, 2.2, 5.0), color: (1.0, 0.58, 0.22), intensity: 280000.0, range: 16.0, flicker_amplitude: 0.14),
+        (position: (-4.2, 2.2, 0.0), color: (1.0, 0.54, 0.20), intensity: 280000.0, range: 16.0, flicker_amplitude: 0.16),
+        (position: (4.2, 2.2, 0.0), color: (1.0, 0.54, 0.20), intensity: 280000.0, range: 16.0, flicker_amplitude: 0.16),
+        // Altar & crystal accents
+        (position: (0.0, 3.8, -8.8), color: (0.95, 0.72, 0.35), intensity: 380000.0, range: 20.0, flicker_amplitude: 0.10),
+        (position: (-10.4, 2.6, 1.5), color: (0.35, 0.75, 1.0), intensity: 240000.0, range: 14.0, flicker_amplitude: 0.08),
+        (position: (10.4, 2.6, 1.5), color: (0.35, 1.0, 0.55), intensity: 240000.0, range: 14.0, flicker_amplitude: 0.08),
+    ],
+    props: [
+        // Prominent central showcase props in front of spawn for immediate F2 2.5D <-> 3D comparison
+        (id: "nave_brazier_left", kind: Brazier, position: (-4.2, 0.0, 5.0), scale: 1.0),
+        (id: "nave_brazier_right", kind: Brazier, position: (4.2, 0.0, 5.0), scale: 1.0),
+        (id: "mid_brazier_left", kind: Brazier, position: (-4.2, 0.0, 0.0), scale: 1.0),
+        (id: "mid_brazier_right", kind: Brazier, position: (4.2, 0.0, 0.0), scale: 1.0),
+
+        (id: "statue_left", kind: AcolyteStatue, position: (-4.2, 0.0, 2.5), scale: 1.15),
+        (id: "statue_right", kind: AcolyteStatue, position: (4.2, 0.0, 2.5), scale: 1.15),
+
+        (id: "mana_blue_sample", kind: ManaCrystalBlue, position: (-2.2, 0.0, 4.0), scale: 1.0),
+        (id: "mana_green_sample", kind: ManaCrystalGreen, position: (2.2, 0.0, 4.0), scale: 1.0),
+        (id: "altar_relic", kind: StoneRelic, position: (0.0, 2.25, -8.8), scale: 1.1),
+
+        (id: "portal_frame_catacombs", kind: PortalFrame, position: (-11.0, 0.25, 1.5), scale: 1.25),
+        (id: "portal_frame_belfry", kind: PortalFrame, position: (11.0, 0.25, 1.5), scale: 1.25),
+        (id: "portal_frame_boss", kind: PortalFrame, position: (0.0, 1.40, -12.6), scale: 1.45),
+    ],
+    portals: [
+        (
+            id: "portal_catacombs",
+            label_de: "Katakomben",
+            target_room: "wing_catacombs",
+            position: (-10.6, 1.5, 1.5),
+            half_extents: (1.5, 2.0, 2.0),
+            required_seals: 0,
+        ),
+        (
+            id: "portal_belfry",
+            label_de: "Glockenturm",
+            target_room: "wing_belfry",
+            position: (10.6, 1.5, 1.5),
+            half_extents: (1.5, 2.0, 2.0),
+            required_seals: 0,
+        ),
+        (
+            id: "portal_boss",
+            label_de: "Boss-Altar",
+            target_room: "boss_altar",
+            position: (0.0, 2.9, -12.3),
+            half_extents: (2.2, 2.2, 1.5),
+            required_seals: 2,
+        ),
+    ],
+    connectors: [
+        (id: "north_boss_gate", position: (0.0, 1.40, -14.0), facing: North, width: 3.6, height: 4.0),
+        (id: "west_catacombs_gate", position: (-12.0, 0.0, 1.5), facing: West, width: 3.2, height: 3.6),
+        (id: "east_belfry_gate", position: (12.0, 0.0, 1.5), facing: East, width: 3.2, height: 3.6),
+    ],
+)
