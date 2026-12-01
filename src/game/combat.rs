@@ -1,4 +1,4 @@
-//! Runtime combat simulation: weapon switching, firing, projectiles, targets, and mana pickups.
+//! Runtime combat simulation: weapons, Overdrive, artifacts, projectiles, targets, and pickups.
 
 use std::f32::consts::TAU;
 
@@ -6,18 +6,26 @@ use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::prelude::*;
 
 use crate::domain::combat::{
-    ray_intersect_cylinder, segment_hits_cylinder, spread_directions, DeliveryKind,
-    FireRejectReason, HealthPool, ManaPoolKind, TargetCylinder, WeaponId,
+    ray_intersect_cylinder, segment_hits_cylinder, spread_directions, ArtifactKind,
+    ArtifactRejectReason, ArtifactUseOutcome, DeliveryKind, FireRejectReason, HealthPool,
+    ManaPoolKind, PlayerCombatState, TargetCylinder, WeaponId,
 };
+use crate::domain::enemy::{enemy_spec, EnemyKind};
+use crate::domain::progression::{CampaignProgress, WingSealId};
+use crate::game::enemy::EnemyAgent;
 use crate::game::player::{PlayerCamera, PlayerMotor};
-use crate::game::state::{ActiveRoom, AppState, CombatFeedbackState, PlayerCombat, VisualMode};
+use crate::game::state::{
+    ActiveRoom, AppState, BossHudState, CampaignProgressRes, CombatFeedbackState, PlayerCombat,
+    VisualMode,
+};
 use crate::game::visuals::{Viewmodel2d, Viewmodel3d, Viewmodel3dWeapon, VisualRegistry};
 
 const TARGET_RESPAWN_SECS: f32 = 3.5;
 const MANA_RESPAWN_SECS: f32 = 6.0;
 const MANA_PICKUP_RADIUS: f32 = 1.45;
+const SEAL_PICKUP_RADIUS: f32 = 1.65;
 
-/// Plugin driving player weapons, projectiles, target dummies, mana pickups, and transient VFX.
+/// Plugin driving player weapons, Overdrive, artifacts, targets, mana pickups, and transient VFX.
 pub struct CombatPlugin;
 
 impl Plugin for CombatPlugin {
@@ -27,10 +35,13 @@ impl Plugin for CombatPlugin {
             (
                 sync_weapon_viewmodels,
                 weapon_switch_input.run_if(in_state(AppState::Playing)),
+                overdrive_and_artifact_input.run_if(in_state(AppState::Playing)),
                 weapon_fire_input.run_if(in_state(AppState::Playing)),
                 step_projectiles.run_if(in_state(AppState::Playing)),
                 update_combat_targets.run_if(in_state(AppState::Playing)),
                 update_mana_pickups.run_if(in_state(AppState::Playing)),
+                update_wing_seal_pickups.run_if(in_state(AppState::Playing)),
+                sync_overdrive_atmosphere.run_if(in_state(AppState::Playing)),
                 update_transient_fx.run_if(in_state(AppState::Playing)),
             )
                 .chain(),
@@ -57,6 +68,10 @@ pub struct CombatTarget {
     pub hit_flash_timer: f32,
     /// Remaining respawn countdown while defeated in seconds.
     pub respawn_timer: f32,
+    /// Whether this target respawns automatically (`true` for training dummies, `false` for enemies).
+    pub respawns: bool,
+    /// True if defeating this target finishes the Boss Altar encounter.
+    pub is_boss: bool,
 }
 
 impl CombatTarget {
@@ -72,6 +87,26 @@ impl CombatTarget {
             height: 2.2 * scale,
             hit_flash_timer: 0.0,
             respawn_timer: 0.0,
+            respawns: true,
+            is_boss: false,
+        }
+    }
+
+    /// Creates a combat enemy target initialized from `enemy_spec(kind)`.
+    #[must_use]
+    pub fn new_enemy(kind: EnemyKind, base_position: Vec3) -> Self {
+        let spec = enemy_spec(kind);
+        Self {
+            label_de: kind.display_name_de(),
+            health: HealthPool::new(spec.max_health),
+            base_position,
+            base_scale: 1.0,
+            radius: spec.radius,
+            height: spec.height,
+            hit_flash_timer: 0.0,
+            respawn_timer: 0.0,
+            respawns: false,
+            is_boss: kind.is_boss(),
         }
     }
 
@@ -118,6 +153,17 @@ impl ManaPickup {
     }
 }
 
+/// Wing seal reward pedestal unlocked once every enemy in the current wing has fallen.
+#[derive(Component, Debug, Clone)]
+pub struct WingSealPickup {
+    /// Which campaign wing seal this pickup grants.
+    pub seal: WingSealId,
+    /// Resting world position for hover animation.
+    pub base_position: Vec3,
+    /// True once all enemies in the wing have been cleared and the seal materialized.
+    pub unlocked: bool,
+}
+
 /// Active flying projectile simulated with swept segment collision.
 #[derive(Component, Debug, Clone)]
 pub struct Projectile {
@@ -155,6 +201,17 @@ pub struct SparkParticle {
     pub total_secs: f32,
 }
 
+/// Expanding frosty ring spawned by *Frost-Urne*.
+#[derive(Component, Debug, Clone, Copy)]
+pub struct FrostNovaEffect {
+    /// Remaining expansion lifetime in seconds.
+    pub remaining_secs: f32,
+    /// Total expansion duration in seconds.
+    pub total_secs: f32,
+    /// Target horizontal radius in meters.
+    pub max_radius: f32,
+}
+
 /// Marker for the camera-attached transient muzzle/cast flash light.
 #[derive(Component, Debug)]
 pub struct MuzzleFlashLight;
@@ -175,6 +232,114 @@ fn weapon_switch_input(
     } else if scroll.delta.y.abs() > 0.1 {
         let dir = if scroll.delta.y > 0.0 { -1 } else { 1 };
         player_combat.0.cycle_weapon(dir);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn overdrive_and_artifact_input(
+    mut commands: Commands,
+    keyboard: Res<ButtonInput<KeyCode>>,
+    registry: Res<VisualRegistry>,
+    mut player_combat: ResMut<PlayerCombat>,
+    mut feedback: ResMut<CombatFeedbackState>,
+    player_query: Query<&Transform, With<PlayerMotor>>,
+    mut targets: Query<(&mut CombatTarget, Option<&mut EnemyAgent>)>,
+) {
+    if keyboard.just_pressed(KeyCode::KeyR) {
+        if player_combat.0.try_activate_overdrive() {
+            feedback.add_trauma(0.28);
+            feedback.muzzle_flash_timer = 0.14;
+            feedback.set_notice("TOME OF OVERDRIVE AKTIVIERT!", 2.2);
+        } else if !player_combat.0.overdrive.is_active() {
+            feedback.set_notice("Overdrive noch nicht voll!", 1.3);
+        }
+    }
+
+    if keyboard.just_pressed(KeyCode::KeyF) {
+        match player_combat.0.use_artifact(ArtifactKind::QuartzFlask) {
+            Ok(ArtifactUseOutcome::Healed(gained)) => {
+                feedback.set_notice(format!("Quarz-Phiole: +{gained} LP"), 1.6);
+            }
+            Err(ArtifactRejectReason::HealthFull) => {
+                feedback.set_notice("Lebenspunkte bereits voll!", 1.3);
+            }
+            Err(ArtifactRejectReason::Empty) => {
+                feedback.set_notice("Keine Quarz-Phiole mehr!", 1.3);
+            }
+            Ok(_) => {}
+        }
+    }
+
+    if keyboard.just_pressed(KeyCode::KeyG) {
+        match player_combat.0.use_artifact(ArtifactKind::AegisSeal) {
+            Ok(ArtifactUseOutcome::ShieldGranted(shield)) => {
+                feedback.set_notice(format!("Aegis-Siegel aktiv (+{shield} Schild)"), 1.8);
+            }
+            Err(ArtifactRejectReason::Empty) => {
+                feedback.set_notice("Kein Aegis-Siegel mehr!", 1.3);
+            }
+            _ => {}
+        }
+    }
+
+    if keyboard.just_pressed(KeyCode::KeyC) {
+        match player_combat.0.use_artifact(ArtifactKind::FrostUrn) {
+            Ok(ArtifactUseOutcome::FrostNova {
+                radius,
+                damage,
+                chill_secs,
+            }) => {
+                let Ok(player_tf) = player_query.single() else {
+                    return;
+                };
+                let origin = player_tf.translation;
+                let ring = registry.spawn_frost_nova_ring(&mut commands, origin);
+                commands.entity(ring).insert(FrostNovaEffect {
+                    remaining_secs: 0.45,
+                    total_secs: 0.45,
+                    max_radius: radius,
+                });
+
+                let mut total_dealt = 0;
+                let mut any_killed = false;
+                for (mut target, maybe_enemy) in &mut targets {
+                    if !target.is_active() {
+                        continue;
+                    }
+                    let center = target.base_position + Vec3::Y * (target.height * 0.5);
+                    if center.distance(origin + Vec3::Y * 0.9) <= radius {
+                        let outcome = target.health.apply_damage(damage);
+                        target.hit_flash_timer = 0.24;
+                        total_dealt += outcome.dealt;
+                        player_combat.0.register_combat_hit(outcome.killed);
+                        if outcome.killed {
+                            any_killed = true;
+                            if target.respawns {
+                                target.respawn_timer = TARGET_RESPAWN_SECS;
+                            }
+                            spawn_impact_sparks(
+                                &mut commands,
+                                &registry,
+                                center,
+                                WeaponId::FrostShardStaff,
+                                10,
+                            );
+                        } else if let Some(mut enemy) = maybe_enemy {
+                            enemy.brain.apply_chill(chill_secs);
+                        }
+                    }
+                }
+                if total_dealt > 0 {
+                    feedback.register_hit(total_dealt, any_killed);
+                }
+                feedback.add_trauma(0.22);
+                feedback.set_notice("Frost-Urne gezündet!", 1.6);
+            }
+            Err(ArtifactRejectReason::Empty) => {
+                feedback.set_notice("Keine Frost-Urne mehr!", 1.3);
+            }
+            _ => {}
+        }
     }
 }
 
@@ -211,8 +376,9 @@ fn weapon_fire_input(
         }
     };
 
+    let overdriven = player_combat.0.overdrive.is_active();
     feedback.add_trauma(spec.recoil_trauma);
-    feedback.muzzle_flash_timer = 0.09;
+    feedback.muzzle_flash_timer = if overdriven { 0.13 } else { 0.09 };
 
     let origin = cam_gt.translation();
     let forward = cam_gt.forward().as_vec3().normalize_or_zero();
@@ -247,6 +413,7 @@ fn weapon_fire_input(
                     apply_hit_to_target(
                         &mut target,
                         spec.damage,
+                        &mut player_combat.0,
                         &mut feedback,
                         &mut commands,
                         &registry,
@@ -305,12 +472,49 @@ fn weapon_fire_input(
                     apply_hit_to_target(
                         &mut target,
                         spec.damage,
+                        &mut player_combat.0,
                         &mut feedback,
                         &mut commands,
                         &registry,
                         beam_end,
                         spec.id,
                     );
+                }
+
+                // Overdriven Storm Grimoire chains lightning to the nearest secondary target within 5.5 m.
+                if overdriven {
+                    let mut chain_candidate: Option<(Entity, f32, Vec3)> = None;
+                    for (other_entity, other) in &targets {
+                        if other_entity == hit_entity || !other.is_active() {
+                            continue;
+                        }
+                        let chest = other.base_position + Vec3::Y * (other.height * 0.55);
+                        let dist = chest.distance(beam_end);
+                        if dist <= 5.5 && chain_candidate.is_none_or(|(_, best, _)| dist < best) {
+                            chain_candidate = Some((other_entity, dist, chest));
+                        }
+                    }
+
+                    if let Some((chain_entity, _, chain_pos)) = chain_candidate {
+                        let arc = registry.spawn_lightning_beam(&mut commands, beam_end, chain_pos);
+                        commands.entity(arc).insert(TransientBeam {
+                            remaining_secs: 0.16,
+                            total_secs: 0.16,
+                        });
+                        if let Ok((_, mut chain_target)) = targets.get_mut(chain_entity) {
+                            let chain_dmg = ((spec.damage as f32) * 0.6).round() as i32;
+                            apply_hit_to_target(
+                                &mut chain_target,
+                                chain_dmg,
+                                &mut player_combat.0,
+                                &mut feedback,
+                                &mut commands,
+                                &registry,
+                                chain_pos,
+                                spec.id,
+                            );
+                        }
+                    }
                 }
             } else if wall_dist.is_some() {
                 spawn_impact_sparks(&mut commands, &registry, beam_end, spec.id, 6);
@@ -375,6 +579,7 @@ fn step_projectiles(
     time: Res<Time>,
     active_room: Option<Res<ActiveRoom>>,
     registry: Res<VisualRegistry>,
+    mut player_combat: ResMut<PlayerCombat>,
     mut feedback: ResMut<CombatFeedbackState>,
     mut projectiles: Query<(Entity, &mut Transform, &mut Projectile)>,
     mut targets: Query<(Entity, &mut CombatTarget), Without<Projectile>>,
@@ -452,10 +657,14 @@ fn step_projectiles(
                         let outcome = target.health.apply_damage(dmg);
                         target.hit_flash_timer = 0.24;
                         total_dealt += outcome.dealt;
+                        player_combat.0.register_combat_hit(outcome.killed);
                         if outcome.killed {
                             any_killed = true;
-                            target.respawn_timer = TARGET_RESPAWN_SECS;
+                            if target.respawns {
+                                target.respawn_timer = TARGET_RESPAWN_SECS;
+                            }
                             feedback.set_notice(format!("{} bezwungen!", target.label_de), 1.8);
+                            spawn_impact_sparks(&mut commands, &registry, center, proj.weapon, 10);
                         }
                     }
                 }
@@ -469,6 +678,7 @@ fn step_projectiles(
                     apply_hit_to_target(
                         &mut target,
                         proj.damage,
+                        &mut player_combat.0,
                         &mut feedback,
                         &mut commands,
                         &registry,
@@ -487,9 +697,11 @@ fn step_projectiles(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn apply_hit_to_target(
     target: &mut CombatTarget,
     damage: i32,
+    player_combat: &mut PlayerCombatState,
     feedback: &mut CombatFeedbackState,
     commands: &mut Commands,
     registry: &VisualRegistry,
@@ -498,11 +710,20 @@ fn apply_hit_to_target(
 ) {
     let outcome = target.health.apply_damage(damage);
     target.hit_flash_timer = 0.20;
+    player_combat.register_combat_hit(outcome.killed);
     feedback.register_hit(outcome.dealt, outcome.killed);
-    spawn_impact_sparks(commands, registry, impact_pos, weapon, 8);
+    spawn_impact_sparks(
+        commands,
+        registry,
+        impact_pos,
+        weapon,
+        if outcome.killed { 14 } else { 8 },
+    );
 
     if outcome.killed {
-        target.respawn_timer = TARGET_RESPAWN_SECS;
+        if target.respawns {
+            target.respawn_timer = TARGET_RESPAWN_SECS;
+        }
         feedback.set_notice(format!("{} bezwungen!", target.label_de), 1.8);
     }
 }
@@ -529,12 +750,28 @@ fn spawn_impact_sparks(
 }
 
 fn update_combat_targets(
+    mut commands: Commands,
     time: Res<Time>,
-    mut targets: Query<(&mut CombatTarget, &mut Transform, &mut Visibility), Without<ManaPickup>>,
+    mut progress: ResMut<CampaignProgressRes>,
+    mut boss_hud: ResMut<BossHudState>,
+    mut next_state: ResMut<NextState<AppState>>,
+    mut targets: Query<
+        (Entity, &mut CombatTarget, &mut Transform, &mut Visibility),
+        Without<ManaPickup>,
+    >,
 ) {
     let dt = time.delta_secs();
-    for (mut target, mut tf, mut vis) in &mut targets {
+    for (entity, mut target, mut tf, mut vis) in &mut targets {
         if target.health.is_dead() {
+            if !target.respawns {
+                if target.is_boss {
+                    progress.0.mark_boss_defeated();
+                    boss_hud.active = false;
+                    next_state.set(AppState::Victory);
+                }
+                commands.entity(entity).despawn();
+                continue;
+            }
             *vis = Visibility::Hidden;
             target.respawn_timer = (target.respawn_timer - dt).max(0.0);
             if target.respawn_timer == 0.0 {
@@ -608,14 +845,126 @@ fn update_mana_pickups(
     }
 }
 
+type AliveEnemyQuery<'w, 's> = Query<
+    'w,
+    's,
+    &'static CombatTarget,
+    (
+        With<EnemyAgent>,
+        Without<WingSealPickup>,
+        Without<PlayerMotor>,
+    ),
+>;
+
 #[allow(clippy::too_many_arguments)]
+fn update_wing_seal_pickups(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut player_combat: ResMut<PlayerCombat>,
+    mut progress: ResMut<CampaignProgressRes>,
+    mut feedback: ResMut<CombatFeedbackState>,
+    player_query: Query<&Transform, (With<PlayerMotor>, Without<WingSealPickup>)>,
+    enemies_query: AliveEnemyQuery<'_, '_>,
+    mut seals: Query<(
+        Entity,
+        &mut WingSealPickup,
+        &mut Transform,
+        &mut Visibility,
+        &mut PointLight,
+    )>,
+) {
+    let dt = time.delta_secs();
+    let elapsed = time.elapsed_secs();
+    let player_pos = player_query.single().ok().map(|tf| tf.translation);
+    let alive_enemies = enemies_query.iter().filter(|t| t.is_active()).count();
+
+    for (entity, mut seal, mut tf, mut vis, mut light) in &mut seals {
+        if !seal.unlocked {
+            if alive_enemies == 0 {
+                seal.unlocked = true;
+                *vis = Visibility::Visible;
+                light.intensity = 120_000.0;
+                feedback.set_notice(
+                    format!("{} ist erschienen!", seal.seal.display_name_de()),
+                    3.2,
+                );
+            } else {
+                *vis = Visibility::Hidden;
+                light.intensity = 0.0;
+                continue;
+            }
+        }
+
+        let hover = (elapsed * 2.4).sin() * 0.14 + 0.14;
+        tf.translation = seal.base_position + Vec3::new(0.0, hover, 0.0);
+        tf.rotate_y(dt * 1.4);
+        light.intensity = 115_000.0 + (elapsed * 3.6).sin() * 25_000.0;
+
+        if let Some(p_pos) = player_pos {
+            let horiz_dist = Vec2::new(
+                p_pos.x - seal.base_position.x,
+                p_pos.z - seal.base_position.z,
+            )
+            .length();
+            let vert_dist = (p_pos.y - seal.base_position.y).abs();
+            if horiz_dist <= SEAL_PICKUP_RADIUS && vert_dist <= 2.2 {
+                progress.0.collect_seal(seal.seal);
+                player_combat.0.heal(30);
+                player_combat.0.add_mana(ManaPoolKind::Blue, 30);
+                player_combat.0.add_mana(ManaPoolKind::Green, 30);
+                feedback.set_notice(
+                    format!(
+                        "{} geborgen! ({}/{} Siegel)",
+                        seal.seal.display_name_de(),
+                        progress.0.seal_count(),
+                        CampaignProgress::TOTAL_SEALS
+                    ),
+                    3.6,
+                );
+                commands.entity(entity).despawn();
+            }
+        }
+    }
+}
+
+fn sync_overdrive_atmosphere(
+    active_room: Option<Res<ActiveRoom>>,
+    player_combat: Res<PlayerCombat>,
+    mut ambient: ResMut<GlobalAmbientLight>,
+) {
+    let Some(room) = active_room else {
+        return;
+    };
+    let base = &room.definition;
+    if player_combat.0.overdrive.is_active() {
+        ambient.color = Color::srgb(0.55, 0.28, 0.62);
+        ambient.brightness = (base.ambient_brightness * 1.45).max(200.0);
+    } else {
+        ambient.color = Color::srgb(
+            base.ambient_color[0],
+            base.ambient_color[1],
+            base.ambient_color[2],
+        );
+        ambient.brightness = base.ambient_brightness;
+    }
+}
+
+type TransientTransformSet<'w, 's> = ParamSet<
+    'w,
+    's,
+    (
+        Query<'static, 'static, (Entity, &'static mut TransientBeam, &'static mut Transform)>,
+        Query<'static, 'static, (Entity, &'static mut SparkParticle, &'static mut Transform)>,
+        Query<'static, 'static, (Entity, &'static mut FrostNovaEffect, &'static mut Transform)>,
+    ),
+>;
+
 fn update_transient_fx(
     mut commands: Commands,
     time: Res<Time>,
     mut player_combat: ResMut<PlayerCombat>,
     mut feedback: ResMut<CombatFeedbackState>,
-    mut beams: Query<(Entity, &mut TransientBeam, &mut Transform), Without<SparkParticle>>,
-    mut sparks: Query<(Entity, &mut SparkParticle, &mut Transform), Without<TransientBeam>>,
+    mut fx_transforms: TransientTransformSet<'_, '_>,
     mut muzzle_lights: Query<&mut PointLight, With<MuzzleFlashLight>>,
 ) {
     let dt = time.delta_secs();
@@ -627,6 +976,7 @@ fn update_transient_fx(
     }
     feedback.hitmarker_timer = (feedback.hitmarker_timer - dt).max(0.0);
     feedback.muzzle_flash_timer = (feedback.muzzle_flash_timer - dt).max(0.0);
+    feedback.damage_flash_timer = (feedback.damage_flash_timer - dt).max(0.0);
 
     if feedback.combat_notice_timer > 0.0 {
         feedback.combat_notice_timer = (feedback.combat_notice_timer - dt).max(0.0);
@@ -636,11 +986,17 @@ fn update_transient_fx(
     }
 
     let flash_ratio = (feedback.muzzle_flash_timer / 0.09).clamp(0.0, 1.0);
+    let flash_color = if player_combat.0.overdrive.is_active() {
+        Color::srgb(1.0, 0.45, 0.95)
+    } else {
+        Color::srgb(0.95, 0.80, 0.45)
+    };
     for mut light in &mut muzzle_lights {
+        light.color = flash_color;
         light.intensity = 90_000.0 * flash_ratio;
     }
 
-    for (entity, mut beam, mut tf) in &mut beams {
+    for (entity, mut beam, mut tf) in &mut fx_transforms.p0() {
         beam.remaining_secs -= dt;
         if beam.remaining_secs <= 0.0 {
             commands.entity(entity).despawn();
@@ -651,7 +1007,7 @@ fn update_transient_fx(
         tf.scale.y = ratio;
     }
 
-    for (entity, mut spark, mut tf) in &mut sparks {
+    for (entity, mut spark, mut tf) in &mut fx_transforms.p1() {
         spark.remaining_secs -= dt;
         if spark.remaining_secs <= 0.0 {
             commands.entity(entity).despawn();
@@ -661,6 +1017,17 @@ fn update_transient_fx(
         tf.translation += spark.velocity * dt;
         let ratio = (spark.remaining_secs / spark.total_secs).clamp(0.0, 1.0);
         tf.scale = Vec3::splat(ratio);
+    }
+
+    for (entity, mut ring, mut tf) in &mut fx_transforms.p2() {
+        ring.remaining_secs -= dt;
+        if ring.remaining_secs <= 0.0 {
+            commands.entity(entity).despawn();
+            continue;
+        }
+        let progress = (1.0 - (ring.remaining_secs / ring.total_secs)).clamp(0.0, 1.0);
+        let radius = 0.5 + (ring.max_radius - 0.5) * progress;
+        tf.scale = Vec3::new(radius, 1.0 - 0.6 * progress, radius);
     }
 }
 

@@ -1,0 +1,81 @@
+(
+    id: "wing_belfry",
+    title_de: "Glockenturm – Halle der Stürme",
+    ambient_color: (0.22, 0.26, 0.34),
+    ambient_brightness: 130.0,
+    fog_color: (0.05, 0.06, 0.09),
+    fog_density: 0.024,
+    player_spawn: (0.0, 0.0, 9.5),
+    player_yaw_deg: 0.0,
+    solids: [
+        // Main belfry floor
+        (min: (-11.0, -0.5, -12.0), max: (11.0, 0.0, 12.0), material: CryptFloor, blocks_movement: true),
+        // High belltower ceiling and oak cross-beams
+        (min: (-11.5, 12.0, -12.5), max: (11.5, 12.6, 12.5), material: Obsidian, blocks_movement: true),
+        (min: (-11.0, 10.6, 3.0), max: (11.0, 11.4, 4.0), material: DarkWood, blocks_movement: true),
+        (min: (-11.0, 10.6, -4.0), max: (11.0, 11.4, -3.0), material: DarkWood, blocks_movement: true),
+
+        // Perimeter walls
+        (min: (-11.5, 0.0, -12.5), max: (11.5, 12.0, -12.0), material: CathedralStone, blocks_movement: true),
+        (min: (-11.5, 0.0, 12.0), max: (11.5, 12.0, 12.5), material: CathedralStone, blocks_movement: true),
+        (min: (-11.5, 0.0, -12.0), max: (-11.0, 12.0, 12.0), material: MossyBrick, blocks_movement: true),
+        (min: (11.0, 0.0, -12.0), max: (11.5, 12.0, 12.0), material: MossyBrick, blocks_movement: true),
+
+        // Tall belltower columns
+        (min: (-5.5, 0.0, 3.0), max: (-4.3, 10.6, 4.2), material: CathedralStone, blocks_movement: true),
+        (min: (4.3, 0.0, 3.0), max: (5.5, 10.6, 4.2), material: CathedralStone, blocks_movement: true),
+        (min: (-5.5, 0.0, -4.2), max: (-4.3, 10.6, -3.0), material: CathedralStone, blocks_movement: true),
+        (min: (4.3, 0.0, -4.2), max: (5.5, 10.6, -3.0), material: CathedralStone, blocks_movement: true),
+
+        // 6-step vertical staircase ascending to the upper bell dais (0.35 m per step -> 2.10 m)
+        (min: (-3.2, 0.0, -2.5), max: (3.2, 0.35, -1.5), material: CathedralStone, blocks_movement: true),
+        (min: (-3.2, 0.0, -3.5), max: (3.2, 0.70, -2.5), material: CathedralStone, blocks_movement: true),
+        (min: (-3.2, 0.0, -4.5), max: (3.2, 1.05, -3.5), material: CathedralStone, blocks_movement: true),
+        (min: (-3.2, 0.0, -5.5), max: (3.2, 1.40, -4.5), material: CathedralStone, blocks_movement: true),
+        (min: (-3.2, 0.0, -6.5), max: (3.2, 1.75, -5.5), material: CathedralStone, blocks_movement: true),
+        (min: (-3.2, 0.0, -7.5), max: (3.2, 2.10, -6.5), material: CathedralStone, blocks_movement: true),
+
+        // Upper bell dais and flanking bronze railing
+        (min: (-9.0, 0.0, -12.0), max: (9.0, 2.10, -7.5), material: RuneStone, blocks_movement: true),
+        (min: (-9.0, 2.10, -7.7), max: (-3.2, 2.95, -7.2), material: BronzeTrim, blocks_movement: true),
+        (min: (3.2, 2.10, -7.7), max: (9.0, 2.95, -7.2), material: BronzeTrim, blocks_movement: true),
+    ],
+    lights: [
+        (position: (-7.0, 2.3, 5.8), color: (0.42, 0.80, 1.0), intensity: 260000.0, range: 16.0, flicker_amplitude: 0.12),
+        (position: (7.0, 2.3, 5.8), color: (0.42, 0.96, 0.56), intensity: 260000.0, range: 16.0, flicker_amplitude: 0.12),
+        (position: (-6.5, 4.2, -9.2), color: (1.0, 0.65, 0.25), intensity: 300000.0, range: 18.0, flicker_amplitude: 0.15),
+        (position: (6.5, 4.2, -9.2), color: (1.0, 0.65, 0.25), intensity: 300000.0, range: 18.0, flicker_amplitude: 0.15),
+    ],
+    props: [
+        (id: "belfry_brazier_sw", kind: Brazier, position: (-7.0, 0.0, 5.8), scale: 1.0),
+        (id: "belfry_brazier_se", kind: Brazier, position: (7.0, 0.0, 5.8), scale: 1.0),
+        (id: "belfry_brazier_nw", kind: Brazier, position: (-6.5, 2.10, -9.2), scale: 1.0),
+        (id: "belfry_brazier_ne", kind: Brazier, position: (6.5, 2.10, -9.2), scale: 1.0),
+        (id: "belfry_mana_blue", kind: ManaCrystalBlue, position: (-8.2, 0.0, 0.5), scale: 1.0),
+        (id: "belfry_mana_green", kind: ManaCrystalGreen, position: (8.2, 0.0, 0.5), scale: 1.0),
+        (id: "belfry_portal_frame_return", kind: PortalFrame, position: (0.0, 0.0, 11.2), scale: 1.2),
+    ],
+    enemies: [
+        (id: "belfry_wisp_nw", kind: GargoyleWisp, position: (-4.0, 2.4, -1.0)),
+        (id: "belfry_wisp_ne", kind: GargoyleWisp, position: (4.0, 2.4, -1.0)),
+        (id: "belfry_wisp_high", kind: GargoyleWisp, position: (0.0, 4.0, -8.5)),
+        (id: "belfry_acolyte_left", kind: Acolyte, position: (-6.5, 2.10, -10.2)),
+        (id: "belfry_acolyte_right", kind: Acolyte, position: (6.5, 2.10, -10.2)),
+        (id: "belfry_golem_guard", kind: IronGolem, position: (0.0, 2.10, -9.2)),
+    ],
+    seal_reward: Some((seal: Belfry, position: (0.0, 2.10, -9.2))),
+    portals: [
+        (
+            id: "portal_return_hub",
+            label_de: "Sanktuarium",
+            target_room: "sanctuary_hub",
+            position: (0.0, 1.5, 11.0),
+            half_extents: (1.8, 2.0, 1.5),
+            required_seals: 0,
+        ),
+    ],
+    connectors: [
+        (id: "south_return_gate", position: (0.0, 0.0, 12.0), facing: South, width: 3.2, height: 3.6),
+        (id: "north_bell_gate", position: (0.0, 2.10, -12.0), facing: North, width: 3.4, height: 3.8),
+    ],
+)

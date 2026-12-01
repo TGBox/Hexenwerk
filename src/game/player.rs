@@ -1,16 +1,15 @@
 //! First-person player controller, camera, cursor locking, fullscreen toggle, and portal interaction.
 
-use std::f32::consts::PI;
-
 use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindow, WindowMode};
 
 use crate::domain::collision::CylinderCollider;
 use crate::game::combat::MuzzleFlashLight;
+use crate::game::level_loader::room_exists;
 use crate::game::state::{
-    ActiveRoom, AppState, CombatFeedbackState, InteractionHint, PlayerCombat, PortalNotice,
-    StartupPhase, VisualMode, WeaponBobState,
+    ActiveRoom, AppState, CampaignProgressRes, CombatFeedbackState, InteractionHint, PlayerCombat,
+    PortalNotice, RoomTransitionRequest, StartupPhase, VisualMode, WeaponBobState,
 };
 use crate::game::visuals::{Viewmodel3d, VisualRegistry};
 
@@ -20,7 +19,7 @@ const GRAVITY: f32 = 20.0;
 const MOUSE_SENSITIVITY: f32 = 0.0022;
 const MAX_PITCH: f32 = 1.48;
 
-/// Plugin managing the FPS player entity, camera, input, display toggle, and portal hints.
+/// Plugin managing the FPS player entity, camera, input, fullscreen mode, and portal hints.
 pub struct PlayerPlugin;
 
 impl Plugin for PlayerPlugin {
@@ -29,6 +28,8 @@ impl Plugin for PlayerPlugin {
             .add_systems(OnEnter(AppState::Playing), lock_cursor)
             .add_systems(OnEnter(AppState::MainMenu), unlock_cursor)
             .add_systems(OnEnter(AppState::Paused), unlock_cursor)
+            .add_systems(OnEnter(AppState::Defeated), unlock_cursor)
+            .add_systems(OnEnter(AppState::Victory), unlock_cursor)
             .add_systems(
                 Update,
                 (
@@ -60,6 +61,23 @@ pub struct PlayerMotor {
 /// Marker for the player's first-person 3D camera entity.
 #[derive(Component, Debug)]
 pub struct PlayerCamera;
+
+/// Toggles the window between windowed mode and borderless fullscreen.
+pub fn toggle_window_mode(window: &mut Window) {
+    window.mode = match window.mode {
+        WindowMode::Windowed => WindowMode::BorderlessFullscreen(MonitorSelection::Current),
+        _ => WindowMode::Windowed,
+    };
+}
+
+/// Returns a concise German label for the active display mode.
+#[must_use]
+pub const fn window_mode_label_de(mode: WindowMode) -> &'static str {
+    match mode {
+        WindowMode::Windowed => "Fenster",
+        _ => "Vollbild",
+    }
+}
 
 fn spawn_player(
     mut commands: Commands,
@@ -94,13 +112,13 @@ fn spawn_player(
         .spawn((
             MuzzleFlashLight,
             PointLight {
-                color: Color::srgb(1.0, 0.85, 0.55),
+                color: Color::srgb(0.95, 0.80, 0.45),
                 intensity: 0.0,
-                range: 6.5,
+                range: 7.5,
                 shadow_maps_enabled: false,
                 ..default()
             },
-            Transform::from_xyz(0.22, -0.18, -0.45),
+            Transform::from_xyz(0.18, -0.14, -0.5),
         ))
         .id();
 
@@ -166,22 +184,18 @@ fn handle_pause_input(
     match state.get() {
         AppState::Playing => next_state.set(AppState::Paused),
         AppState::Paused => next_state.set(AppState::Playing),
-        AppState::MainMenu => {}
+        AppState::MainMenu | AppState::Defeated | AppState::Victory => {}
     }
 }
 
 fn toggle_fullscreen_input(
     keyboard: Res<ButtonInput<KeyCode>>,
-    mut windows: Query<&mut Window, With<PrimaryWindow>>,
+    mut window_query: Query<&mut Window, With<PrimaryWindow>>,
 ) {
-    if !keyboard.just_pressed(KeyCode::F11) {
-        return;
-    }
-    if let Ok(mut window) = windows.single_mut() {
-        window.mode = match window.mode {
-            WindowMode::Windowed => WindowMode::BorderlessFullscreen(MonitorSelection::Current),
-            _ => WindowMode::Windowed,
-        };
+    if keyboard.just_pressed(KeyCode::F11) {
+        if let Ok(mut window) = window_query.single_mut() {
+            toggle_window_mode(&mut window);
+        }
     }
 }
 
@@ -212,7 +226,19 @@ fn player_look_and_move(
     motor.yaw -= delta.x * MOUSE_SENSITIVITY;
     motor.pitch = (motor.pitch - delta.y * MOUSE_SENSITIVITY).clamp(-MAX_PITCH, MAX_PITCH);
 
-    let move_speed = player_combat.0.class.move_speed();
+    // Apply decaying quadratic trauma shake only to the camera offset, never to the player collider.
+    let shake = feedback.camera_trauma * feedback.camera_trauma;
+    let shake_t = feedback.shake_time;
+    let shake_x = 0.045 * shake * (shake_t * 1.7).sin();
+    let shake_y = 0.045 * shake * (shake_t * 2.3).cos();
+    let shake_roll = 0.032 * shake * (shake_t * 1.1).sin();
+    let shake_pitch = 0.025 * shake;
+
+    player_tf.rotation = Quat::from_rotation_y(motor.yaw);
+    cam_tf.translation = Vec3::new(shake_x, EYE_HEIGHT + shake_y, 0.0);
+    cam_tf.rotation =
+        Quat::from_rotation_x(motor.pitch + shake_pitch) * Quat::from_rotation_z(shake_roll);
+
     let forward = Vec3::new(-motor.yaw.sin(), 0.0, -motor.yaw.cos());
     let right = Vec3::new(motor.yaw.cos(), 0.0, -motor.yaw.sin());
 
@@ -230,6 +256,7 @@ fn player_look_and_move(
         wish -= right;
     }
 
+    let move_speed = player_combat.0.class.move_speed();
     let horiz_dir = wish.normalize_or_zero();
     motor.velocity[0] = horiz_dir.x * move_speed;
     motor.velocity[2] = horiz_dir.z * move_speed;
@@ -252,20 +279,10 @@ fn player_look_and_move(
         .move_and_slide(pos, motor.velocity, motor.collider, dt);
 
     player_tf.translation = Vec3::from_array(step.position);
-    player_tf.rotation = Quat::from_rotation_y(motor.yaw);
     motor.velocity = step.velocity;
     motor.grounded = step.grounded;
 
-    // Apply decaying trauma camera shake on the camera visual offset (never on the body).
-    let shake = feedback.camera_trauma * feedback.camera_trauma;
-    let shake_x = shake * 0.032 * (feedback.shake_time * 1.7).sin();
-    let shake_y = shake * 0.024 * (feedback.shake_time * 2.3).cos();
-    let shake_roll = shake * 0.026 * (feedback.shake_time * 1.1).sin();
-    let recoil_pitch = shake * 0.036;
-    cam_tf.translation = Vec3::new(shake_x, EYE_HEIGHT + shake_y, 0.0);
-    cam_tf.rotation = Quat::from_euler(EulerRot::YXZ, 0.0, motor.pitch + recoil_pitch, shake_roll);
-
-    // Update shared viewmodel bobbing + weapon attack animation.
+    // Update shared viewmodel bobbing and weapon attack animation for both 2D and 3D modes.
     let speed_ratio = if motor.grounded {
         (Vec2::new(motor.velocity[0], motor.velocity[2]).length() / move_speed).clamp(0.0, 1.0)
     } else {
@@ -276,41 +293,48 @@ fn player_look_and_move(
     }
     bob_state.intensity = bob_state.intensity.lerp(speed_ratio, (dt * 10.0).min(1.0));
 
+    let anim_p = player_combat.0.attack_progress();
+    let swing = if anim_p > 0.0 {
+        (anim_p * std::f32::consts::PI).sin()
+    } else {
+        0.0
+    };
+
     if let Ok(mut vm_tf) = vm3d_query.single_mut() {
         let bob_x = (bob_state.phase * 0.5).cos() * 0.018 * bob_state.intensity;
         let bob_y = bob_state.phase.sin().abs() * 0.022 * bob_state.intensity;
-
-        let attack = player_combat.0.attack_progress();
-        let swing = (attack * PI).sin();
-        if attack > 0.0 && player_combat.0.active_weapon().is_melee() {
+        if player_combat.0.active_weapon().is_melee() {
             vm_tf.translation = Vec3::new(
-                0.32 + bob_x - 0.18 * swing,
+                0.32 + bob_x - 0.16 * swing,
                 -0.34 - bob_y - 0.08 * swing,
-                -0.55 - 0.16 * swing,
+                -0.55 - 0.14 * swing,
             );
             vm_tf.rotation = Quat::from_euler(
                 EulerRot::XYZ,
-                -0.45 - 0.95 * swing,
-                -0.18 + 0.48 * swing,
-                0.16 + 0.65 * swing,
+                -0.45 - 0.85 * swing,
+                -0.18 + 0.45 * swing,
+                0.16 + 0.35 * swing,
             );
         } else {
             vm_tf.translation = Vec3::new(
                 0.32 + bob_x,
-                -0.34 - bob_y + 0.03 * swing,
-                -0.55 + 0.12 * swing,
+                -0.34 - bob_y + 0.04 * swing,
+                -0.55 + 0.11 * swing,
             );
-            vm_tf.rotation = Quat::from_euler(EulerRot::XYZ, -0.45 + 0.22 * swing, -0.18, 0.16);
+            vm_tf.rotation = Quat::from_euler(EulerRot::XYZ, -0.45 + 0.24 * swing, -0.18, 0.16);
         }
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn check_portal_interaction(
     keyboard: Res<ButtonInput<KeyCode>>,
     active_room: Option<Res<ActiveRoom>>,
+    progress: Res<CampaignProgressRes>,
     player_query: Query<&Transform, With<PlayerMotor>>,
     mut hint: ResMut<InteractionHint>,
     mut notice: ResMut<PortalNotice>,
+    mut transition: ResMut<RoomTransitionRequest>,
 ) {
     let Some(room) = active_room else {
         hint.0 = None;
@@ -342,26 +366,31 @@ fn check_portal_interaction(
     }
 
     if let Some((_, portal)) = nearest_prompt {
-        if portal.required_seals > 0 {
+        if !progress.0.is_portal_unlocked(portal.required_seals) {
+            let owned = progress.0.seal_count();
             hint.0 = Some(format!(
-                "{} – Versiegelt (0/{} Siegel benötigt)",
-                portal.label_de, portal.required_seals
+                "{} – Versiegelt ({}/{} Siegel benötigt)",
+                portal.label_de, owned, portal.required_seals
             ));
             if keyboard.just_pressed(KeyCode::KeyE) {
                 notice.text = Some(format!(
-                    "{} bleibt bis zum Sammeln aller {} Flügel-Siegel verschlossen.",
-                    portal.label_de, portal.required_seals
+                    "{} benötigt {} Flügel-Siegel (aktuell {}/{}).",
+                    portal.label_de, portal.required_seals, owned, portal.required_seals
                 ));
                 notice.remaining_secs = 2.6;
             }
         } else {
             hint.0 = Some(format!("[E] Portal: {} betreten", portal.label_de));
             if keyboard.just_pressed(KeyCode::KeyE) {
-                notice.text = Some(format!(
-                    "{} wird in Meilenstein M4 freigeschaltet.",
-                    portal.label_de
-                ));
-                notice.remaining_secs = 2.4;
+                if room_exists(&portal.target_room) {
+                    transition.0 = Some(portal.target_room.clone());
+                } else {
+                    notice.text = Some(format!(
+                        "Raum '{}' ist noch nicht verfügbar.",
+                        portal.target_room
+                    ));
+                    notice.remaining_secs = 2.4;
+                }
             }
         }
     } else {

@@ -188,11 +188,17 @@ pub struct WeaponSpec {
     pub delivery: DeliveryKind,
 }
 
-/// Returns the authoritative static specification for `id`.
+/// Returns the authoritative static specification for `id` in normal mode.
 #[must_use]
 pub const fn weapon_spec(id: WeaponId) -> WeaponSpec {
-    match id {
-        WeaponId::IronMace => WeaponSpec {
+    weapon_spec_for_mode(id, false)
+}
+
+/// Returns the weapon specification for `id` in normal (`false`) or Tome-of-Overdrive (`true`) mode.
+#[must_use]
+pub const fn weapon_spec_for_mode(id: WeaponId, overdrive: bool) -> WeaponSpec {
+    match (id, overdrive) {
+        (WeaponId::IronMace, false) => WeaponSpec {
             id,
             name_de: "Streitkolben",
             slot: 1,
@@ -205,7 +211,20 @@ pub const fn weapon_spec(id: WeaponId) -> WeaponSpec {
                 hit_radius: 0.45,
             },
         },
-        WeaponId::SerpentStaff => WeaponSpec {
+        (WeaponId::IronMace, true) => WeaponSpec {
+            id,
+            name_de: "Streitkolben",
+            slot: 1,
+            mana_cost: None,
+            damage: 54,
+            cooldown_secs: 0.36,
+            recoil_trauma: 0.34,
+            delivery: DeliveryKind::Melee {
+                range: 3.60,
+                hit_radius: 0.75,
+            },
+        },
+        (WeaponId::SerpentStaff, false) => WeaponSpec {
             id,
             name_de: "Schlangenstab",
             slot: 2,
@@ -222,7 +241,24 @@ pub const fn weapon_spec(id: WeaponId) -> WeaponSpec {
                 max_lifetime: 2.2,
             },
         },
-        WeaponId::BaneTorch => WeaponSpec {
+        (WeaponId::SerpentStaff, true) => WeaponSpec {
+            id,
+            name_de: "Schlangenstab",
+            slot: 2,
+            mana_cost: Some((ManaPoolKind::Blue, 4)),
+            damage: 26,
+            cooldown_secs: 0.28,
+            recoil_trauma: 0.24,
+            delivery: DeliveryKind::Projectile {
+                speed: 30.0,
+                radius: 0.22,
+                count: 3,
+                spread_deg: 6.0,
+                splash_radius: 0.0,
+                max_lifetime: 2.4,
+            },
+        },
+        (WeaponId::BaneTorch, false) => WeaponSpec {
             id,
             name_de: "Bann-Fackel",
             slot: 3,
@@ -239,7 +275,24 @@ pub const fn weapon_spec(id: WeaponId) -> WeaponSpec {
                 max_lifetime: 2.8,
             },
         },
-        WeaponId::CrystalDagger => WeaponSpec {
+        (WeaponId::BaneTorch, true) => WeaponSpec {
+            id,
+            name_de: "Bann-Fackel",
+            slot: 3,
+            mana_cost: Some((ManaPoolKind::Green, 8)),
+            damage: 88,
+            cooldown_secs: 0.50,
+            recoil_trauma: 0.45,
+            delivery: DeliveryKind::Projectile {
+                speed: 23.0,
+                radius: 0.34,
+                count: 1,
+                spread_deg: 0.0,
+                splash_radius: 4.4,
+                max_lifetime: 3.0,
+            },
+        },
+        (WeaponId::CrystalDagger, false) => WeaponSpec {
             id,
             name_de: "Kristalldolch",
             slot: 1,
@@ -252,7 +305,24 @@ pub const fn weapon_spec(id: WeaponId) -> WeaponSpec {
                 hit_radius: 0.38,
             },
         },
-        WeaponId::FrostShardStaff => WeaponSpec {
+        (WeaponId::CrystalDagger, true) => WeaponSpec {
+            id,
+            name_de: "Kristalldolch",
+            slot: 1,
+            mana_cost: None,
+            damage: 28,
+            cooldown_secs: 0.22,
+            recoil_trauma: 0.18,
+            delivery: DeliveryKind::Projectile {
+                speed: 34.0,
+                radius: 0.18,
+                count: 2,
+                spread_deg: 4.0,
+                splash_radius: 0.0,
+                max_lifetime: 1.4,
+            },
+        },
+        (WeaponId::FrostShardStaff, false) => WeaponSpec {
             id,
             name_de: "Eissplitter-Stab",
             slot: 2,
@@ -269,7 +339,24 @@ pub const fn weapon_spec(id: WeaponId) -> WeaponSpec {
                 max_lifetime: 1.8,
             },
         },
-        WeaponId::StormGrimoire => WeaponSpec {
+        (WeaponId::FrostShardStaff, true) => WeaponSpec {
+            id,
+            name_de: "Eissplitter-Stab",
+            slot: 2,
+            mana_cost: Some((ManaPoolKind::Blue, 3)),
+            damage: 16,
+            cooldown_secs: 0.30,
+            recoil_trauma: 0.24,
+            delivery: DeliveryKind::Projectile {
+                speed: 35.0,
+                radius: 0.18,
+                count: 5,
+                spread_deg: 5.0,
+                splash_radius: 0.0,
+                max_lifetime: 2.0,
+            },
+        },
+        (WeaponId::StormGrimoire, false) => WeaponSpec {
             id,
             name_de: "Blitz-Grimoire",
             slot: 3,
@@ -279,6 +366,214 @@ pub const fn weapon_spec(id: WeaponId) -> WeaponSpec {
             recoil_trauma: 0.30,
             delivery: DeliveryKind::Hitscan { range: 38.0 },
         },
+        (WeaponId::StormGrimoire, true) => WeaponSpec {
+            id,
+            name_de: "Blitz-Grimoire",
+            slot: 3,
+            mana_cost: Some((ManaPoolKind::Green, 7)),
+            damage: 78,
+            cooldown_secs: 0.34,
+            recoil_trauma: 0.38,
+            delivery: DeliveryKind::Hitscan { range: 44.0 },
+        },
+    }
+}
+
+/// Portable inventory artifacts shared across both classes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ArtifactKind {
+    /// Instant health restoration phial.
+    QuartzFlask,
+    /// Temporary arcane barrier shield.
+    AegisSeal,
+    /// Area-of-effect frost blast that chills nearby enemies.
+    FrostUrn,
+}
+
+impl ArtifactKind {
+    /// Returns the localized German display name for this artifact.
+    #[must_use]
+    pub const fn display_name_de(self) -> &'static str {
+        match self {
+            Self::QuartzFlask => "Quarz-Phiole",
+            Self::AegisSeal => "Aegis-Siegel",
+            Self::FrostUrn => "Frost-Urne",
+        }
+    }
+}
+
+/// Carried charges for the three portable inventory artifacts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ArtifactInventory {
+    /// Charges of *Quarz-Phiole* (`0..=5`).
+    pub quartz_flasks: u8,
+    /// Charges of *Aegis-Siegel* (`0..=5`).
+    pub aegis_seals: u8,
+    /// Charges of *Frost-Urne* (`0..=5`).
+    pub frost_urns: u8,
+}
+
+impl Default for ArtifactInventory {
+    fn default() -> Self {
+        Self {
+            quartz_flasks: 2,
+            aegis_seals: 2,
+            frost_urns: 2,
+        }
+    }
+}
+
+impl ArtifactInventory {
+    const MAX_STACK: u8 = 5;
+
+    /// Returns the current charge count for `kind`.
+    #[must_use]
+    pub const fn count(self, kind: ArtifactKind) -> u8 {
+        match kind {
+            ArtifactKind::QuartzFlask => self.quartz_flasks,
+            ArtifactKind::AegisSeal => self.aegis_seals,
+            ArtifactKind::FrostUrn => self.frost_urns,
+        }
+    }
+
+    /// Adds up to `amount` charges clamped to `MAX_STACK`, returning the actual gain.
+    pub fn add(&mut self, kind: ArtifactKind, amount: u8) -> u8 {
+        let slot = match kind {
+            ArtifactKind::QuartzFlask => &mut self.quartz_flasks,
+            ArtifactKind::AegisSeal => &mut self.aegis_seals,
+            ArtifactKind::FrostUrn => &mut self.frost_urns,
+        };
+        let before = *slot;
+        *slot = slot.saturating_add(amount).min(Self::MAX_STACK);
+        *slot - before
+    }
+
+    /// Consumes one charge of `kind`, returning false when empty.
+    pub fn consume(&mut self, kind: ArtifactKind) -> bool {
+        let slot = match kind {
+            ArtifactKind::QuartzFlask => &mut self.quartz_flasks,
+            ArtifactKind::AegisSeal => &mut self.aegis_seals,
+            ArtifactKind::FrostUrn => &mut self.frost_urns,
+        };
+        if *slot == 0 {
+            return false;
+        }
+        *slot -= 1;
+        true
+    }
+}
+
+/// Effect produced after successfully activating an artifact.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ArtifactUseOutcome {
+    /// Restored `i32` health points.
+    Healed(i32),
+    /// Granted `i32` temporary shield capacity.
+    ShieldGranted(i32),
+    /// Triggered an area-of-effect frost blast.
+    FrostNova {
+        /// Blast radius in meters.
+        radius: f32,
+        /// Damage dealt to enemies inside `radius`.
+        damage: i32,
+        /// Slow duration in seconds.
+        chill_secs: f32,
+    },
+}
+
+/// Reason activating an artifact failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArtifactRejectReason {
+    /// No charges left in inventory.
+    Empty,
+    /// Healing artifact was used while already at full health.
+    HealthFull,
+}
+
+/// Result of incoming damage applied to the player.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlayerDamageOutcome {
+    /// Damage absorbed by the active Aegis shield.
+    pub absorbed_by_shield: i32,
+    /// Damage subtracted from player health.
+    pub health_lost: i32,
+    /// True if player health reached zero.
+    pub dead: bool,
+}
+
+/// Tome-of-Overdrive meter charged by landing combat hits.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OverdriveMeter {
+    /// Accumulated charge in `0.0..=100.0`.
+    pub charge: f32,
+    /// Remaining active duration in seconds (`> 0.0` while active).
+    pub active_secs: f32,
+    /// Full duration when triggered in seconds.
+    pub max_duration_secs: f32,
+}
+
+impl Default for OverdriveMeter {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl OverdriveMeter {
+    /// Creates an empty Tome-of-Overdrive meter with a 10-second active window.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            charge: 0.0,
+            active_secs: 0.0,
+            max_duration_secs: 10.0,
+        }
+    }
+
+    /// Returns true once charged to 100% and not currently active.
+    #[must_use]
+    pub fn is_ready(&self) -> bool {
+        !self.is_active() && self.charge >= 100.0 - 1e-4
+    }
+
+    /// Returns true while the Tome-of-Overdrive is empowering weapons.
+    #[must_use]
+    pub const fn is_active(&self) -> bool {
+        self.active_secs > 0.0
+    }
+
+    /// Adds charge from combat hits (ignored while Overdrive is active).
+    pub fn add_charge(&mut self, amount: f32) {
+        if self.is_active() || amount <= 0.0 {
+            return;
+        }
+        self.charge = (self.charge + amount).clamp(0.0, 100.0);
+    }
+
+    /// Activates Overdrive if full, consuming charge and starting the countdown.
+    pub fn try_activate(&mut self) -> bool {
+        if !self.is_ready() {
+            return false;
+        }
+        self.charge = 0.0;
+        self.active_secs = self.max_duration_secs;
+        true
+    }
+
+    /// Advances active Overdrive duration by `dt` seconds.
+    pub fn tick(&mut self, dt: f32) {
+        if self.active_secs > 0.0 {
+            self.active_secs = (self.active_secs - dt.max(0.0)).max(0.0);
+        }
+    }
+
+    /// Returns normalized fill ratio (`0.0..=1.0`) for HUD bar rendering.
+    #[must_use]
+    pub fn fill_ratio(&self) -> f32 {
+        if self.is_active() {
+            (self.active_secs / self.max_duration_secs.max(1e-4)).clamp(0.0, 1.0)
+        } else {
+            (self.charge / 100.0).clamp(0.0, 1.0)
+        }
     }
 }
 
@@ -291,7 +586,7 @@ pub enum FireRejectReason {
     InsufficientMana(ManaPoolKind),
 }
 
-/// Player combat vitals, dual mana pools, and weapon state.
+/// Player combat vitals, dual mana pools, overdrive, artifacts, and weapon state.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlayerCombatState {
     /// Currently selected hero class.
@@ -300,6 +595,12 @@ pub struct PlayerCombatState {
     pub health: i32,
     /// Maximum health points for the active class.
     pub max_health: i32,
+    /// Temporary Aegis shield points absorbing incoming damage before health.
+    pub shield: i32,
+    /// Maximum Aegis shield capacity.
+    pub max_shield: i32,
+    /// Remaining active Aegis shield duration in seconds.
+    pub shield_timer: f32,
     /// Current blue mana points.
     pub blue_mana: i32,
     /// Maximum blue mana capacity.
@@ -316,6 +617,10 @@ pub struct PlayerCombatState {
     pub attack_anim_timer: f32,
     /// Total duration of the current attack animation in seconds.
     pub attack_anim_duration: f32,
+    /// Tome-of-Overdrive meter charged by landing hits.
+    pub overdrive: OverdriveMeter,
+    /// Carried artifact charges.
+    pub artifacts: ArtifactInventory,
 }
 
 impl Default for PlayerCombatState {
@@ -333,6 +638,9 @@ impl PlayerCombatState {
             class,
             health: max_health,
             max_health,
+            shield: 0,
+            max_shield: 60,
+            shield_timer: 0.0,
             blue_mana: 80,
             max_blue_mana: 100,
             green_mana: 60,
@@ -341,10 +649,12 @@ impl PlayerCombatState {
             fire_cooldown: 0.0,
             attack_anim_timer: 0.0,
             attack_anim_duration: 0.25,
+            overdrive: OverdriveMeter::new(),
+            artifacts: ArtifactInventory::default(),
         }
     }
 
-    /// Switches the active hero class and updates max health while preserving mana.
+    /// Switches the active hero class and updates max health while preserving mana and artifacts.
     pub fn switch_class(&mut self, class: PlayerClass) {
         if self.class == class {
             return;
@@ -352,6 +662,8 @@ impl PlayerCombatState {
         self.class = class;
         self.max_health = class.max_health();
         self.health = self.max_health;
+        self.shield = 0;
+        self.shield_timer = 0.0;
         self.active_slot = self.active_slot.min(2);
         self.fire_cooldown = 0.0;
         self.attack_anim_timer = 0.0;
@@ -363,10 +675,10 @@ impl PlayerCombatState {
         self.class.weapons()[self.active_slot]
     }
 
-    /// Returns the `WeaponSpec` of the currently equipped weapon.
+    /// Returns the `WeaponSpec` of the currently equipped weapon (including Overdrive mode).
     #[must_use]
     pub const fn active_spec(&self) -> WeaponSpec {
-        weapon_spec(self.active_weapon())
+        weapon_spec_for_mode(self.active_weapon(), self.overdrive.is_active())
     }
 
     /// Selects a zero-based weapon slot (`0..=2`), returning true if it changed.
@@ -388,11 +700,18 @@ impl PlayerCombatState {
         self.select_slot(next)
     }
 
-    /// Advances cooldown and attack animation timers by `dt` seconds.
+    /// Advances cooldown, attack animation, shield duration, and Overdrive timers by `dt` seconds.
     pub fn tick(&mut self, dt: f32) {
         let step = dt.max(0.0);
         self.fire_cooldown = (self.fire_cooldown - step).max(0.0);
         self.attack_anim_timer = (self.attack_anim_timer - step).max(0.0);
+        self.overdrive.tick(step);
+        if self.shield_timer > 0.0 {
+            self.shield_timer = (self.shield_timer - step).max(0.0);
+            if self.shield_timer == 0.0 {
+                self.shield = 0;
+            }
+        }
     }
 
     /// Returns true if the player has enough mana to fire `spec`.
@@ -446,6 +765,109 @@ impl PlayerCombatState {
                 self.green_mana = (self.green_mana + amount).min(self.max_green_mana);
                 self.green_mana - before
             }
+        }
+    }
+
+    /// Restores up to `amount` health clamped to `max_health`, returning the actual gain.
+    pub fn heal(&mut self, amount: i32) -> i32 {
+        if amount <= 0 || self.health <= 0 {
+            return 0;
+        }
+        let before = self.health;
+        self.health = (self.health + amount).min(self.max_health);
+        self.health - before
+    }
+
+    /// Applies incoming damage to shield first, then health.
+    pub fn take_damage(&mut self, amount: i32) -> PlayerDamageOutcome {
+        if amount <= 0 || self.health <= 0 {
+            return PlayerDamageOutcome {
+                absorbed_by_shield: 0,
+                health_lost: 0,
+                dead: self.health <= 0,
+            };
+        }
+
+        let absorbed = self.shield.min(amount);
+        self.shield -= absorbed;
+        if self.shield == 0 {
+            self.shield_timer = 0.0;
+        }
+
+        let remaining_dmg = amount - absorbed;
+        let prev_hp = self.health;
+        self.health = (self.health - remaining_dmg).max(0);
+
+        PlayerDamageOutcome {
+            absorbed_by_shield: absorbed,
+            health_lost: prev_hp - self.health,
+            dead: self.health == 0,
+        }
+    }
+
+    /// Consumes and triggers `kind` if available and applicable.
+    pub fn use_artifact(
+        &mut self,
+        kind: ArtifactKind,
+    ) -> Result<ArtifactUseOutcome, ArtifactRejectReason> {
+        if self.artifacts.count(kind) == 0 {
+            return Err(ArtifactRejectReason::Empty);
+        }
+        match kind {
+            ArtifactKind::QuartzFlask => {
+                if self.health >= self.max_health {
+                    return Err(ArtifactRejectReason::HealthFull);
+                }
+                self.artifacts.consume(kind);
+                let gained = self.heal(45);
+                Ok(ArtifactUseOutcome::Healed(gained))
+            }
+            ArtifactKind::AegisSeal => {
+                self.artifacts.consume(kind);
+                self.shield = self.max_shield;
+                self.shield_timer = 10.0;
+                Ok(ArtifactUseOutcome::ShieldGranted(self.shield))
+            }
+            ArtifactKind::FrostUrn => {
+                self.artifacts.consume(kind);
+                Ok(ArtifactUseOutcome::FrostNova {
+                    radius: 6.5,
+                    damage: 32,
+                    chill_secs: 5.0,
+                })
+            }
+        }
+    }
+
+    /// Adds Tome-of-Overdrive charge when landing a hit (`+14%` hit, `+22%` bonus on kill).
+    pub fn register_combat_hit(&mut self, killed: bool) {
+        let bonus = if killed { 22.0 } else { 0.0 };
+        self.overdrive.add_charge(14.0 + bonus);
+    }
+
+    /// Activates Tome-of-Overdrive if fully charged.
+    pub fn try_activate_overdrive(&mut self) -> bool {
+        self.overdrive.try_activate()
+    }
+
+    /// Restores vitals and baseline supplies after defeat when retrying or returning to hub.
+    pub fn reset_for_respawn(&mut self) {
+        self.health = self.max_health;
+        self.shield = 0;
+        self.shield_timer = 0.0;
+        self.fire_cooldown = 0.0;
+        self.attack_anim_timer = 0.0;
+        self.overdrive.active_secs = 0.0;
+        self.blue_mana = self.blue_mana.max(60);
+        self.green_mana = self.green_mana.max(40);
+        if self.artifacts.quartz_flasks == 0 {
+            self.artifacts.quartz_flasks = 1;
+        }
+        if self.artifacts.aegis_seals == 0 {
+            self.artifacts.aegis_seals = 1;
+        }
+        if self.artifacts.frost_urns == 0 {
+            self.artifacts.frost_urns = 1;
         }
     }
 
@@ -786,5 +1208,82 @@ mod tests {
             let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
             assert!((len - 1.0).abs() < 1e-5);
         }
+    }
+
+    #[test]
+    fn overdrive_charges_activates_and_empowers_all_weapons() {
+        let mut combat = PlayerCombatState::new(PlayerClass::RuneWitch);
+        assert!(!combat.overdrive.is_ready());
+        assert!(!combat.try_activate_overdrive());
+
+        // 3 kills with hits exceed 100% charge cleanly.
+        for _ in 0..3 {
+            combat.register_combat_hit(true);
+        }
+        assert!(combat.overdrive.is_ready());
+        assert!(combat.try_activate_overdrive());
+        assert!(combat.overdrive.is_active());
+        assert_eq!(combat.overdrive.charge, 0.0);
+
+        // Overdriven CrystalDagger fires twin projectiles instead of melee.
+        assert!(matches!(
+            combat.active_spec().delivery,
+            DeliveryKind::Projectile { count: 2, .. }
+        ));
+
+        for weapon in WeaponId::ALL {
+            let base = weapon_spec_for_mode(weapon, false);
+            let over = weapon_spec_for_mode(weapon, true);
+            assert_ne!(base, over);
+            assert!(over.cooldown_secs < base.cooldown_secs);
+        }
+
+        // Hits do not recharge while Overdrive is active; timer expires cleanly.
+        combat.register_combat_hit(true);
+        assert_eq!(combat.overdrive.charge, 0.0);
+        combat.tick(10.5);
+        assert!(!combat.overdrive.is_active());
+    }
+
+    #[test]
+    fn shield_absorbs_damage_before_health_and_artifacts_work() {
+        let mut combat = PlayerCombatState::new(PlayerClass::IronPriest);
+
+        // Full health rejects QuartzFlask without consuming a charge.
+        assert_eq!(
+            combat.use_artifact(ArtifactKind::QuartzFlask),
+            Err(ArtifactRejectReason::HealthFull)
+        );
+        assert_eq!(combat.artifacts.count(ArtifactKind::QuartzFlask), 2);
+
+        // Activate AegisSeal (60 shield) and take 85 damage -> 60 absorbed, 25 HP lost.
+        assert_eq!(
+            combat.use_artifact(ArtifactKind::AegisSeal),
+            Ok(ArtifactUseOutcome::ShieldGranted(60))
+        );
+        let hit = combat.take_damage(85);
+        assert_eq!(hit.absorbed_by_shield, 60);
+        assert_eq!(hit.health_lost, 25);
+        assert!(!hit.dead);
+        assert_eq!(combat.health, 95);
+        assert_eq!(combat.shield, 0);
+
+        // QuartzFlask heals up to max_health.
+        assert_eq!(
+            combat.use_artifact(ArtifactKind::QuartzFlask),
+            Ok(ArtifactUseOutcome::Healed(25))
+        );
+        assert_eq!(combat.health, 120);
+
+        // FrostUrn triggers FrostNova and decrements charges until Empty.
+        assert!(matches!(
+            combat.use_artifact(ArtifactKind::FrostUrn),
+            Ok(ArtifactUseOutcome::FrostNova { .. })
+        ));
+        assert!(combat.use_artifact(ArtifactKind::FrostUrn).is_ok());
+        assert_eq!(
+            combat.use_artifact(ArtifactKind::FrostUrn),
+            Err(ArtifactRejectReason::Empty)
+        );
     }
 }

@@ -6,7 +6,9 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::domain::enemy::EnemyKind;
 use crate::domain::error::HexenwerkError;
+use crate::domain::progression::WingSealId;
 
 /// Surface material identifier mapped to procedural or override textures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -67,6 +69,7 @@ pub enum PropVisualKind {
     ManaCrystalGreen,
     PortalFrame,
     RuneTargetDummy,
+    WingSeal,
 }
 
 /// Decorative or interactive prop placed inside a room.
@@ -80,6 +83,26 @@ pub struct PropSpawnDef {
     pub position: [f32; 3],
     /// Uniform visual scale factor.
     pub scale: f32,
+}
+
+/// Enemy spawn placement inside an authored or generated room.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EnemySpawnDef {
+    /// Unique identifier within the room.
+    pub id: String,
+    /// Enemy archetype.
+    pub kind: EnemyKind,
+    /// Initial world feet position `[x, y, z]`.
+    pub position: [f32; 3],
+}
+
+/// Wing seal reward spawned once all enemies in a wing room are defeated.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SealRewardDef {
+    /// Wing seal granted on pickup.
+    pub seal: WingSealId,
+    /// World feet position `[x, y, z]` where the seal materializes.
+    pub position: [f32; 3],
 }
 
 /// Interactive portal connecting rooms in the Hub campaign structure.
@@ -139,6 +162,12 @@ pub struct RoomDefinition {
     pub lights: Vec<TorchLightDef>,
     /// Props rendered via the dual-visual system.
     pub props: Vec<PropSpawnDef>,
+    /// Optional enemy spawns active in combat rooms.
+    #[serde(default)]
+    pub enemies: Vec<EnemySpawnDef>,
+    /// Optional wing seal unlocked upon clearing all enemies in this room.
+    #[serde(default)]
+    pub seal_reward: Option<SealRewardDef>,
     /// Interactive portals to other wings or the boss altar.
     pub portals: Vec<PortalDef>,
     /// Doorway sockets for Stage 2 procedural dungeon generation.
@@ -181,6 +210,11 @@ impl RoomDefinition {
         }
 
         Self::ensure_unique_ids("prop", &self.id, self.props.iter().map(|p| p.id.as_str()))?;
+        Self::ensure_unique_ids(
+            "enemy",
+            &self.id,
+            self.enemies.iter().map(|e| e.id.as_str()),
+        )?;
         Self::ensure_unique_ids(
             "portal",
             &self.id,
@@ -264,6 +298,12 @@ mod tests {
                 position: [0.0, 0.0, -2.0],
                 scale: 1.0,
             }],
+            enemies: vec![EnemySpawnDef {
+                id: "acolyte_1".to_string(),
+                kind: EnemyKind::Acolyte,
+                position: [0.0, 0.0, -4.0],
+            }],
+            seal_reward: None,
             portals: vec![PortalDef {
                 id: "portal_1".to_string(),
                 label_de: "Katakomben".to_string(),
@@ -309,6 +349,18 @@ mod tests {
         assert!(matches!(
             err,
             HexenwerkError::DuplicateId { kind: "prop", .. }
+        ));
+    }
+
+    #[test]
+    fn duplicate_enemy_ids_are_rejected() {
+        let mut room = sample_room();
+        let duplicate = room.enemies[0].clone();
+        room.enemies.push(duplicate);
+        let err = room.validate().expect_err("duplicate enemy id must fail");
+        assert!(matches!(
+            err,
+            HexenwerkError::DuplicateId { kind: "enemy", .. }
         ));
     }
 

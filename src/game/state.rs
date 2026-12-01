@@ -5,6 +5,7 @@ use bevy::prelude::*;
 use crate::domain::collision::CollisionWorld;
 use crate::domain::combat::{PlayerClass, PlayerCombatState};
 use crate::domain::level::RoomDefinition;
+use crate::domain::progression::CampaignProgress;
 
 /// Startup system ordering sets so registry, room loading, and player spawning run sequentially.
 #[derive(SystemSet, Debug, Clone, Copy, Eq, PartialEq, Hash)]
@@ -24,6 +25,8 @@ pub enum AppState {
     MainMenu,
     Playing,
     Paused,
+    Defeated,
+    Victory,
 }
 
 /// Live-toggleable rendering presentation mode sharing one gameplay simulation.
@@ -62,6 +65,10 @@ pub struct ActiveRoom {
     pub collision: CollisionWorld,
 }
 
+/// Pending runtime room transition target identifier (e.g., `"wing_catacombs"`).
+#[derive(Resource, Debug, Default, Clone)]
+pub struct RoomTransitionRequest(pub Option<String>);
+
 /// Localized German interaction prompt displayed at the bottom center of the HUD.
 #[derive(Resource, Debug, Default, Clone)]
 pub struct InteractionHint(pub Option<String>);
@@ -88,13 +95,32 @@ pub struct WeaponBobState {
 #[derive(Resource, Debug, Clone)]
 pub struct PlayerCombat(pub PlayerCombatState);
 
+/// Active hub campaign progress tracking wing seals and boss completion.
+#[derive(Resource, Debug, Default, Clone)]
+pub struct CampaignProgressRes(pub CampaignProgress);
+
+/// Live boss encounter HUD state synced while fighting the Sanctuary Boss.
+#[derive(Resource, Debug, Default, Clone)]
+pub struct BossHudState {
+    /// Whether an active boss encounter is in progress.
+    pub active: bool,
+    /// Localized German boss name.
+    pub name_de: &'static str,
+    /// Current boss hit points.
+    pub current_hp: i32,
+    /// Maximum boss hit points.
+    pub max_hp: i32,
+    /// True once the boss has transitioned into Phase 2.
+    pub phase_two: bool,
+}
+
 impl Default for PlayerCombat {
     fn default() -> Self {
         Self(PlayerCombatState::new(PlayerClass::IronPriest))
     }
 }
 
-/// Transient camera shake, hitmarker, muzzle flash, and combat notice state.
+/// Transient camera shake, hitmarker, muzzle flash, damage flash, and combat notice state.
 #[derive(Resource, Debug, Default, Clone)]
 pub struct CombatFeedbackState {
     /// Decaying camera trauma in `0.0..=1.0`.
@@ -109,6 +135,8 @@ pub struct CombatFeedbackState {
     pub last_hit_damage: Option<i32>,
     /// Remaining muzzle/cast light flash duration in seconds.
     pub muzzle_flash_timer: f32,
+    /// Remaining crimson screen flash duration when player takes damage.
+    pub damage_flash_timer: f32,
     /// Transient localized German combat notice (e.g. insufficient mana or target felled).
     pub combat_notice: Option<String>,
     /// Remaining display duration for `combat_notice` in seconds.
@@ -126,6 +154,12 @@ impl CombatFeedbackState {
         self.hitmarker_timer = if killed { 0.34 } else { 0.22 };
         self.hitmarker_kill = killed;
         self.last_hit_damage = Some(damage);
+    }
+
+    /// Triggers screen trauma and crimson damage flash when the player is hit.
+    pub fn register_player_damage(&mut self, trauma: f32) {
+        self.add_trauma(trauma);
+        self.damage_flash_timer = 0.28;
     }
 
     /// Displays a transient localized German combat notice.

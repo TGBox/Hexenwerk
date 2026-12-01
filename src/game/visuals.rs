@@ -9,7 +9,8 @@ use bevy::mesh::{Indices, VertexAttributeValues};
 use bevy::prelude::*;
 
 use crate::domain::combat::WeaponId;
-use crate::domain::level::{MaterialTag, PropSpawnDef, PropVisualKind};
+use crate::domain::enemy::EnemyKind;
+use crate::domain::level::{EnemySpawnDef, MaterialTag, PropSpawnDef, PropVisualKind};
 use crate::game::player::PlayerCamera;
 use crate::game::state::{AppState, RoomScoped, StartupPhase, VisualMode};
 
@@ -72,6 +73,9 @@ enum ProjectileVisualKind {
     SerpentBolt,
     BaneFireball,
     FrostShard,
+    CultistBolt,
+    WispEmber,
+    BossOrb,
 }
 
 /// Central registry supplying materials, 2.5D sprite quads, and low-poly 3D prototypes.
@@ -79,6 +83,7 @@ enum ProjectileVisualKind {
 pub struct VisualRegistry {
     wall_materials: HashMap<MaterialTag, Handle<StandardMaterial>>,
     sprite_materials: HashMap<PropVisualKind, Handle<StandardMaterial>>,
+    enemy_sprite_materials: HashMap<EnemyKind, Handle<StandardMaterial>>,
     projectile_sprite_materials: HashMap<ProjectileVisualKind, Handle<StandardMaterial>>,
     sprite_quad_mesh: Handle<Mesh>,
     weapon_hud_images: HashMap<WeaponId, Handle<Image>>,
@@ -96,6 +101,8 @@ struct LowPolyMaterials {
     lightning_glow: Handle<StandardMaterial>,
     spark_gold: Handle<StandardMaterial>,
     rune_glow: Handle<StandardMaterial>,
+    enemy_violet: Handle<StandardMaterial>,
+    frost_ring: Handle<StandardMaterial>,
     steel: Handle<StandardMaterial>,
     dark_wood: Handle<StandardMaterial>,
     leather: Handle<StandardMaterial>,
@@ -121,6 +128,7 @@ struct LowPolyMeshes {
     projectile_orb: Handle<Mesh>,
     beam_unit: Handle<Mesh>,
     spark_cube: Handle<Mesh>,
+    frost_ring: Handle<Mesh>,
 }
 
 fn init_visual_registry(
@@ -184,6 +192,7 @@ fn init_visual_registry(
         PropVisualKind::ManaCrystalGreen,
         PropVisualKind::PortalFrame,
         PropVisualKind::RuneTargetDummy,
+        PropVisualKind::WingSeal,
     ] {
         let key = prop_key(kind);
         let tex = load_or_generate_texture(
@@ -199,6 +208,7 @@ fn init_visual_registry(
             PropVisualKind::ManaCrystalGreen => LinearRgba::rgb(0.10, 0.65, 0.22),
             PropVisualKind::PortalFrame => LinearRgba::rgb(0.18, 0.10, 0.42),
             PropVisualKind::RuneTargetDummy => LinearRgba::rgb(0.35, 0.08, 0.06),
+            PropVisualKind::WingSeal => LinearRgba::rgb(1.4, 1.05, 0.22),
             _ => LinearRgba::BLACK,
         };
         sprite_materials.insert(
@@ -215,17 +225,53 @@ fn init_visual_registry(
         );
     }
 
+    let mut enemy_sprite_materials = HashMap::new();
+    for kind in EnemyKind::ALL {
+        let key = kind.key();
+        let tex = load_or_generate_texture(
+            &asset_server,
+            &mut images,
+            &format!("assets/overrides/sprites/enemy_{key}.png"),
+            || generate_enemy_sprite(kind),
+            false,
+        );
+        let emissive = match kind {
+            EnemyKind::Acolyte => LinearRgba::rgb(0.28, 0.10, 0.42),
+            EnemyKind::GargoyleWisp => LinearRgba::rgb(0.65, 0.22, 0.06),
+            EnemyKind::IronGolem => LinearRgba::rgb(0.22, 0.08, 0.06),
+            EnemyKind::SanctuaryBoss => LinearRgba::rgb(0.75, 0.16, 0.38),
+        };
+        enemy_sprite_materials.insert(
+            kind,
+            materials.add(StandardMaterial {
+                base_color_texture: Some(tex),
+                alpha_mode: AlphaMode::Mask(0.5),
+                cull_mode: None,
+                unlit: false,
+                emissive,
+                perceptual_roughness: 0.85,
+                ..default()
+            }),
+        );
+    }
+
     let mut projectile_sprite_materials = HashMap::new();
     for kind in [
         ProjectileVisualKind::SerpentBolt,
         ProjectileVisualKind::BaneFireball,
         ProjectileVisualKind::FrostShard,
+        ProjectileVisualKind::CultistBolt,
+        ProjectileVisualKind::WispEmber,
+        ProjectileVisualKind::BossOrb,
     ] {
         let tex = images.add(generate_projectile_sprite(kind));
         let emissive = match kind {
             ProjectileVisualKind::SerpentBolt => LinearRgba::rgb(0.25, 0.95, 1.8),
             ProjectileVisualKind::BaneFireball => LinearRgba::rgb(2.1, 0.75, 0.18),
             ProjectileVisualKind::FrostShard => LinearRgba::rgb(0.45, 1.35, 2.2),
+            ProjectileVisualKind::CultistBolt => LinearRgba::rgb(1.4, 0.35, 2.2),
+            ProjectileVisualKind::WispEmber => LinearRgba::rgb(2.2, 0.65, 0.20),
+            ProjectileVisualKind::BossOrb => LinearRgba::rgb(2.4, 0.45, 0.35),
         };
         projectile_sprite_materials.insert(
             kind,
@@ -310,6 +356,20 @@ fn init_visual_registry(
             cull_mode: None,
             ..default()
         }),
+        enemy_violet: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.58, 0.24, 0.88),
+            emissive: LinearRgba::rgb(1.1, 0.25, 2.0),
+            perceptual_roughness: 0.35,
+            ..default()
+        }),
+        frost_ring: materials.add(StandardMaterial {
+            base_color: Color::srgba(0.55, 0.88, 1.0, 0.55),
+            emissive: LinearRgba::rgb(0.45, 1.2, 2.0),
+            alpha_mode: AlphaMode::Blend,
+            cull_mode: None,
+            unlit: true,
+            ..default()
+        }),
         steel: materials.add(StandardMaterial {
             base_color: Color::srgb(0.56, 0.59, 0.64),
             metallic: 0.82,
@@ -358,11 +418,13 @@ fn init_visual_registry(
         projectile_orb: meshes.add(lowpoly_crystal_mesh(0.16)),
         beam_unit: meshes.add(Cuboid::new(0.055, 0.055, 1.0)),
         spark_cube: meshes.add(Cuboid::from_length(0.09)),
+        frost_ring: meshes.add(Cylinder::new(1.0, 0.08)),
     };
 
     commands.insert_resource(VisualRegistry {
         wall_materials,
         sprite_materials,
+        enemy_sprite_materials,
         projectile_sprite_materials,
         sprite_quad_mesh,
         weapon_hud_images,
@@ -814,6 +876,299 @@ impl VisualRegistry {
             .id()
     }
 
+    /// Spawns a dual-visual enemy entity (2.5D billboard sprite + low-poly 3D mesh).
+    pub fn spawn_dual_enemy(
+        &self,
+        commands: &mut Commands,
+        def: &EnemySpawnDef,
+        mode: VisualMode,
+    ) -> Entity {
+        let base_pos = Vec3::from_array(def.position);
+        let sprite_size = enemy_sprite_size(def.kind);
+        let (sprite_vis, mesh_vis) = mode_visibilities(mode);
+
+        let sprite_material = self
+            .enemy_sprite_materials
+            .get(&def.kind)
+            .cloned()
+            .unwrap_or_default();
+
+        let sprite_entity = commands
+            .spawn((
+                Billboard,
+                Mesh3d(self.sprite_quad_mesh.clone()),
+                MeshMaterial3d(sprite_material),
+                Transform::from_xyz(0.0, sprite_size.y * 0.5, 0.0).with_scale(Vec3::new(
+                    sprite_size.x,
+                    sprite_size.y,
+                    1.0,
+                )),
+                sprite_vis,
+            ))
+            .id();
+
+        let mesh_entity = self.spawn_lowpoly_enemy_subtree(commands, def.kind, mesh_vis);
+
+        commands
+            .spawn((
+                RoomScoped,
+                DualVisual {
+                    sprite_entity,
+                    mesh_entity,
+                },
+                Transform::from_translation(base_pos),
+                Visibility::Visible,
+            ))
+            .add_children(&[sprite_entity, mesh_entity])
+            .id()
+    }
+
+    /// Spawns a dual-visual hostile projectile entity for ranged enemy attacks.
+    pub fn spawn_enemy_projectile_visual(
+        &self,
+        commands: &mut Commands,
+        kind: EnemyKind,
+        position: Vec3,
+        mode: VisualMode,
+    ) -> Entity {
+        let (sprite_vis, mesh_vis) = mode_visibilities(mode);
+        let (proj_kind, mesh_mat, light_color, scale) = match kind {
+            EnemyKind::GargoyleWisp => (
+                ProjectileVisualKind::WispEmber,
+                self.lowpoly_materials.ember.clone(),
+                Color::srgb(1.0, 0.45, 0.14),
+                0.38,
+            ),
+            EnemyKind::SanctuaryBoss => (
+                ProjectileVisualKind::BossOrb,
+                self.lowpoly_materials.crimson.clone(),
+                Color::srgb(1.0, 0.28, 0.24),
+                0.52,
+            ),
+            _ => (
+                ProjectileVisualKind::CultistBolt,
+                self.lowpoly_materials.enemy_violet.clone(),
+                Color::srgb(0.68, 0.28, 1.0),
+                0.42,
+            ),
+        };
+
+        let sprite_material = self
+            .projectile_sprite_materials
+            .get(&proj_kind)
+            .cloned()
+            .unwrap_or_default();
+
+        let sprite_entity = commands
+            .spawn((
+                Billboard,
+                Mesh3d(self.sprite_quad_mesh.clone()),
+                MeshMaterial3d(sprite_material),
+                Transform::from_scale(Vec3::splat(scale)),
+                sprite_vis,
+            ))
+            .id();
+
+        let mesh_entity = commands
+            .spawn((
+                Mesh3d(self.lowpoly_meshes.projectile_orb.clone()),
+                MeshMaterial3d(mesh_mat),
+                Transform::from_scale(Vec3::splat(scale * 2.1)),
+                mesh_vis,
+            ))
+            .id();
+
+        commands
+            .spawn((
+                RoomScoped,
+                DualVisual {
+                    sprite_entity,
+                    mesh_entity,
+                },
+                PointLight {
+                    color: light_color,
+                    intensity: 38_000.0,
+                    range: 6.0,
+                    shadow_maps_enabled: false,
+                    ..default()
+                },
+                Transform::from_translation(position),
+                Visibility::Visible,
+            ))
+            .add_children(&[sprite_entity, mesh_entity])
+            .id()
+    }
+
+    /// Spawns an expanding icy disc mesh for the *Frost-Urne* blast effect.
+    pub fn spawn_frost_nova_ring(&self, commands: &mut Commands, position: Vec3) -> Entity {
+        commands
+            .spawn((
+                RoomScoped,
+                Mesh3d(self.lowpoly_meshes.frost_ring.clone()),
+                MeshMaterial3d(self.lowpoly_materials.frost_ring.clone()),
+                Transform::from_translation(position + Vec3::new(0.0, 0.08, 0.0))
+                    .with_scale(Vec3::new(0.5, 1.0, 0.5)),
+            ))
+            .id()
+    }
+
+    fn spawn_lowpoly_enemy_subtree(
+        &self,
+        commands: &mut Commands,
+        kind: EnemyKind,
+        visibility: Visibility,
+    ) -> Entity {
+        let root = commands.spawn((Transform::default(), visibility)).id();
+
+        match kind {
+            EnemyKind::Acolyte => {
+                let robe = commands
+                    .spawn((
+                        Mesh3d(self.lowpoly_meshes.pillar_tall.clone()),
+                        MeshMaterial3d(self.lowpoly_materials.leather.clone()),
+                        Transform::from_xyz(0.0, 0.78, 0.0).with_scale(Vec3::new(0.95, 0.85, 0.75)),
+                    ))
+                    .id();
+                let sigil = commands
+                    .spawn((
+                        Mesh3d(self.lowpoly_meshes.orb.clone()),
+                        MeshMaterial3d(self.lowpoly_materials.enemy_violet.clone()),
+                        Transform::from_xyz(0.0, 1.15, 0.0).with_scale(Vec3::splat(0.75)),
+                    ))
+                    .id();
+                let hood = commands
+                    .spawn((
+                        Mesh3d(self.lowpoly_meshes.hood_cone.clone()),
+                        MeshMaterial3d(self.lowpoly_materials.enemy_violet.clone()),
+                        Transform::from_xyz(0.0, 1.66, 0.0).with_scale(Vec3::splat(0.88)),
+                    ))
+                    .id();
+                commands.entity(root).add_children(&[robe, sigil, hood]);
+            }
+            EnemyKind::GargoyleWisp => {
+                let core = commands
+                    .spawn((
+                        Mesh3d(self.lowpoly_meshes.flame_crystal.clone()),
+                        MeshMaterial3d(self.lowpoly_materials.ember.clone()),
+                        Transform::from_xyz(0.0, 0.70, 0.0).with_scale(Vec3::new(1.0, 1.35, 1.0)),
+                    ))
+                    .id();
+                let left_wing = commands
+                    .spawn((
+                        Mesh3d(self.lowpoly_meshes.blade_prism.clone()),
+                        MeshMaterial3d(self.lowpoly_materials.stone.clone()),
+                        Transform::from_xyz(-0.34, 0.76, 0.0)
+                            .with_rotation(Quat::from_rotation_z(0.65))
+                            .with_scale(Vec3::new(2.2, 1.3, 1.4)),
+                    ))
+                    .id();
+                let right_wing = commands
+                    .spawn((
+                        Mesh3d(self.lowpoly_meshes.blade_prism.clone()),
+                        MeshMaterial3d(self.lowpoly_materials.stone.clone()),
+                        Transform::from_xyz(0.34, 0.76, 0.0)
+                            .with_rotation(Quat::from_rotation_z(-0.65))
+                            .with_scale(Vec3::new(2.2, 1.3, 1.4)),
+                    ))
+                    .id();
+                commands
+                    .entity(root)
+                    .add_children(&[core, left_wing, right_wing]);
+            }
+            EnemyKind::IronGolem => {
+                let legs = commands
+                    .spawn((
+                        Mesh3d(self.lowpoly_meshes.cylinder_pedestal.clone()),
+                        MeshMaterial3d(self.lowpoly_materials.steel.clone()),
+                        Transform::from_xyz(0.0, 0.50, 0.0).with_scale(Vec3::new(1.25, 1.3, 1.15)),
+                    ))
+                    .id();
+                let torso = commands
+                    .spawn((
+                        Mesh3d(self.lowpoly_meshes.pillar_tall.clone()),
+                        MeshMaterial3d(self.lowpoly_materials.steel.clone()),
+                        Transform::from_xyz(0.0, 1.42, 0.0).with_scale(Vec3::new(1.8, 0.72, 1.3)),
+                    ))
+                    .id();
+                let core = commands
+                    .spawn((
+                        Mesh3d(self.lowpoly_meshes.orb.clone()),
+                        MeshMaterial3d(self.lowpoly_materials.crimson.clone()),
+                        Transform::from_xyz(0.0, 1.48, 0.0).with_scale(Vec3::splat(1.25)),
+                    ))
+                    .id();
+                let helm = commands
+                    .spawn((
+                        Mesh3d(self.lowpoly_meshes.portal_arch_bar.clone()),
+                        MeshMaterial3d(self.lowpoly_materials.dark_bronze.clone()),
+                        Transform::from_xyz(0.0, 2.20, 0.0).with_scale(Vec3::new(0.28, 0.85, 0.85)),
+                    ))
+                    .id();
+                commands
+                    .entity(root)
+                    .add_children(&[legs, torso, core, helm]);
+            }
+            EnemyKind::SanctuaryBoss => {
+                let plinth = commands
+                    .spawn((
+                        Mesh3d(self.lowpoly_meshes.cylinder_pedestal.clone()),
+                        MeshMaterial3d(self.lowpoly_materials.dark_bronze.clone()),
+                        Transform::from_xyz(0.0, 0.52, 0.0).with_scale(Vec3::new(1.5, 1.4, 1.35)),
+                    ))
+                    .id();
+                let torso = commands
+                    .spawn((
+                        Mesh3d(self.lowpoly_meshes.pillar_tall.clone()),
+                        MeshMaterial3d(self.lowpoly_materials.leather.clone()),
+                        Transform::from_xyz(0.0, 1.62, 0.0).with_scale(Vec3::new(2.2, 0.92, 1.5)),
+                    ))
+                    .id();
+                let core = commands
+                    .spawn((
+                        Mesh3d(self.lowpoly_meshes.orb.clone()),
+                        MeshMaterial3d(self.lowpoly_materials.crimson.clone()),
+                        Transform::from_xyz(0.0, 1.68, 0.0).with_scale(Vec3::splat(1.55)),
+                    ))
+                    .id();
+                let left_pauldron = commands
+                    .spawn((
+                        Mesh3d(self.lowpoly_meshes.hood_cone.clone()),
+                        MeshMaterial3d(self.lowpoly_materials.dark_bronze.clone()),
+                        Transform::from_xyz(-0.78, 2.28, 0.0)
+                            .with_rotation(Quat::from_rotation_z(0.45))
+                            .with_scale(Vec3::splat(0.75)),
+                    ))
+                    .id();
+                let right_pauldron = commands
+                    .spawn((
+                        Mesh3d(self.lowpoly_meshes.hood_cone.clone()),
+                        MeshMaterial3d(self.lowpoly_materials.dark_bronze.clone()),
+                        Transform::from_xyz(0.78, 2.28, 0.0)
+                            .with_rotation(Quat::from_rotation_z(-0.45))
+                            .with_scale(Vec3::splat(0.75)),
+                    ))
+                    .id();
+                let crown = commands
+                    .spawn((
+                        Mesh3d(self.lowpoly_meshes.flame_crystal.clone()),
+                        MeshMaterial3d(self.lowpoly_materials.enemy_violet.clone()),
+                        Transform::from_xyz(0.0, 2.66, 0.0).with_scale(Vec3::new(1.2, 1.45, 1.2)),
+                    ))
+                    .id();
+                commands.entity(root).add_children(&[
+                    plinth,
+                    torso,
+                    core,
+                    left_pauldron,
+                    right_pauldron,
+                    crown,
+                ]);
+            }
+        }
+
+        root
+    }
+
     fn spawn_lowpoly_prop_subtree(
         &self,
         commands: &mut Commands,
@@ -974,6 +1329,30 @@ impl VisualRegistry {
                 commands
                     .entity(root)
                     .add_children(&[base, post, core, hood]);
+            }
+            PropVisualKind::WingSeal => {
+                let pedestal = commands
+                    .spawn((
+                        Mesh3d(self.lowpoly_meshes.bowl.clone()),
+                        MeshMaterial3d(self.lowpoly_materials.dark_bronze.clone()),
+                        Transform::from_xyz(0.0, 0.42, 0.0).with_scale(Vec3::new(0.85, 0.7, 0.85)),
+                    ))
+                    .id();
+                let core = commands
+                    .spawn((
+                        Mesh3d(self.lowpoly_meshes.flame_crystal.clone()),
+                        MeshMaterial3d(self.lowpoly_materials.spark_gold.clone()),
+                        Transform::from_xyz(0.0, 0.96, 0.0).with_scale(Vec3::new(1.15, 1.65, 1.15)),
+                    ))
+                    .id();
+                let halo = commands
+                    .spawn((
+                        Mesh3d(self.lowpoly_meshes.orb.clone()),
+                        MeshMaterial3d(self.lowpoly_materials.rune_glow.clone()),
+                        Transform::from_xyz(0.0, 0.96, 0.0).with_scale(Vec3::splat(1.35)),
+                    ))
+                    .id();
+                commands.entity(root).add_children(&[pedestal, core, halo]);
             }
         }
 
@@ -1160,6 +1539,7 @@ fn prop_key(kind: PropVisualKind) -> &'static str {
         PropVisualKind::ManaCrystalGreen => "mana_crystal_green",
         PropVisualKind::PortalFrame => "portal_frame",
         PropVisualKind::RuneTargetDummy => "rune_target_dummy",
+        PropVisualKind::WingSeal => "wing_seal",
     }
 }
 
@@ -1171,6 +1551,16 @@ fn prop_sprite_size(kind: PropVisualKind) -> Vec2 {
         PropVisualKind::ManaCrystalBlue | PropVisualKind::ManaCrystalGreen => Vec2::new(0.85, 1.3),
         PropVisualKind::PortalFrame => Vec2::new(2.4, 3.1),
         PropVisualKind::RuneTargetDummy => Vec2::new(1.25, 2.2),
+        PropVisualKind::WingSeal => Vec2::new(1.05, 1.35),
+    }
+}
+
+fn enemy_sprite_size(kind: EnemyKind) -> Vec2 {
+    match kind {
+        EnemyKind::Acolyte => Vec2::new(1.15, 1.95),
+        EnemyKind::GargoyleWisp => Vec2::new(1.15, 1.35),
+        EnemyKind::IronGolem => Vec2::new(1.65, 2.45),
+        EnemyKind::SanctuaryBoss => Vec2::new(2.2, 3.0),
     }
 }
 
@@ -1406,6 +1796,72 @@ fn generate_prop_sprite(kind: PropVisualKind) -> Image {
             put_px(&mut data, size, 14, 8, [255, 80, 60, 255]);
             put_px(&mut data, size, 17, 8, [255, 80, 60, 255]);
         }
+        PropVisualKind::WingSeal => {
+            // Radiant gold/violet runic medallion
+            fill_rect(&mut data, size, 8, 8, 23, 23, [158, 112, 36, 255]);
+            fill_rect(&mut data, size, 10, 6, 21, 25, [225, 176, 58, 255]);
+            fill_rect(&mut data, size, 6, 10, 25, 21, [225, 176, 58, 255]);
+            fill_rect(&mut data, size, 11, 11, 20, 20, [138, 68, 215, 255]);
+            fill_rect(&mut data, size, 14, 10, 17, 21, [255, 240, 145, 255]);
+            fill_rect(&mut data, size, 11, 14, 20, 17, [255, 240, 145, 255]);
+        }
+    }
+
+    new_rgba_image(size, size, data)
+}
+
+fn generate_enemy_sprite(kind: EnemyKind) -> Image {
+    let size = 32_u32;
+    let mut data = vec![0_u8; (size * size * 4) as usize];
+
+    match kind {
+        EnemyKind::Acolyte => {
+            // Hooded dark violet cultist with glowing eyes and arcane chest rune
+            fill_rect(&mut data, size, 9, 13, 22, 30, [56, 30, 74, 255]);
+            fill_rect(&mut data, size, 11, 14, 20, 29, [78, 42, 102, 255]);
+            fill_rect(&mut data, size, 13, 16, 18, 21, [195, 95, 255, 255]);
+            fill_rect(&mut data, size, 11, 4, 20, 13, [46, 24, 62, 255]);
+            fill_rect(&mut data, size, 13, 7, 18, 11, [22, 12, 28, 255]);
+            put_px(&mut data, size, 14, 9, [235, 120, 255, 255]);
+            put_px(&mut data, size, 17, 9, [235, 120, 255, 255]);
+        }
+        EnemyKind::GargoyleWisp => {
+            // Winged flaming gargoyle-wisp silhouette
+            fill_rect(&mut data, size, 3, 8, 10, 17, [82, 78, 92, 255]);
+            fill_rect(&mut data, size, 21, 8, 28, 17, [82, 78, 92, 255]);
+            fill_rect(&mut data, size, 11, 9, 20, 22, [225, 76, 22, 255]);
+            fill_rect(&mut data, size, 13, 7, 18, 19, [255, 165, 42, 255]);
+            fill_rect(&mut data, size, 14, 11, 17, 15, [255, 240, 155, 255]);
+            put_px(&mut data, size, 13, 9, [255, 255, 220, 255]);
+            put_px(&mut data, size, 18, 9, [255, 255, 220, 255]);
+        }
+        EnemyKind::IronGolem => {
+            // Hulking iron/bronze construct with glowing crimson core
+            fill_rect(&mut data, size, 7, 22, 13, 30, [92, 98, 110, 255]);
+            fill_rect(&mut data, size, 18, 22, 24, 30, [92, 98, 110, 255]);
+            fill_rect(&mut data, size, 5, 9, 26, 22, [118, 124, 138, 255]);
+            fill_rect(&mut data, size, 8, 10, 23, 20, [146, 152, 166, 255]);
+            fill_rect(&mut data, size, 12, 12, 19, 18, [220, 48, 42, 255]);
+            fill_rect(&mut data, size, 14, 14, 17, 16, [255, 195, 90, 255]);
+            fill_rect(&mut data, size, 11, 3, 20, 9, [145, 104, 48, 255]);
+            put_px(&mut data, size, 13, 6, [255, 75, 60, 255]);
+            put_px(&mut data, size, 18, 6, [255, 75, 60, 255]);
+        }
+        EnemyKind::SanctuaryBoss => {
+            // Towering horned obsidian-gold arch-warlock with glowing crown & crimson-violet core
+            fill_rect(&mut data, size, 6, 10, 25, 30, [36, 24, 48, 255]);
+            fill_rect(&mut data, size, 9, 11, 22, 29, [62, 34, 78, 255]);
+            fill_rect(&mut data, size, 3, 9, 8, 16, [156, 112, 46, 255]);
+            fill_rect(&mut data, size, 23, 9, 28, 16, [156, 112, 46, 255]);
+            fill_rect(&mut data, size, 12, 13, 19, 20, [215, 42, 58, 255]);
+            fill_rect(&mut data, size, 14, 15, 17, 18, [255, 205, 95, 255]);
+            // Horned crown
+            fill_rect(&mut data, size, 9, 1, 11, 6, [215, 165, 58, 255]);
+            fill_rect(&mut data, size, 20, 1, 22, 6, [215, 165, 58, 255]);
+            fill_rect(&mut data, size, 11, 3, 20, 10, [48, 28, 62, 255]);
+            put_px(&mut data, size, 13, 7, [255, 90, 80, 255]);
+            put_px(&mut data, size, 18, 7, [255, 90, 80, 255]);
+        }
     }
 
     new_rgba_image(size, size, data)
@@ -1429,6 +1885,21 @@ fn generate_projectile_sprite(kind: ProjectileVisualKind) -> Image {
             [60, 175, 245, 235],
             [155, 235, 255, 255],
             [240, 255, 255, 255],
+        ),
+        ProjectileVisualKind::CultistBolt => (
+            [115, 36, 185, 235],
+            [195, 90, 255, 255],
+            [248, 215, 255, 255],
+        ),
+        ProjectileVisualKind::WispEmber => (
+            [205, 58, 18, 235],
+            [255, 145, 42, 255],
+            [255, 236, 155, 255],
+        ),
+        ProjectileVisualKind::BossOrb => (
+            [195, 28, 46, 245],
+            [255, 135, 42, 255],
+            [255, 242, 165, 255],
         ),
     };
 
