@@ -1,0 +1,506 @@
+//! Schema-versioned local persistence for user settings and campaign progress.
+
+use std::fs::{self, File};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+
+use crate::domain::combat::PlayerClass;
+use crate::domain::error::HexenwerkError;
+use crate::domain::progression::CampaignProgress;
+
+/// Current schema version stamped into serialized settings and campaign saves.
+pub const SAVE_SCHEMA_VERSION: u32 = 1;
+
+const MIN_SENSITIVITY: f32 = 0.25;
+const MAX_SENSITIVITY: f32 = 3.0;
+const MIN_FOV_DEG: f32 = 60.0;
+const MAX_FOV_DEG: f32 = 110.0;
+
+const fn default_schema_version() -> u32 {
+    SAVE_SCHEMA_VERSION
+}
+
+const fn default_mouse_sensitivity() -> f32 {
+    1.0
+}
+
+const fn default_fov_deg() -> f32 {
+    75.0
+}
+
+const fn default_master_volume() -> f32 {
+    0.75
+}
+
+const fn default_sfx_volume() -> f32 {
+    0.85
+}
+
+fn sanitize_range(value: f32, default: f32, min: f32, max: f32) -> f32 {
+    if value.is_finite() {
+        value.clamp(min, max)
+    } else {
+        default
+    }
+}
+
+fn snap_step(value: f32, step: f32, min: f32, max: f32) -> f32 {
+    let steps = (value / step).round();
+    (steps * step).clamp(min, max)
+}
+
+/// Persisted presentation mode preference independent of Bevy resources.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum VisualModePreference {
+    /// 2.5D billboard sprites and pixel HUD weapon viewmodel.
+    #[default]
+    RetroSprites,
+    /// Low-poly 3D dungeon props, enemies, and 3D weapon viewmodel.
+    LowPoly3d,
+}
+
+/// Persistent user configuration covering controls, camera, audio, and display mode.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UserSettings {
+    /// Schema version checked before applying settings.
+    #[serde(default = "default_schema_version")]
+    pub schema_version: u32,
+    /// Mouse look multiplier (`0.25..=3.0`).
+    #[serde(default = "default_mouse_sensitivity")]
+    pub mouse_sensitivity: f32,
+    /// Vertical camera field of view in degrees (`60.0..=110.0`).
+    #[serde(default = "default_fov_deg")]
+    pub fov_deg: f32,
+    /// Master audio slider (`0.0..=1.0`).
+    #[serde(default = "default_master_volume")]
+    pub master_volume: f32,
+    /// Sound-effects audio slider (`0.0..=1.0`).
+    #[serde(default = "default_sfx_volume")]
+    pub sfx_volume: f32,
+    /// Active visual presentation mode.
+    #[serde(default)]
+    pub visual_mode: VisualModePreference,
+    /// Whether borderless fullscreen mode is enabled.
+    #[serde(default)]
+    pub fullscreen: bool,
+}
+
+impl Default for UserSettings {
+    fn default() -> Self {
+        Self {
+            schema_version: SAVE_SCHEMA_VERSION,
+            mouse_sensitivity: default_mouse_sensitivity(),
+            fov_deg: default_fov_deg(),
+            master_volume: default_master_volume(),
+            sfx_volume: default_sfx_volume(),
+            visual_mode: VisualModePreference::default(),
+            fullscreen: false,
+        }
+    }
+}
+
+impl UserSettings {
+    /// Clamps numeric fields, guards against non-finite floats, and normalizes the schema version.
+    #[must_use]
+    pub fn sanitized(mut self) -> Self {
+        self.schema_version = SAVE_SCHEMA_VERSION;
+        self.mouse_sensitivity = sanitize_range(
+            self.mouse_sensitivity,
+            default_mouse_sensitivity(),
+            MIN_SENSITIVITY,
+            MAX_SENSITIVITY,
+        );
+        self.fov_deg = sanitize_range(self.fov_deg, default_fov_deg(), MIN_FOV_DEG, MAX_FOV_DEG);
+        self.master_volume = sanitize_range(self.master_volume, default_master_volume(), 0.0, 1.0);
+        self.sfx_volume = sanitize_range(self.sfx_volume, default_sfx_volume(), 0.0, 1.0);
+        self
+    }
+
+    /// Returns combined perceptual linear gain for sound effects (`0.0..=1.0`).
+    #[must_use]
+    pub fn effective_sfx_gain(&self) -> f32 {
+        slider_to_linear_gain(self.master_volume) * slider_to_linear_gain(self.sfx_volume)
+    }
+
+    /// Steps mouse sensitivity cleanly in `0.25` increments within `0.25..=3.0`.
+    pub fn adjust_sensitivity(&mut self, delta: f32) {
+        self.mouse_sensitivity = snap_step(
+            self.mouse_sensitivity + delta,
+            0.25,
+            MIN_SENSITIVITY,
+            MAX_SENSITIVITY,
+        );
+    }
+
+    /// Steps camera FOV cleanly in `5.0` degree increments within `60.0..=110.0`.
+    pub fn adjust_fov(&mut self, delta: f32) {
+        self.fov_deg = snap_step(self.fov_deg + delta, 5.0, MIN_FOV_DEG, MAX_FOV_DEG);
+    }
+
+    /// Steps master volume cleanly in `0.10` increments within `0.0..=1.0`.
+    pub fn adjust_master_volume(&mut self, delta: f32) {
+        self.master_volume = snap_step(self.master_volume + delta, 0.10, 0.0, 1.0);
+    }
+
+    /// Steps SFX volume cleanly in `0.10` increments within `0.0..=1.0`.
+    pub fn adjust_sfx_volume(&mut self, delta: f32) {
+        self.sfx_volume = snap_step(self.sfx_volume + delta, 0.10, 0.0, 1.0);
+    }
+}
+
+/// Converts a normalized `0.0..=1.0` volume slider to perceptual linear gain (`-40 dB..=0 dB`).
+#[must_use]
+pub fn slider_to_linear_gain(slider: f32) -> f32 {
+    let s = if slider.is_finite() {
+        slider.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    if s <= 0.001 {
+        0.0
+    } else {
+        10.0_f32.powf((s - 1.0) * 2.0)
+    }
+}
+
+/// Persistent hub campaign save capturing hero class selection and unlocked wing seals.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CampaignSave {
+    /// Schema version checked when loading from disk.
+    #[serde(default = "default_schema_version")]
+    pub schema_version: u32,
+    /// Last active hero class.
+    #[serde(default)]
+    pub selected_class: PlayerClass,
+    /// Collected wing seals and Sanctuary Boss victory state.
+    #[serde(default)]
+    pub progress: CampaignProgress,
+}
+
+impl Default for CampaignSave {
+    fn default() -> Self {
+        Self {
+            schema_version: SAVE_SCHEMA_VERSION,
+            selected_class: PlayerClass::default(),
+            progress: CampaignProgress::default(),
+        }
+    }
+}
+
+impl CampaignSave {
+    /// Normalizes schema metadata on loaded campaign state.
+    #[must_use]
+    pub fn sanitized(mut self) -> Self {
+        self.schema_version = SAVE_SCHEMA_VERSION;
+        self
+    }
+}
+
+/// Returns the platform-appropriate local data directory for Hexenwerk saves and settings.
+#[must_use]
+pub fn default_save_dir() -> PathBuf {
+    #[cfg(target_os = "windows")]
+    if let Some(appdata) = std::env::var_os("APPDATA") {
+        return PathBuf::from(appdata).join("Hexenwerk");
+    }
+
+    #[cfg(target_os = "macos")]
+    if let Some(home) = std::env::var_os("HOME") {
+        return PathBuf::from(home)
+            .join("Library")
+            .join("Application Support")
+            .join("Hexenwerk");
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        if let Some(xdg) = std::env::var_os("XDG_DATA_HOME") {
+            return PathBuf::from(xdg).join("hexenwerk");
+        }
+        if let Some(home) = std::env::var_os("HOME") {
+            return PathBuf::from(home)
+                .join(".local")
+                .join("share")
+                .join("hexenwerk");
+        }
+    }
+
+    PathBuf::from("saves")
+}
+
+/// Returns the settings file path inside `dir`.
+#[must_use]
+pub fn settings_file_path(dir: &Path) -> PathBuf {
+    dir.join("settings.ron")
+}
+
+/// Returns the campaign save file path inside `dir`.
+#[must_use]
+pub fn campaign_save_path(dir: &Path) -> PathBuf {
+    dir.join("campaign_save.ron")
+}
+
+fn append_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut os = path.as_os_str().to_os_string();
+    os.push(suffix);
+    PathBuf::from(os)
+}
+
+fn backup_path(path: &Path) -> PathBuf {
+    append_suffix(path, ".bak")
+}
+
+fn temp_path(path: &Path) -> PathBuf {
+    append_suffix(path, ".tmp")
+}
+
+fn write_ron_atomic<T: Serialize>(path: &Path, value: &T) -> Result<(), HexenwerkError> {
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent).map_err(|source| HexenwerkError::Io {
+                path: parent.to_path_buf(),
+                source,
+            })?;
+        }
+    }
+
+    let serialized =
+        ron::ser::to_string_pretty(value, ron::ser::PrettyConfig::default()).map_err(|source| {
+            HexenwerkError::RonSerialize {
+                context: path.display().to_string(),
+                source,
+            }
+        })?;
+
+    let tmp = temp_path(path);
+    {
+        let mut file = File::create(&tmp).map_err(|source| HexenwerkError::Io {
+            path: tmp.clone(),
+            source,
+        })?;
+        file.write_all(serialized.as_bytes())
+            .map_err(|source| HexenwerkError::Io {
+                path: tmp.clone(),
+                source,
+            })?;
+        file.sync_all().map_err(|source| HexenwerkError::Io {
+            path: tmp.clone(),
+            source,
+        })?;
+    }
+
+    if path.exists() {
+        let bak = backup_path(path);
+        fs::copy(path, &bak).map_err(|source| HexenwerkError::Io { path: bak, source })?;
+    }
+
+    if let Err(err) = fs::rename(&tmp, path) {
+        if path.exists() {
+            let _ = fs::remove_file(path);
+            fs::rename(&tmp, path).map_err(|source| HexenwerkError::Io {
+                path: path.to_path_buf(),
+                source,
+            })?;
+        } else {
+            return Err(HexenwerkError::Io {
+                path: path.to_path_buf(),
+                source: err,
+            });
+        }
+    }
+
+    Ok(())
+}
+
+fn read_ron_checked<T, V>(path: &Path, schema_version: V) -> Result<T, HexenwerkError>
+where
+    T: DeserializeOwned,
+    V: FnOnce(&T) -> u32,
+{
+    let raw = fs::read_to_string(path).map_err(|source| HexenwerkError::Io {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    let parsed: T = ron::from_str(&raw).map_err(|source| HexenwerkError::RonParse {
+        context: path.display().to_string(),
+        source: Box::new(source),
+    })?;
+    let found = schema_version(&parsed);
+    if found > SAVE_SCHEMA_VERSION {
+        return Err(HexenwerkError::UnsupportedSaveVersion {
+            path: path.to_path_buf(),
+            found,
+            max_supported: SAVE_SCHEMA_VERSION,
+        });
+    }
+    Ok(parsed)
+}
+
+fn load_ron_with_backup<T, V, S>(
+    path: &Path,
+    schema_version: V,
+    sanitize: S,
+) -> Result<T, HexenwerkError>
+where
+    T: Default + DeserializeOwned,
+    V: Fn(&T) -> u32,
+    S: FnOnce(T) -> T,
+{
+    let primary_res = if path.exists() {
+        Some(read_ron_checked(path, &schema_version))
+    } else {
+        None
+    };
+
+    if let Some(Ok(value)) = primary_res {
+        return Ok(sanitize(value));
+    }
+
+    let bak = backup_path(path);
+    if bak.exists() {
+        if let Ok(value) = read_ron_checked(&bak, &schema_version) {
+            return Ok(sanitize(value));
+        }
+    }
+
+    match primary_res {
+        Some(Err(err)) => Err(err),
+        None => Ok(T::default()),
+        Some(Ok(value)) => Ok(sanitize(value)),
+    }
+}
+
+/// Atomically writes sanitized `UserSettings` to `path`, maintaining a `.bak` backup.
+pub fn save_settings(path: &Path, settings: &UserSettings) -> Result<(), HexenwerkError> {
+    let clean = settings.clone().sanitized();
+    write_ron_atomic(path, &clean)
+}
+
+/// Loads `UserSettings` from `path` (or `.bak` backup on corruption), returning defaults if absent.
+pub fn try_load_settings(path: &Path) -> Result<UserSettings, HexenwerkError> {
+    load_ron_with_backup(path, |s| s.schema_version, UserSettings::sanitized)
+}
+
+/// Loads `UserSettings` defensively, falling back to `UserSettings::default()` on error.
+#[must_use]
+pub fn load_settings_or_default(path: &Path) -> UserSettings {
+    try_load_settings(path).unwrap_or_default()
+}
+
+/// Atomically writes `CampaignSave` to `path`, maintaining a `.bak` backup.
+pub fn save_campaign(path: &Path, save: &CampaignSave) -> Result<(), HexenwerkError> {
+    let clean = save.clone().sanitized();
+    write_ron_atomic(path, &clean)
+}
+
+/// Loads `CampaignSave` from `path` (or `.bak` backup on corruption), returning defaults if absent.
+pub fn try_load_campaign(path: &Path) -> Result<CampaignSave, HexenwerkError> {
+    load_ron_with_backup(path, |c| c.schema_version, CampaignSave::sanitized)
+}
+
+/// Loads `CampaignSave` defensively, falling back to `CampaignSave::default()` on error.
+#[must_use]
+pub fn load_campaign_or_default(path: &Path) -> CampaignSave {
+    try_load_campaign(path).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::progression::WingSealId;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn unique_test_dir(tag: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        std::env::temp_dir().join(format!("hexenwerk_test_{tag}_{nanos}"))
+    }
+
+    #[test]
+    fn settings_roundtrip_and_sanitization() {
+        let dir = unique_test_dir("settings_rt");
+        let path = settings_file_path(&dir);
+
+        let dirty = UserSettings {
+            schema_version: 1,
+            mouse_sensitivity: f32::NAN,
+            fov_deg: 240.0,
+            master_volume: 1.5,
+            sfx_volume: -0.2,
+            visual_mode: VisualModePreference::LowPoly3d,
+            fullscreen: true,
+        };
+        assert!(save_settings(&path, &dirty).is_ok());
+
+        let Ok(loaded) = try_load_settings(&path) else {
+            panic!("settings should load cleanly");
+        };
+        assert_eq!(loaded.mouse_sensitivity, 1.0);
+        assert_eq!(loaded.fov_deg, 110.0);
+        assert_eq!(loaded.master_volume, 1.0);
+        assert_eq!(loaded.sfx_volume, 0.0);
+        assert_eq!(loaded.visual_mode, VisualModePreference::LowPoly3d);
+        assert!(loaded.fullscreen);
+
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn campaign_save_roundtrip_and_backup_recovery() {
+        let dir = unique_test_dir("campaign_bak");
+        let path = campaign_save_path(&dir);
+
+        let mut first = CampaignSave {
+            selected_class: PlayerClass::RuneWitch,
+            ..CampaignSave::default()
+        };
+        first.progress.collect_seal(WingSealId::Catacombs);
+        assert!(save_campaign(&path, &first).is_ok());
+
+        let mut second = first.clone();
+        second.progress.collect_seal(WingSealId::Belfry);
+        assert!(save_campaign(&path, &second).is_ok());
+
+        // Corrupt primary save and verify fallback recovers `.bak` (`first` save).
+        assert!(fs::write(&path, "{{{corrupted").is_ok());
+        let Ok(recovered) = try_load_campaign(&path) else {
+            panic!("backup recovery should succeed");
+        };
+        assert_eq!(recovered.selected_class, PlayerClass::RuneWitch);
+        assert!(recovered.progress.has_seal(WingSealId::Catacombs));
+        assert!(!recovered.progress.has_seal(WingSealId::Belfry));
+
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn future_schema_version_is_rejected() {
+        let dir = unique_test_dir("future_ver");
+        let path = settings_file_path(&dir);
+        assert!(fs::create_dir_all(&dir).is_ok());
+        assert!(fs::write(&path, "(schema_version: 99, fov_deg: 80.0)").is_ok());
+
+        let err = try_load_settings(&path);
+        assert!(matches!(
+            err,
+            Err(HexenwerkError::UnsupportedSaveVersion { found: 99, .. })
+        ));
+
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn slider_gain_is_monotonic_and_bounded() {
+        assert_eq!(slider_to_linear_gain(0.0), 0.0);
+        assert_eq!(slider_to_linear_gain(f32::NAN), 0.0);
+        let low = slider_to_linear_gain(0.3);
+        let mid = slider_to_linear_gain(0.6);
+        let full = slider_to_linear_gain(1.0);
+        assert!(low > 0.0 && low < mid && mid < full);
+        assert!((full - 1.0).abs() < 1e-5);
+    }
+}

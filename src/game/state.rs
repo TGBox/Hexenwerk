@@ -5,11 +5,14 @@ use bevy::prelude::*;
 use crate::domain::collision::CollisionWorld;
 use crate::domain::combat::{PlayerClass, PlayerCombatState};
 use crate::domain::level::RoomDefinition;
+use crate::domain::persistence::{UserSettings, VisualModePreference};
 use crate::domain::progression::CampaignProgress;
 
-/// Startup system ordering sets so registry, room loading, and player spawning run sequentially.
+/// Startup system ordering sets so persistence, registry, room loading, and player spawning run sequentially.
 #[derive(SystemSet, Debug, Clone, Copy, Eq, PartialEq, Hash)]
 pub enum StartupPhase {
+    /// Loads saved user settings and campaign progress before initializing assets or levels.
+    Persistence,
     /// Initializes procedural/override textures, meshes, and materials.
     Registry,
     /// Loads the RON room definition and spawns world geometry/props.
@@ -23,6 +26,7 @@ pub enum StartupPhase {
 pub enum AppState {
     #[default]
     MainMenu,
+    Settings,
     Playing,
     Paused,
     Defeated,
@@ -52,6 +56,24 @@ impl VisualMode {
         match self {
             Self::RetroSprites => "2.5D-Sprites",
             Self::LowPoly3d => "Low-Poly-3D",
+        }
+    }
+}
+
+impl From<VisualModePreference> for VisualMode {
+    fn from(value: VisualModePreference) -> Self {
+        match value {
+            VisualModePreference::RetroSprites => Self::RetroSprites,
+            VisualModePreference::LowPoly3d => Self::LowPoly3d,
+        }
+    }
+}
+
+impl From<VisualMode> for VisualModePreference {
+    fn from(value: VisualMode) -> Self {
+        match value {
+            VisualMode::RetroSprites => Self::RetroSprites,
+            VisualMode::LowPoly3d => Self::LowPoly3d,
         }
     }
 }
@@ -113,6 +135,14 @@ pub struct BossHudState {
     /// True once the boss has transitioned into Phase 2.
     pub phase_two: bool,
 }
+
+/// Persistent user configuration resource shared across input, camera, audio, and settings UI.
+#[derive(Resource, Debug, Default, Clone)]
+pub struct UserSettingsRes(pub UserSettings);
+
+/// State to return to when closing the settings menu (`MainMenu` or `Paused`).
+#[derive(Resource, Debug, Default, Clone, Copy, Eq, PartialEq)]
+pub struct SettingsReturnTarget(pub AppState);
 
 impl Default for PlayerCombat {
     fn default() -> Self {
