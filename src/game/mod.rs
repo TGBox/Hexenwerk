@@ -1,23 +1,28 @@
 //! Bevy 0.20 game plugins, presentation systems, and user interface.
 
+pub mod audio;
 pub mod combat;
 pub mod enemy;
 pub mod hud;
 pub mod level_loader;
+pub mod persistence;
 pub mod player;
 pub mod state;
 pub mod visuals;
 
 use bevy::prelude::*;
 
+use crate::game::audio::AudioPlugin;
 use crate::game::combat::CombatPlugin;
 use crate::game::enemy::EnemyPlugin;
 use crate::game::hud::HudPlugin;
 use crate::game::level_loader::LevelPlugin;
+use crate::game::persistence::PersistencePlugin;
 use crate::game::player::PlayerPlugin;
 use crate::game::state::{
     AppState, BossHudState, CampaignProgressRes, CombatFeedbackState, InteractionHint,
-    PlayerCombat, PortalNotice, RoomTransitionRequest, StartupPhase, VisualMode, WeaponBobState,
+    PlayerCombat, PortalNotice, RoomTransitionRequest, SettingsReturnTarget, StartupPhase,
+    UserSettingsRes, VisualMode, WeaponBobState,
 };
 use crate::game::visuals::VisualsPlugin;
 
@@ -29,6 +34,7 @@ impl Plugin for HexenwerkPlugin {
         app.configure_sets(
             Startup,
             (
+                StartupPhase::Persistence,
                 StartupPhase::Registry,
                 StartupPhase::Level,
                 StartupPhase::Player,
@@ -37,6 +43,8 @@ impl Plugin for HexenwerkPlugin {
         )
         .init_state::<AppState>()
         .init_resource::<VisualMode>()
+        .init_resource::<UserSettingsRes>()
+        .init_resource::<SettingsReturnTarget>()
         .init_resource::<InteractionHint>()
         .init_resource::<PortalNotice>()
         .init_resource::<WeaponBobState>()
@@ -46,6 +54,8 @@ impl Plugin for HexenwerkPlugin {
         .init_resource::<CampaignProgressRes>()
         .init_resource::<BossHudState>()
         .add_plugins((
+            PersistencePlugin,
+            AudioPlugin,
             VisualsPlugin,
             LevelPlugin,
             PlayerPlugin,

@@ -4,12 +4,15 @@ use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindow, WindowMode};
 
+use crate::domain::audio_synth::SfxId;
 use crate::domain::collision::CylinderCollider;
+use crate::game::audio::PlaySfx;
 use crate::game::combat::MuzzleFlashLight;
 use crate::game::level_loader::room_exists;
 use crate::game::state::{
     ActiveRoom, AppState, CampaignProgressRes, CombatFeedbackState, InteractionHint, PlayerCombat,
-    PortalNotice, RoomTransitionRequest, StartupPhase, VisualMode, WeaponBobState,
+    PortalNotice, RoomTransitionRequest, SettingsReturnTarget, StartupPhase, UserSettingsRes,
+    VisualMode, WeaponBobState,
 };
 use crate::game::visuals::{Viewmodel3d, VisualRegistry};
 
@@ -27,6 +30,7 @@ impl Plugin for PlayerPlugin {
         app.add_systems(Startup, spawn_player.in_set(StartupPhase::Player))
             .add_systems(OnEnter(AppState::Playing), lock_cursor)
             .add_systems(OnEnter(AppState::MainMenu), unlock_cursor)
+            .add_systems(OnEnter(AppState::Settings), unlock_cursor)
             .add_systems(OnEnter(AppState::Paused), unlock_cursor)
             .add_systems(OnEnter(AppState::Defeated), unlock_cursor)
             .add_systems(OnEnter(AppState::Victory), unlock_cursor)
@@ -35,6 +39,7 @@ impl Plugin for PlayerPlugin {
                 (
                     handle_pause_input,
                     toggle_fullscreen_input,
+                    sync_camera_fov_from_settings,
                     player_look_and_move.run_if(in_state(AppState::Playing)),
                     check_portal_interaction.run_if(in_state(AppState::Playing)),
                     tick_portal_notice.run_if(in_state(AppState::Playing)),
@@ -85,6 +90,7 @@ fn spawn_player(
     registry: Res<VisualRegistry>,
     visual_mode: Res<VisualMode>,
     player_combat: Res<PlayerCombat>,
+    settings: Res<UserSettingsRes>,
 ) {
     let (spawn_pos, yaw_deg, fog_color, fog_density) = match active_room {
         Some(room) => (
@@ -127,7 +133,7 @@ fn spawn_player(
             PlayerCamera,
             Camera3d::default(),
             Projection::Perspective(PerspectiveProjection {
-                fov: 75.0_f32.to_radians(),
+                fov: settings.0.fov_deg.to_radians(),
                 near: 0.08,
                 far: 160.0,
                 ..default()
@@ -176,6 +182,7 @@ fn unlock_cursor(mut cursor_query: Query<&mut CursorOptions, With<PrimaryWindow>
 fn handle_pause_input(
     keyboard: Res<ButtonInput<KeyCode>>,
     state: Res<State<AppState>>,
+    settings_return: Res<SettingsReturnTarget>,
     mut next_state: ResMut<NextState<AppState>>,
 ) {
     if !keyboard.just_pressed(KeyCode::Escape) {
@@ -184,7 +191,23 @@ fn handle_pause_input(
     match state.get() {
         AppState::Playing => next_state.set(AppState::Paused),
         AppState::Paused => next_state.set(AppState::Playing),
+        AppState::Settings => next_state.set(settings_return.0),
         AppState::MainMenu | AppState::Defeated | AppState::Victory => {}
+    }
+}
+
+fn sync_camera_fov_from_settings(
+    settings: Res<UserSettingsRes>,
+    mut cameras: Query<&mut Projection, With<PlayerCamera>>,
+) {
+    if !settings.is_changed() {
+        return;
+    }
+    let fov_rad = settings.0.fov_deg.to_radians();
+    for mut projection in &mut cameras {
+        if let Projection::Perspective(ref mut persp) = *projection {
+            persp.fov = fov_rad;
+        }
     }
 }
 
@@ -207,6 +230,7 @@ fn player_look_and_move(
     active_room: Option<Res<ActiveRoom>>,
     player_combat: Res<PlayerCombat>,
     feedback: Res<CombatFeedbackState>,
+    settings: Res<UserSettingsRes>,
     mut bob_state: ResMut<WeaponBobState>,
     mut player_query: Query<(&mut PlayerMotor, &mut Transform), Without<PlayerCamera>>,
     mut camera_query: Query<&mut Transform, (With<PlayerCamera>, Without<Viewmodel3d>)>,
@@ -223,8 +247,9 @@ fn player_look_and_move(
     };
 
     let delta = mouse_motion.delta;
-    motor.yaw -= delta.x * MOUSE_SENSITIVITY;
-    motor.pitch = (motor.pitch - delta.y * MOUSE_SENSITIVITY).clamp(-MAX_PITCH, MAX_PITCH);
+    let sens = MOUSE_SENSITIVITY * settings.0.mouse_sensitivity;
+    motor.yaw -= delta.x * sens;
+    motor.pitch = (motor.pitch - delta.y * sens).clamp(-MAX_PITCH, MAX_PITCH);
 
     // Apply decaying quadratic trauma shake only to the camera offset, never to the player collider.
     let shake = feedback.camera_trauma * feedback.camera_trauma;
@@ -335,6 +360,7 @@ fn check_portal_interaction(
     mut hint: ResMut<InteractionHint>,
     mut notice: ResMut<PortalNotice>,
     mut transition: ResMut<RoomTransitionRequest>,
+    mut sfx: MessageWriter<PlaySfx>,
 ) {
     let Some(room) = active_room else {
         hint.0 = None;
@@ -383,6 +409,7 @@ fn check_portal_interaction(
             hint.0 = Some(format!("[E] Portal: {} betreten", portal.label_de));
             if keyboard.just_pressed(KeyCode::KeyE) {
                 if room_exists(&portal.target_room) {
+                    sfx.write(PlaySfx::new(SfxId::PortalEnter));
                     transition.0 = Some(portal.target_room.clone());
                 } else {
                     notice.text = Some(format!(

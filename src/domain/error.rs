@@ -25,6 +25,28 @@ pub enum HexenwerkError {
         source: Box<ron::error::SpannedError>,
     },
 
+    /// RON serialization failure.
+    #[error("failed to serialize RON data for '{context}': {source}")]
+    RonSerialize {
+        /// Logical target name or file path.
+        context: String,
+        /// Underlying RON serializer error.
+        source: ron::Error,
+    },
+
+    /// Save file schema version is newer than this build supports.
+    #[error(
+        "unsupported save schema version {found} in '{path}' (max supported: {max_supported})"
+    )]
+    UnsupportedSaveVersion {
+        /// Save file path.
+        path: PathBuf,
+        /// Schema version found in the file.
+        found: u32,
+        /// Highest supported schema version.
+        max_supported: u32,
+    },
+
     /// Solid block has inverted or zero-thickness bounds.
     #[error("invalid solid block bounds at index {index}: min {min:?} must be strictly less than max {max:?}")]
     InvalidSolidBounds {

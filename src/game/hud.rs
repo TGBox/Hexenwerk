@@ -9,11 +9,15 @@ use bevy::ui::Pressed;
 use bevy::ui_widgets::{Activate, Button as UiButton};
 use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode};
 
+use crate::domain::audio_synth::SfxId;
 use crate::domain::combat::{weapon_spec_for_mode, ArtifactKind, ManaPoolKind, PlayerClass};
+use crate::domain::persistence::UserSettings;
 use crate::domain::progression::CampaignProgress;
+use crate::game::audio::PlaySfx;
 use crate::game::state::{
     ActiveRoom, AppState, BossHudState, CampaignProgressRes, CombatFeedbackState, InteractionHint,
-    PlayerCombat, RoomTransitionRequest, VisualMode, WeaponBobState,
+    PlayerCombat, RoomTransitionRequest, SettingsReturnTarget, UserSettingsRes, VisualMode,
+    WeaponBobState,
 };
 use crate::game::visuals::{Viewmodel2d, VisualRegistry};
 
@@ -42,6 +46,11 @@ impl Plugin for HudPlugin {
         app.add_observer(on_menu_button_activate)
             .add_systems(OnEnter(AppState::MainMenu), spawn_main_menu)
             .add_systems(OnExit(AppState::MainMenu), despawn_tagged::<MainMenuRoot>)
+            .add_systems(OnEnter(AppState::Settings), spawn_settings_menu)
+            .add_systems(
+                OnExit(AppState::Settings),
+                despawn_tagged::<SettingsMenuRoot>,
+            )
             .add_systems(OnEnter(AppState::Playing), spawn_playing_hud)
             .add_systems(OnExit(AppState::Playing), despawn_tagged::<PlayingHudRoot>)
             .add_systems(OnEnter(AppState::Paused), spawn_pause_menu)
@@ -60,6 +69,7 @@ impl Plugin for HudPlugin {
                     update_class_card_visuals,
                     sync_mode_labels,
                     sync_class_and_display_labels,
+                    sync_settings_value_labels.run_if(in_state(AppState::Settings)),
                     update_hud_prompts_and_viewmodel.run_if(in_state(AppState::Playing)),
                     update_hud_combat_vitals.run_if(in_state(AppState::Playing)),
                     update_hud_weapon_slots.run_if(in_state(AppState::Playing)),
@@ -71,6 +81,9 @@ impl Plugin for HudPlugin {
 
 #[derive(Component)]
 struct MainMenuRoot;
+
+#[derive(Component)]
+struct SettingsMenuRoot;
 
 #[derive(Component)]
 struct PlayingHudRoot;
@@ -113,6 +126,26 @@ struct ClassButtonText;
 
 #[derive(Component)]
 struct DisplayModeButtonText;
+
+#[derive(Component)]
+struct SensitivityValueText;
+
+#[derive(Component)]
+struct FovValueText;
+
+#[derive(Component)]
+struct MasterVolumeValueText;
+
+#[derive(Component)]
+struct SfxVolumeValueText;
+
+#[derive(Clone, Copy)]
+enum SettingsValueTag {
+    Sensitivity,
+    Fov,
+    MasterVolume,
+    SfxVolume,
+}
 
 #[derive(Component, Clone, Copy)]
 struct ClassCard(PlayerClass);
@@ -170,6 +203,13 @@ enum MenuAction {
     EnterSanctuary,
     EnterCombatTrial,
     NewCampaign,
+    OpenSettings,
+    CloseSettings,
+    AdjustSensitivity(i8),
+    AdjustFov(i8),
+    AdjustMasterVolume(i8),
+    AdjustSfxVolume(i8),
+    ResetSettings,
     ResumeGame,
     RetryCurrentRoom,
     ReturnToSanctuary,
@@ -198,11 +238,13 @@ fn spawn_main_menu(
     mut commands: Commands,
     visual_mode: Res<VisualMode>,
     player_combat: Res<PlayerCombat>,
+    progress: Res<CampaignProgressRes>,
     window_query: Query<&Window, With<PrimaryWindow>>,
 ) {
     let mode_label = format!("Grafikmodus: {}", visual_mode.display_name_de());
     let display_label = display_mode_label(window_query.single().ok());
     let active_class = player_combat.0.class;
+    let has_saved_progress = progress.0.seal_count() > 0 || progress.0.boss_defeated;
 
     commands
         .spawn((
@@ -239,13 +281,32 @@ fn spawn_main_menu(
                     TextColor(TEXT_GOLD),
                 ));
                 panel.spawn((
-                    Text::new("Stufe 1 – Meilenstein M4: Flügel-Siegel, Glockenturm & Boss-Altar"),
+                    Text::new("Stufe 1 – Meilenstein M5: Audio, Einstellungen & Spielstand"),
                     TextFont {
                         font_size: FontSize::Px(16.0),
                         ..default()
                     },
                     TextColor(TEXT_MUTED),
                 ));
+                if has_saved_progress {
+                    let status_text = if progress.0.boss_defeated {
+                        "Gespeicherter Fortschritt: Sanktuarium-Wächter bezwungen".to_string()
+                    } else {
+                        format!(
+                            "Gespeicherter Fortschritt: {}/{} Flügel-Siegel",
+                            progress.0.seal_count(),
+                            CampaignProgress::TOTAL_SEALS
+                        )
+                    };
+                    panel.spawn((
+                        Text::new(status_text),
+                        TextFont {
+                            font_size: FontSize::Px(14.0),
+                            ..default()
+                        },
+                        TextColor(TEXT_GOLD),
+                    ));
+                }
 
                 // Side-by-side class selection cards
                 panel
@@ -272,6 +333,20 @@ fn spawn_main_menu(
                     MenuAction::EnterCombatTrial,
                     ButtonTextTag::None,
                 );
+                if has_saved_progress {
+                    spawn_menu_button(
+                        panel,
+                        "Neue Kampagne",
+                        MenuAction::NewCampaign,
+                        ButtonTextTag::None,
+                    );
+                }
+                spawn_menu_button(
+                    panel,
+                    "Einstellungen",
+                    MenuAction::OpenSettings,
+                    ButtonTextTag::None,
+                );
                 spawn_menu_button(
                     panel,
                     &mode_label,
@@ -286,6 +361,212 @@ fn spawn_main_menu(
                 );
                 spawn_menu_button(panel, "Beenden", MenuAction::QuitGame, ButtonTextTag::None);
             });
+        });
+}
+
+fn spawn_settings_menu(
+    mut commands: Commands,
+    settings: Res<UserSettingsRes>,
+    visual_mode: Res<VisualMode>,
+    window_query: Query<&Window, With<PrimaryWindow>>,
+) {
+    let mode_label = format!("Grafikmodus: {}", visual_mode.display_name_de());
+    let display_label = display_mode_label(window_query.single().ok());
+    let s = &settings.0;
+
+    commands
+        .spawn((
+            SettingsMenuRoot,
+            Node {
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            BackgroundColor(BG_DARK),
+        ))
+        .with_children(|root| {
+            root.spawn((
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    padding: UiRect::all(Val::Px(32.0)),
+                    row_gap: Val::Px(12.0),
+                    border: UiRect::all(Val::Px(2.0)),
+                    ..default()
+                },
+                BackgroundColor(PANEL_BG),
+                BorderColor::all(BTN_BORDER),
+            ))
+            .with_children(|panel| {
+                panel.spawn((
+                    Text::new("EINSTELLUNGEN"),
+                    TextFont {
+                        font_size: FontSize::Px(34.0),
+                        ..default()
+                    },
+                    TextColor(TEXT_GOLD),
+                ));
+
+                spawn_settings_stepper_row(
+                    panel,
+                    "Maus-Empfindlichkeit",
+                    &format!("{:.0} %", s.mouse_sensitivity * 100.0),
+                    SettingsValueTag::Sensitivity,
+                    MenuAction::AdjustSensitivity(-1),
+                    MenuAction::AdjustSensitivity(1),
+                );
+                spawn_settings_stepper_row(
+                    panel,
+                    "Sichtfeld (FOV)",
+                    &format!("{:.0}°", s.fov_deg),
+                    SettingsValueTag::Fov,
+                    MenuAction::AdjustFov(-1),
+                    MenuAction::AdjustFov(1),
+                );
+                spawn_settings_stepper_row(
+                    panel,
+                    "Gesamtlautstärke",
+                    &format!("{:.0} %", s.master_volume * 100.0),
+                    SettingsValueTag::MasterVolume,
+                    MenuAction::AdjustMasterVolume(-1),
+                    MenuAction::AdjustMasterVolume(1),
+                );
+                spawn_settings_stepper_row(
+                    panel,
+                    "Effekt-Lautstärke",
+                    &format!("{:.0} %", s.sfx_volume * 100.0),
+                    SettingsValueTag::SfxVolume,
+                    MenuAction::AdjustSfxVolume(-1),
+                    MenuAction::AdjustSfxVolume(1),
+                );
+
+                spawn_menu_button(
+                    panel,
+                    &mode_label,
+                    MenuAction::ToggleVisualMode,
+                    ButtonTextTag::Mode,
+                );
+                spawn_menu_button(
+                    panel,
+                    display_label,
+                    MenuAction::ToggleDisplayMode,
+                    ButtonTextTag::DisplayMode,
+                );
+                spawn_menu_button(
+                    panel,
+                    "Standardwerte",
+                    MenuAction::ResetSettings,
+                    ButtonTextTag::None,
+                );
+                spawn_menu_button(
+                    panel,
+                    "Zurück",
+                    MenuAction::CloseSettings,
+                    ButtonTextTag::None,
+                );
+            });
+        });
+}
+
+fn spawn_settings_stepper_row(
+    parent: &mut ChildSpawnerCommands,
+    label: &str,
+    initial_value: &str,
+    tag: SettingsValueTag,
+    dec_action: MenuAction,
+    inc_action: MenuAction,
+) {
+    parent
+        .spawn(Node {
+            width: Val::Px(460.0),
+            justify_content: JustifyContent::SpaceBetween,
+            align_items: AlignItems::Center,
+            padding: UiRect::axes(Val::Px(12.0), Val::Px(6.0)),
+            border: UiRect::all(Val::Px(1.0)),
+            ..default()
+        })
+        .insert((
+            BackgroundColor(Color::srgba(0.08, 0.06, 0.11, 0.85)),
+            BorderColor::all(BORDER_MUTED),
+        ))
+        .with_children(|row| {
+            row.spawn((
+                Text::new(label),
+                TextFont {
+                    font_size: FontSize::Px(17.0),
+                    ..default()
+                },
+                TextColor(TEXT_PARCHMENT),
+            ));
+            row.spawn(Node {
+                flex_direction: FlexDirection::Row,
+                align_items: AlignItems::Center,
+                column_gap: Val::Px(10.0),
+                ..default()
+            })
+            .with_children(|controls| {
+                spawn_stepper_button(controls, "-", dec_action);
+
+                let mut val_entity = controls.spawn((
+                    Text::new(initial_value),
+                    TextFont {
+                        font_size: FontSize::Px(17.0),
+                        ..default()
+                    },
+                    TextColor(TEXT_GOLD),
+                    Node {
+                        min_width: Val::Px(68.0),
+                        ..default()
+                    },
+                ));
+                match tag {
+                    SettingsValueTag::Sensitivity => {
+                        val_entity.insert(SensitivityValueText);
+                    }
+                    SettingsValueTag::Fov => {
+                        val_entity.insert(FovValueText);
+                    }
+                    SettingsValueTag::MasterVolume => {
+                        val_entity.insert(MasterVolumeValueText);
+                    }
+                    SettingsValueTag::SfxVolume => {
+                        val_entity.insert(SfxVolumeValueText);
+                    }
+                }
+
+                spawn_stepper_button(controls, "+", inc_action);
+            });
+        });
+}
+
+fn spawn_stepper_button(parent: &mut ChildSpawnerCommands, glyph: &str, action: MenuAction) {
+    parent
+        .spawn((
+            UiButton,
+            Hovered::default(),
+            action,
+            Node {
+                width: Val::Px(34.0),
+                height: Val::Px(30.0),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                border: UiRect::all(Val::Px(1.5)),
+                ..default()
+            },
+            BackgroundColor(BTN_NORMAL),
+            BorderColor::all(BTN_BORDER),
+        ))
+        .with_children(|btn| {
+            btn.spawn((
+                Text::new(glyph),
+                TextFont {
+                    font_size: FontSize::Px(18.0),
+                    ..default()
+                },
+                TextColor(TEXT_PARCHMENT),
+            ));
         });
 }
 
@@ -425,6 +706,12 @@ fn spawn_pause_menu(
                     display_label,
                     MenuAction::ToggleDisplayMode,
                     ButtonTextTag::DisplayMode,
+                );
+                spawn_menu_button(
+                    panel,
+                    "Einstellungen",
+                    MenuAction::OpenSettings,
+                    ButtonTextTag::None,
                 );
                 spawn_menu_button(
                     panel,
@@ -1159,12 +1446,16 @@ fn on_menu_button_activate(
     activate: On<Activate>,
     actions: Query<&MenuAction>,
     active_room: Option<Res<ActiveRoom>>,
+    current_state: Res<State<AppState>>,
     mut next_state: ResMut<NextState<AppState>>,
     mut visual_mode: ResMut<VisualMode>,
     mut player_combat: ResMut<PlayerCombat>,
     mut progress: ResMut<CampaignProgressRes>,
+    mut settings: ResMut<UserSettingsRes>,
+    mut settings_return: ResMut<SettingsReturnTarget>,
     mut room_transition: ResMut<RoomTransitionRequest>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
+    mut sfx: MessageWriter<PlaySfx>,
     mut exit_writer: MessageWriter<AppExit>,
 ) {
     let Ok(action) = actions.get(activate.entity) else {
@@ -1191,6 +1482,32 @@ fn on_menu_button_activate(
             player_combat.0.reset_for_respawn();
             room_transition.0 = Some("sanctuary_hub".to_string());
             next_state.set(AppState::Playing);
+        }
+        MenuAction::OpenSettings => {
+            settings_return.0 = *current_state.get();
+            next_state.set(AppState::Settings);
+        }
+        MenuAction::CloseSettings => {
+            next_state.set(settings_return.0);
+        }
+        MenuAction::AdjustSensitivity(dir) => {
+            settings.0.adjust_sensitivity(f32::from(dir) * 0.25);
+        }
+        MenuAction::AdjustFov(dir) => {
+            settings.0.adjust_fov(f32::from(dir) * 5.0);
+        }
+        MenuAction::AdjustMasterVolume(dir) => {
+            settings.0.adjust_master_volume(f32::from(dir) * 0.10);
+        }
+        MenuAction::AdjustSfxVolume(dir) => {
+            settings.0.adjust_sfx_volume(f32::from(dir) * 0.10);
+        }
+        MenuAction::ResetSettings => {
+            settings.0 = UserSettings::default();
+            *visual_mode = VisualMode::from(settings.0.visual_mode);
+            if let Ok(mut window) = windows.single_mut() {
+                window.mode = WindowMode::Windowed;
+            }
         }
         MenuAction::ResumeGame => {
             next_state.set(AppState::Playing);
@@ -1236,6 +1553,7 @@ fn on_menu_button_activate(
             exit_writer.write(AppExit::Success);
         }
     }
+    sfx.write(PlaySfx::new(SfxId::UiClick));
 }
 
 type ButtonVisualQuery<'w, 's> = Query<
@@ -1635,5 +1953,43 @@ fn update_hud_progression_and_boss(
                 };
             }
         }
+    }
+}
+
+type SettingsValueTextSet<'w, 's> = ParamSet<
+    'w,
+    's,
+    (
+        Query<'static, 'static, &'static mut Text, With<SensitivityValueText>>,
+        Query<'static, 'static, &'static mut Text, With<FovValueText>>,
+        Query<'static, 'static, &'static mut Text, With<MasterVolumeValueText>>,
+        Query<'static, 'static, &'static mut Text, With<SfxVolumeValueText>>,
+    ),
+>;
+
+fn sync_settings_value_labels(
+    settings: Res<UserSettingsRes>,
+    mut texts: SettingsValueTextSet<'_, '_>,
+) {
+    if !settings.is_changed() {
+        return;
+    }
+    let s = &settings.0;
+    let sens = format!("{:.0} %", s.mouse_sensitivity * 100.0);
+    let fov = format!("{:.0}°", s.fov_deg);
+    let master = format!("{:.0} %", s.master_volume * 100.0);
+    let sfx = format!("{:.0} %", s.sfx_volume * 100.0);
+
+    for mut text in &mut texts.p0() {
+        text.0 = sens.clone();
+    }
+    for mut text in &mut texts.p1() {
+        text.0 = fov.clone();
+    }
+    for mut text in &mut texts.p2() {
+        text.0 = master.clone();
+    }
+    for mut text in &mut texts.p3() {
+        text.0 = sfx.clone();
     }
 }

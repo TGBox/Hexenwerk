@@ -2,8 +2,8 @@
 
 Eine eigenständige Rust-Adaption im Geiste von *Heretic* und *Hexen* – umgesetzt mit **Bevy 0.20**, modularen `RON`-Räumen und einem jederzeit umschaltbaren **Dual-Visual-Modus** (*2.5D-Sprites* ↔ *Low-Poly-3D*).
 
-> **Aktueller Stand: Stufe 1 – Meilenstein M4**
-> Vollständiger 4-Raum-Kampagnenbogen (*Sanktuarium* ↔ *Katakomben* / *Glockenturm* → *Boss-Altar*): 2 sammelbare **Flügel-Siegel** nach Räumung des jeweiligen Flügels schalten das Boss-Portal im Sanktuarium frei; mehrphasiger Endboss **Sanktuarium-Wächter** (Phase-II-Übergang bei ≤ 50 % HP mit Beschwörung eines Gargoyle-Irrlichts und 5-Kugel-Salven), Live-Boss-HP-Anzeige, **Dual-Visuals** (`F2`), Tome-of-Overdrive (`R`), 3 Artefakte (`F`/`G`/`C`) sowie Sieg- & Niederlage-Menüs.
+> **Aktueller Stand: Stufe 1 – Meilenstein M5**
+> Vollständiger 4-Raum-Kampagnenbogen (*Sanktuarium* ↔ *Katakomben* / *Glockenturm* → *Boss-Altar*) mit prozeduralen Retro-SFX inklusive optionaler `.ogg`/`.wav`-Overrides (`assets/overrides/sfx/`), deutschem **Einstellungsmenü** (Maus-Empfindlichkeit, FOV, Gesamt- & Effekt-Lautstärke, Grafik- & Anzeigemodus), absturzsicherem **lokalem Speichern/Laden** (`settings.ron` & `campaign_save.ron` mit `.bak`-Backup), 2 sammelbaren **Flügel-Siegeln** und dem 2-phasigen **Sanktuarium-Wächter**.
 
 ## Voraussetzungen
 
@@ -16,7 +16,7 @@ Eine eigenständige Rust-Adaption im Geiste von *Heretic* und *Hexen* – umgese
 cargo run
 ```
 
-## Steuerung (Meilenstein M4)
+## Steuerung (Meilenstein M5)
 
 - `WASD` / Pfeiltasten: Bewegen
 - `Maus`: Umsehen
@@ -35,9 +35,9 @@ cargo run
 ## Framework & Architektur
 
 - **Engine:** Bevy 0.20 (`src/game/`)
-- **Reine Spiellogik:** Bevy-freies Domain-Modul (`src/domain/`) für Raum-Validierung, Kollision, Klassen, Waffen, Overdrive, Artefakte, Gegner-/Boss-KI und Kampagnen-Fortschritt
+- **Reine Spiellogik:** Bevy-freies Domain-Modul (`src/domain/`) für Raum-Validierung, Kollision, Klassen, Waffen, Overdrive, Artefakte, Gegner-/Boss-KI, Kampagnen-Fortschritt, Persistenz und Retro-SFX-Synthese
 - **Level-Daten:** Datengetriebene `.ron`-Dateien unter `assets/rooms/`
-- **Optionale Asset-Overrides:** Eigene Texturen/Sprites unter `assets/overrides/textures/` und `assets/overrides/sprites/`
+- **Optionale Asset-Overrides:** Eigene Texturen, Sprites und Sounds unter `assets/overrides/textures/`, `assets/overrides/sprites/` und `assets/overrides/sfx/`
 
 ```text
 Hexenwerk/
@@ -52,19 +52,23 @@ Hexenwerk/
 │       └── hexenwerk-mvp.md
 ├── src/
 │   ├── domain/
+│   │   ├── audio_synth.rs
 │   │   ├── collision.rs
 │   │   ├── combat.rs
 │   │   ├── enemy.rs
 │   │   ├── error.rs
 │   │   ├── level.rs
 │   │   ├── mod.rs
+│   │   ├── persistence.rs
 │   │   └── progression.rs
 │   ├── game/
+│   │   ├── audio.rs
 │   │   ├── combat.rs
 │   │   ├── enemy.rs
 │   │   ├── hud.rs
 │   │   ├── level_loader.rs
 │   │   ├── mod.rs
+│   │   ├── persistence.rs
 │   │   ├── player.rs
 │   │   ├── state.rs
 │   │   └── visuals.rs

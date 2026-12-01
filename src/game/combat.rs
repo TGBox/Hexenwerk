@@ -5,6 +5,7 @@ use std::f32::consts::TAU;
 use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::prelude::*;
 
+use crate::domain::audio_synth::SfxId;
 use crate::domain::combat::{
     ray_intersect_cylinder, segment_hits_cylinder, spread_directions, ArtifactKind,
     ArtifactRejectReason, ArtifactUseOutcome, DeliveryKind, FireRejectReason, HealthPool,
@@ -12,6 +13,7 @@ use crate::domain::combat::{
 };
 use crate::domain::enemy::{enemy_spec, EnemyKind};
 use crate::domain::progression::{CampaignProgress, WingSealId};
+use crate::game::audio::PlaySfx;
 use crate::game::enemy::EnemyAgent;
 use crate::game::player::{PlayerCamera, PlayerMotor};
 use crate::game::state::{
@@ -242,6 +244,7 @@ fn overdrive_and_artifact_input(
     registry: Res<VisualRegistry>,
     mut player_combat: ResMut<PlayerCombat>,
     mut feedback: ResMut<CombatFeedbackState>,
+    mut sfx: MessageWriter<PlaySfx>,
     player_query: Query<&Transform, With<PlayerMotor>>,
     mut targets: Query<(&mut CombatTarget, Option<&mut EnemyAgent>)>,
 ) {
@@ -250,6 +253,7 @@ fn overdrive_and_artifact_input(
             feedback.add_trauma(0.28);
             feedback.muzzle_flash_timer = 0.14;
             feedback.set_notice("TOME OF OVERDRIVE AKTIVIERT!", 2.2);
+            sfx.write(PlaySfx::new(SfxId::OverdriveActivate));
         } else if !player_combat.0.overdrive.is_active() {
             feedback.set_notice("Overdrive noch nicht voll!", 1.3);
         }
@@ -259,6 +263,7 @@ fn overdrive_and_artifact_input(
         match player_combat.0.use_artifact(ArtifactKind::QuartzFlask) {
             Ok(ArtifactUseOutcome::Healed(gained)) => {
                 feedback.set_notice(format!("Quarz-Phiole: +{gained} LP"), 1.6);
+                sfx.write(PlaySfx::new(SfxId::ArtifactHeal));
             }
             Err(ArtifactRejectReason::HealthFull) => {
                 feedback.set_notice("Lebenspunkte bereits voll!", 1.3);
@@ -274,6 +279,7 @@ fn overdrive_and_artifact_input(
         match player_combat.0.use_artifact(ArtifactKind::AegisSeal) {
             Ok(ArtifactUseOutcome::ShieldGranted(shield)) => {
                 feedback.set_notice(format!("Aegis-Siegel aktiv (+{shield} Schild)"), 1.8);
+                sfx.write(PlaySfx::new(SfxId::ArtifactShield));
             }
             Err(ArtifactRejectReason::Empty) => {
                 feedback.set_notice("Kein Aegis-Siegel mehr!", 1.3);
@@ -331,9 +337,15 @@ fn overdrive_and_artifact_input(
                 }
                 if total_dealt > 0 {
                     feedback.register_hit(total_dealt, any_killed);
+                    sfx.write(PlaySfx::new(if any_killed {
+                        SfxId::EnemyDefeated
+                    } else {
+                        SfxId::HitConfirm
+                    }));
                 }
                 feedback.add_trauma(0.22);
                 feedback.set_notice("Frost-Urne gezündet!", 1.6);
+                sfx.write(PlaySfx::new(SfxId::ArtifactFrostNova));
             }
             Err(ArtifactRejectReason::Empty) => {
                 feedback.set_notice("Keine Frost-Urne mehr!", 1.3);
@@ -352,6 +364,7 @@ fn weapon_fire_input(
     registry: Res<VisualRegistry>,
     mut player_combat: ResMut<PlayerCombat>,
     mut feedback: ResMut<CombatFeedbackState>,
+    mut sfx: MessageWriter<PlaySfx>,
     camera_query: Query<&GlobalTransform, With<PlayerCamera>>,
     mut targets: Query<(Entity, &mut CombatTarget)>,
 ) {
@@ -379,6 +392,12 @@ fn weapon_fire_input(
     let overdriven = player_combat.0.overdrive.is_active();
     feedback.add_trauma(spec.recoil_trauma);
     feedback.muzzle_flash_timer = if overdriven { 0.13 } else { 0.09 };
+    let fire_sfx = match spec.mana_cost {
+        None => SfxId::MeleeSwing,
+        Some((ManaPoolKind::Blue, _)) => SfxId::SpellCastBlue,
+        Some((ManaPoolKind::Green, _)) => SfxId::SpellCastGreen,
+    };
+    sfx.write(PlaySfx::new(fire_sfx));
 
     let origin = cam_gt.translation();
     let forward = cam_gt.forward().as_vec3().normalize_or_zero();
@@ -415,6 +434,7 @@ fn weapon_fire_input(
                         spec.damage,
                         &mut player_combat.0,
                         &mut feedback,
+                        &mut sfx,
                         &mut commands,
                         &registry,
                         impact,
@@ -474,6 +494,7 @@ fn weapon_fire_input(
                         spec.damage,
                         &mut player_combat.0,
                         &mut feedback,
+                        &mut sfx,
                         &mut commands,
                         &registry,
                         beam_end,
@@ -508,6 +529,7 @@ fn weapon_fire_input(
                                 chain_dmg,
                                 &mut player_combat.0,
                                 &mut feedback,
+                                &mut sfx,
                                 &mut commands,
                                 &registry,
                                 chain_pos,
@@ -581,6 +603,7 @@ fn step_projectiles(
     registry: Res<VisualRegistry>,
     mut player_combat: ResMut<PlayerCombat>,
     mut feedback: ResMut<CombatFeedbackState>,
+    mut sfx: MessageWriter<PlaySfx>,
     mut projectiles: Query<(Entity, &mut Transform, &mut Projectile)>,
     mut targets: Query<(Entity, &mut CombatTarget), Without<Projectile>>,
 ) {
@@ -671,6 +694,11 @@ fn step_projectiles(
                 if total_dealt > 0 {
                     feedback.register_hit(total_dealt, any_killed);
                     feedback.add_trauma(0.18);
+                    sfx.write(PlaySfx::new(if any_killed {
+                        SfxId::EnemyDefeated
+                    } else {
+                        SfxId::HitConfirm
+                    }));
                 }
                 spawn_impact_sparks(&mut commands, &registry, impact_pos, proj.weapon, 12);
             } else if let Some((hit_entity, _)) = target_hit {
@@ -680,6 +708,7 @@ fn step_projectiles(
                         proj.damage,
                         &mut player_combat.0,
                         &mut feedback,
+                        &mut sfx,
                         &mut commands,
                         &registry,
                         impact_pos,
@@ -703,6 +732,7 @@ fn apply_hit_to_target(
     damage: i32,
     player_combat: &mut PlayerCombatState,
     feedback: &mut CombatFeedbackState,
+    sfx: &mut MessageWriter<PlaySfx>,
     commands: &mut Commands,
     registry: &VisualRegistry,
     impact_pos: Vec3,
@@ -725,6 +755,9 @@ fn apply_hit_to_target(
             target.respawn_timer = TARGET_RESPAWN_SECS;
         }
         feedback.set_notice(format!("{} bezwungen!", target.label_de), 1.8);
+        sfx.write(PlaySfx::new(SfxId::EnemyDefeated));
+    } else if outcome.dealt > 0 {
+        sfx.write(PlaySfx::new(SfxId::HitConfirm));
     }
 }
 
@@ -749,12 +782,14 @@ fn spawn_impact_sparks(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn update_combat_targets(
     mut commands: Commands,
     time: Res<Time>,
     mut progress: ResMut<CampaignProgressRes>,
     mut boss_hud: ResMut<BossHudState>,
     mut next_state: ResMut<NextState<AppState>>,
+    mut sfx: MessageWriter<PlaySfx>,
     mut targets: Query<
         (Entity, &mut CombatTarget, &mut Transform, &mut Visibility),
         Without<ManaPickup>,
@@ -767,6 +802,7 @@ fn update_combat_targets(
                 if target.is_boss {
                     progress.0.mark_boss_defeated();
                     boss_hud.active = false;
+                    sfx.write(PlaySfx::new(SfxId::VictoryFanfare));
                     next_state.set(AppState::Victory);
                 }
                 commands.entity(entity).despawn();
@@ -805,6 +841,7 @@ fn update_mana_pickups(
     time: Res<Time>,
     mut player_combat: ResMut<PlayerCombat>,
     mut feedback: ResMut<CombatFeedbackState>,
+    mut sfx: MessageWriter<PlaySfx>,
     player_query: Query<&Transform, (With<PlayerMotor>, Without<ManaPickup>)>,
     mut pickups: Query<(&mut ManaPickup, &mut Transform, &mut Visibility), Without<CombatTarget>>,
 ) {
@@ -839,6 +876,7 @@ fn update_mana_pickups(
                         format!("+{} {}", gained, pickup.kind.display_name_de()),
                         1.5,
                     );
+                    sfx.write(PlaySfx::new(SfxId::ManaPickup));
                 }
             }
         }
@@ -863,6 +901,7 @@ fn update_wing_seal_pickups(
     mut player_combat: ResMut<PlayerCombat>,
     mut progress: ResMut<CampaignProgressRes>,
     mut feedback: ResMut<CombatFeedbackState>,
+    mut sfx: MessageWriter<PlaySfx>,
     player_query: Query<&Transform, (With<PlayerMotor>, Without<WingSealPickup>)>,
     enemies_query: AliveEnemyQuery<'_, '_>,
     mut seals: Query<(
@@ -888,6 +927,7 @@ fn update_wing_seal_pickups(
                     format!("{} ist erschienen!", seal.seal.display_name_de()),
                     3.2,
                 );
+                sfx.write(PlaySfx::new(SfxId::WingSealUnlock));
             } else {
                 *vis = Visibility::Hidden;
                 light.intensity = 0.0;
@@ -921,6 +961,7 @@ fn update_wing_seal_pickups(
                     ),
                     3.6,
                 );
+                sfx.write(PlaySfx::new(SfxId::WingSealPickup));
                 commands.entity(entity).despawn();
             }
         }

@@ -2,6 +2,7 @@
 
 use bevy::prelude::*;
 
+use crate::domain::audio_synth::SfxId;
 use crate::domain::collision::CylinderCollider;
 use crate::domain::combat::{segment_hits_cylinder, spread_directions, TargetCylinder, WeaponId};
 use crate::domain::enemy::{
@@ -9,6 +10,7 @@ use crate::domain::enemy::{
     EnemyStepInput,
 };
 use crate::domain::level::EnemySpawnDef;
+use crate::game::audio::PlaySfx;
 use crate::game::combat::{CombatTarget, SparkParticle};
 use crate::game::player::PlayerMotor;
 use crate::game::state::{
@@ -84,6 +86,7 @@ fn step_enemies(
     mut feedback: ResMut<CombatFeedbackState>,
     mut boss_hud: ResMut<BossHudState>,
     mut next_state: ResMut<NextState<AppState>>,
+    mut sfx: MessageWriter<PlaySfx>,
     player_query: Query<&Transform, (With<PlayerMotor>, Without<EnemyAgent>)>,
     mut enemy_query: Query<
         (&mut EnemyAgent, &mut CombatTarget, &mut Transform),
@@ -118,6 +121,7 @@ fn step_enemies(
                     "PHASE II: Der Sanktuarium-Wächter entfesselt seinen Zorn!",
                     3.2,
                 );
+                sfx.write(PlaySfx::new(SfxId::BossPhaseTwo));
                 spawn_enemy_impact_sparks(&mut commands, &registry, tf.translation + Vec3::Y * 1.5);
 
                 let wisp_spec = enemy_spec(EnemyKind::GargoyleWisp);
@@ -230,6 +234,7 @@ fn step_enemies(
                     if tf.translation.distance(player_pos) <= range + 0.4 && has_los {
                         let outcome = player_combat.0.take_damage(spec.damage);
                         feedback.register_player_damage(0.36);
+                        sfx.write(PlaySfx::new(SfxId::PlayerHurt));
                         if outcome.dead {
                             next_state.set(AppState::Defeated);
                             return;
@@ -271,6 +276,7 @@ fn step_enemies(
                     let right = dir.cross(Vec3::Y).normalize_or_zero();
                     let dirs =
                         spread_directions(dir.to_array(), right.to_array(), count, spread_deg);
+                    sfx.write(PlaySfx::new(SfxId::BossVolley));
                     for d in dirs {
                         let proj = registry.spawn_enemy_projectile_visual(
                             &mut commands,
@@ -300,6 +306,7 @@ fn step_enemy_projectiles(
     mut player_combat: ResMut<PlayerCombat>,
     mut feedback: ResMut<CombatFeedbackState>,
     mut next_state: ResMut<NextState<AppState>>,
+    mut sfx: MessageWriter<PlaySfx>,
     player_query: Query<&Transform, (With<PlayerMotor>, Without<EnemyProjectile>)>,
     mut projectiles: Query<(Entity, &mut Transform, &mut EnemyProjectile), Without<PlayerMotor>>,
 ) {
@@ -341,6 +348,7 @@ fn step_enemy_projectiles(
             let impact = start + delta.normalize_or_zero() * hit_t;
             let outcome = player_combat.0.take_damage(proj.damage);
             feedback.register_player_damage(0.28);
+            sfx.write(PlaySfx::new(SfxId::PlayerHurt));
             spawn_enemy_impact_sparks(&mut commands, &registry, impact);
             commands.entity(entity).despawn();
             if outcome.dead {

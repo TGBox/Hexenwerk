@@ -1,7 +1,9 @@
 //! Pure deterministic combat rules, classes, weapons, mana pools, and hit geometry.
 
+use serde::{Deserialize, Serialize};
+
 /// Playable hero archetypes available in Hexenwerk.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub enum PlayerClass {
     /// Heavy melee bruiser with fiery banishment magic.
     #[default]
