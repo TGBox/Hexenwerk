@@ -281,7 +281,7 @@ fn spawn_main_menu(
                     TextColor(TEXT_GOLD),
                 ));
                 panel.spawn((
-                    Text::new("Stufe 1 – Meilenstein M5: Audio, Einstellungen & Spielstand"),
+                    Text::new("Stufe 1 – Meilenstein M6: MVP abgeschlossen & Stufe-2-Fundament"),
                     TextFont {
                         font_size: FontSize::Px(16.0),
                         ..default()

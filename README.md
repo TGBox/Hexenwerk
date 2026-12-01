@@ -2,8 +2,8 @@
 
 Eine eigenständige Rust-Adaption im Geiste von *Heretic* und *Hexen* – umgesetzt mit **Bevy 0.20**, modularen `RON`-Räumen und einem jederzeit umschaltbaren **Dual-Visual-Modus** (*2.5D-Sprites* ↔ *Low-Poly-3D*).
 
-> **Aktueller Stand: Stufe 1 – Meilenstein M5**
-> Vollständiger 4-Raum-Kampagnenbogen (*Sanktuarium* ↔ *Katakomben* / *Glockenturm* → *Boss-Altar*) mit prozeduralen Retro-SFX inklusive optionaler `.ogg`/`.wav`-Overrides (`assets/overrides/sfx/`), deutschem **Einstellungsmenü** (Maus-Empfindlichkeit, FOV, Gesamt- & Effekt-Lautstärke, Grafik- & Anzeigemodus), absturzsicherem **lokalem Speichern/Laden** (`settings.ron` & `campaign_save.ron` mit `.bak`-Backup), 2 sammelbaren **Flügel-Siegeln** und dem 2-phasigen **Sanktuarium-Wächter**.
+> **Aktueller Stand: Stufe 1 – Meilenstein M6 (MVP abgeschlossen)**
+> Vollständiger 4-Raum-Kampagnenbogen (*Sanktuarium* ↔ *Katakomben* / *Glockenturm* → *Boss-Altar*), **Dual-Visual-Modus** (`F2`), prozedurale Retro-SFX inklusive `.ogg`/`.wav`-Overrides, deutsches **Einstellungsmenü**, absturzsichere lokale Persistenz (`settings.ron` & `campaign_save.ron`), 2-phasiger **Sanktuarium-Wächter** sowie vorbereitete **Stufe-2-Schnittstellen** (`RoomConnector`-Stitching, `CombatModifiers`-Hooks und [Modding-Leitfaden](docs/modding-and-assets.md)).
 
 ## Voraussetzungen
 
@@ -16,7 +16,7 @@ Eine eigenständige Rust-Adaption im Geiste von *Heretic* und *Hexen* – umgese
 cargo run
 ```
 
-## Steuerung (Meilenstein M5)
+## Steuerung (Meilenstein M6)
 
 - `WASD` / Pfeiltasten: Bewegen
 - `Maus`: Umsehen
@@ -48,8 +48,9 @@ Hexenwerk/
 │       ├── wing_belfry.ron
 │       └── wing_catacombs.ron
 ├── docs/
-│   └── ideas/
-│       └── hexenwerk-mvp.md
+│   ├── ideas/
+│   │   └── hexenwerk-mvp.md
+│   └── modding-and-assets.md
 ├── src/
 │   ├── domain/
 │   │   ├── audio_synth.rs
@@ -59,6 +60,7 @@ Hexenwerk/
 │   │   ├── error.rs
 │   │   ├── level.rs
 │   │   ├── mod.rs
+│   │   ├── modifiers.rs
 │   │   ├── persistence.rs
 │   │   └── progression.rs
 │   ├── game/

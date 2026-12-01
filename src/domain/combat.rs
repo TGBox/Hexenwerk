@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::domain::modifiers::CombatModifiers;
+
 /// Playable hero archetypes available in Hexenwerk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub enum PlayerClass {
@@ -623,6 +625,8 @@ pub struct PlayerCombatState {
     pub overdrive: OverdriveMeter,
     /// Carried artifact charges.
     pub artifacts: ArtifactInventory,
+    /// Active Stage 2 weapon and artifact modifiers (empty in Stage 1 MVP).
+    pub modifiers: CombatModifiers,
 }
 
 impl Default for PlayerCombatState {
@@ -653,6 +657,7 @@ impl PlayerCombatState {
             attack_anim_duration: 0.25,
             overdrive: OverdriveMeter::new(),
             artifacts: ArtifactInventory::default(),
+            modifiers: CombatModifiers::default(),
         }
     }
 
@@ -677,10 +682,11 @@ impl PlayerCombatState {
         self.class.weapons()[self.active_slot]
     }
 
-    /// Returns the `WeaponSpec` of the currently equipped weapon (including Overdrive mode).
+    /// Returns the `WeaponSpec` of the currently equipped weapon (including Overdrive mode and modifiers).
     #[must_use]
-    pub const fn active_spec(&self) -> WeaponSpec {
-        weapon_spec_for_mode(self.active_weapon(), self.overdrive.is_active())
+    pub fn active_spec(&self) -> WeaponSpec {
+        let base = weapon_spec_for_mode(self.active_weapon(), self.overdrive.is_active());
+        self.modifiers.apply_to_weapon(base)
     }
 
     /// Selects a zero-based weapon slot (`0..=2`), returning true if it changed.
@@ -815,27 +821,29 @@ impl PlayerCombatState {
         if self.artifacts.count(kind) == 0 {
             return Err(ArtifactRejectReason::Empty);
         }
+        let potency = self.modifiers.artifact_potency_multiplier();
         match kind {
             ArtifactKind::QuartzFlask => {
                 if self.health >= self.max_health {
                     return Err(ArtifactRejectReason::HealthFull);
                 }
                 self.artifacts.consume(kind);
-                let gained = self.heal(45);
+                let heal_amount = (45.0 * potency).round().max(1.0) as i32;
+                let gained = self.heal(heal_amount);
                 Ok(ArtifactUseOutcome::Healed(gained))
             }
             ArtifactKind::AegisSeal => {
                 self.artifacts.consume(kind);
                 self.shield = self.max_shield;
-                self.shield_timer = 10.0;
+                self.shield_timer = 10.0 * potency;
                 Ok(ArtifactUseOutcome::ShieldGranted(self.shield))
             }
             ArtifactKind::FrostUrn => {
                 self.artifacts.consume(kind);
                 Ok(ArtifactUseOutcome::FrostNova {
-                    radius: 6.5,
-                    damage: 32,
-                    chill_secs: 5.0,
+                    radius: 6.5 * potency.sqrt(),
+                    damage: (32.0 * potency).round().max(1.0) as i32,
+                    chill_secs: 5.0 * potency,
                 })
             }
         }
@@ -844,7 +852,8 @@ impl PlayerCombatState {
     /// Adds Tome-of-Overdrive charge when landing a hit (`+14%` hit, `+22%` bonus on kill).
     pub fn register_combat_hit(&mut self, killed: bool) {
         let bonus = if killed { 22.0 } else { 0.0 };
-        self.overdrive.add_charge(14.0 + bonus);
+        self.overdrive
+            .add_charge((14.0 + bonus) * self.modifiers.overdrive_charge_multiplier());
     }
 
     /// Activates Tome-of-Overdrive if fully charged.
@@ -1287,5 +1296,43 @@ mod tests {
             combat.use_artifact(ArtifactKind::FrostUrn),
             Err(ArtifactRejectReason::Empty)
         );
+    }
+
+    #[test]
+    fn active_combat_modifiers_scale_fire_and_artifacts() {
+        use crate::domain::modifiers::{ModifierDef, ModifierEffect};
+
+        let mut combat = PlayerCombatState::new(PlayerClass::RuneWitch);
+        combat.modifiers.add(ModifierDef {
+            id: "arcane_catalyst".to_string(),
+            label_de: "Arkaner Katalysator".to_string(),
+            effects: vec![
+                ModifierEffect::WeaponDamageMultiplier(1.5),
+                ModifierEffect::ArtifactPotencyMultiplier(1.5),
+                ModifierEffect::OverdriveChargeMultiplier(2.0),
+            ],
+        });
+
+        assert!(combat.select_slot(1));
+        let Ok(spec) = combat.try_fire() else {
+            panic!("should fire frost shard staff with starting mana");
+        };
+        assert!(spec.damage > weapon_spec(WeaponId::FrostShardStaff).damage);
+
+        combat.register_combat_hit(false);
+        assert_eq!(combat.overdrive.charge, 28.0);
+
+        match combat.use_artifact(ArtifactKind::FrostUrn) {
+            Ok(ArtifactUseOutcome::FrostNova {
+                radius,
+                damage,
+                chill_secs,
+            }) => {
+                assert!(radius > 6.5);
+                assert_eq!(damage, 48);
+                assert_eq!(chill_secs, 7.5);
+            }
+            other => panic!("expected scaled FrostNova, got {other:?}"),
+        }
     }
 }
