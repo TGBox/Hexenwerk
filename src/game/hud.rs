@@ -15,12 +15,13 @@ use crate::domain::combat::{
 };
 use crate::domain::persistence::UserSettings;
 use crate::domain::progression::CampaignProgress;
+use crate::domain::roguelite::{RelicRarity, RunState, SeededRng};
 use crate::game::audio::PlaySfx;
 use crate::game::player::{toggle_window_mode, window_mode_label_de};
 use crate::game::state::{
     ActiveRoom, AppState, BossHudState, CampaignProgressRes, CombatFeedbackState, InteractionHint,
-    PlayerCombat, RoomTransitionRequest, SettingsReturnTarget, UserSettingsRes, VisualMode,
-    WeaponBobState,
+    PlayerCombat, RoomTransitionRequest, RunStateRes, SelectedRunSeed, SettingsReturnTarget,
+    UserSettingsRes, VisualMode, WeaponBobState,
 };
 use crate::game::visuals::{Viewmodel2d, VisualRegistry};
 
@@ -58,6 +59,11 @@ impl Plugin for HudPlugin {
             .add_systems(OnExit(AppState::Playing), despawn_tagged::<PlayingHudRoot>)
             .add_systems(OnEnter(AppState::Paused), spawn_pause_menu)
             .add_systems(OnExit(AppState::Paused), despawn_tagged::<PauseMenuRoot>)
+            .add_systems(OnEnter(AppState::RunReward), spawn_run_reward_menu)
+            .add_systems(
+                OnExit(AppState::RunReward),
+                despawn_tagged::<RunRewardMenuRoot>,
+            )
             .add_systems(OnEnter(AppState::Defeated), spawn_defeated_menu)
             .add_systems(
                 OnExit(AppState::Defeated),
@@ -71,6 +77,7 @@ impl Plugin for HudPlugin {
                     update_button_visuals,
                     update_class_card_visuals,
                     sync_mode_labels,
+                    sync_seed_button_label.run_if(in_state(AppState::MainMenu)),
                     sync_class_and_display_labels,
                     sync_settings_value_labels.run_if(in_state(AppState::Settings)),
                     update_hud_prompts_and_viewmodel.run_if(in_state(AppState::Playing)),
@@ -93,6 +100,9 @@ struct PlayingHudRoot;
 
 #[derive(Component)]
 struct PauseMenuRoot;
+
+#[derive(Component)]
+struct RunRewardMenuRoot;
 
 #[derive(Component)]
 struct DefeatedMenuRoot;
@@ -129,6 +139,9 @@ struct ClassButtonText;
 
 #[derive(Component)]
 struct DisplayModeButtonText;
+
+#[derive(Component)]
+struct SeedButtonText;
 
 #[derive(Component)]
 struct SensitivityValueText;
@@ -205,6 +218,9 @@ struct WeaponSlotText(usize);
 enum MenuAction {
     EnterSanctuary,
     EnterCombatTrial,
+    StartRogueliteRun,
+    RollRunSeed,
+    PickRunReward(usize),
     NewCampaign,
     OpenSettings,
     CloseSettings,
@@ -242,12 +258,14 @@ fn spawn_main_menu(
     visual_mode: Res<VisualMode>,
     player_combat: Res<PlayerCombat>,
     progress: Res<CampaignProgressRes>,
+    selected_seed: Res<SelectedRunSeed>,
     window_query: Query<&Window, With<PrimaryWindow>>,
 ) {
     let mode_label = format!("Grafikmodus: {}", visual_mode.display_name_de());
     let display_label = display_mode_label(window_query.single().ok());
     let active_class = player_combat.0.class;
     let has_saved_progress = progress.0.seal_count() > 0 || progress.0.boss_defeated;
+    let seed_label = format!("Run-Seed: #{} [Neu würfeln]", selected_seed.0);
 
     commands
         .spawn((
@@ -284,7 +302,7 @@ fn spawn_main_menu(
                     TextColor(TEXT_GOLD),
                 ));
                 panel.spawn((
-                    Text::new("Stufe 1 – Meilenstein M6: MVP abgeschlossen & Stufe-2-Fundament"),
+                    Text::new("Stufe 2 – Roguelite-Runs, Runen-Synergien & Kampagne"),
                     TextFont {
                         font_size: FontSize::Px(16.0),
                         ..default()
@@ -329,6 +347,18 @@ fn spawn_main_menu(
                     "Sanktuarium betreten",
                     MenuAction::EnterSanctuary,
                     ButtonTextTag::None,
+                );
+                spawn_menu_button(
+                    panel,
+                    "Roguelite-Run starten",
+                    MenuAction::StartRogueliteRun,
+                    ButtonTextTag::None,
+                );
+                spawn_menu_button(
+                    panel,
+                    &seed_label,
+                    MenuAction::RollRunSeed,
+                    ButtonTextTag::Seed,
                 );
                 spawn_menu_button(
                     panel,
@@ -733,7 +763,18 @@ fn spawn_pause_menu(
         });
 }
 
-fn spawn_defeated_menu(mut commands: Commands) {
+fn spawn_defeated_menu(mut commands: Commands, run_state: Res<RunStateRes>) {
+    let subtitle = if run_state.0.active {
+        format!(
+            "Dein Roguelite-Run (Seed #{}) endete in Kammer {}/{}.",
+            run_state.0.seed().unwrap_or(0),
+            run_state.0.current_stage + 1,
+            run_state.0.total_stages()
+        )
+    } else {
+        "Die Dunkelheit hat dich verschlungen.".to_string()
+    };
+
     commands
         .spawn((
             DefeatedMenuRoot,
@@ -769,19 +810,28 @@ fn spawn_defeated_menu(mut commands: Commands) {
                     TextColor(Color::srgb(0.95, 0.34, 0.30)),
                 ));
                 panel.spawn((
-                    Text::new("Die Dunkelheit hat dich verschlungen."),
+                    Text::new(subtitle),
                     TextFont {
                         font_size: FontSize::Px(16.0),
                         ..default()
                     },
                     TextColor(TEXT_MUTED),
                 ));
-                spawn_menu_button(
-                    panel,
-                    "Erneut versuchen",
-                    MenuAction::RetryCurrentRoom,
-                    ButtonTextTag::None,
-                );
+                if run_state.0.active {
+                    spawn_menu_button(
+                        panel,
+                        "Neuer Roguelite-Run",
+                        MenuAction::StartRogueliteRun,
+                        ButtonTextTag::None,
+                    );
+                } else {
+                    spawn_menu_button(
+                        panel,
+                        "Erneut versuchen",
+                        MenuAction::RetryCurrentRoom,
+                        ButtonTextTag::None,
+                    );
+                }
                 spawn_menu_button(
                     panel,
                     "Zurück zum Sanktuarium",
@@ -798,11 +848,150 @@ fn spawn_defeated_menu(mut commands: Commands) {
         });
 }
 
+fn spawn_run_reward_menu(mut commands: Commands, run_state: Res<RunStateRes>) {
+    let stage_num = run_state.0.current_stage + 1;
+    let total = run_state.0.total_stages();
+    let seed = run_state.0.seed().unwrap_or(0);
+
+    commands
+        .spawn((
+            RunRewardMenuRoot,
+            Node {
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.05, 0.03, 0.09, 0.84)),
+        ))
+        .with_children(|root| {
+            root.spawn((
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    padding: UiRect::all(Val::Px(30.0)),
+                    row_gap: Val::Px(16.0),
+                    border: UiRect::all(Val::Px(2.0)),
+                    ..default()
+                },
+                BackgroundColor(PANEL_BG),
+                BorderColor::all(BORDER_HIGHLIGHT),
+            ))
+            .with_children(|panel| {
+                panel.spawn((
+                    Text::new("RUNEN- & ALCHEMIE-BELOHNUNG"),
+                    TextFont {
+                        font_size: FontSize::Px(32.0),
+                        ..default()
+                    },
+                    TextColor(TEXT_GOLD),
+                ));
+                panel.spawn((
+                    Text::new(format!(
+                        "Kammer {stage_num}/{total} geräumt (Seed #{seed}) – Wähle 1 Synergie (+25 LP & +25 Mana):"
+                    )),
+                    TextFont {
+                        font_size: FontSize::Px(15.0),
+                        ..default()
+                    },
+                    TextColor(TEXT_PARCHMENT),
+                ));
+
+                panel
+                    .spawn(Node {
+                        flex_direction: FlexDirection::Row,
+                        column_gap: Val::Px(14.0),
+                        margin: UiRect::vertical(Val::Px(4.0)),
+                        ..default()
+                    })
+                    .with_children(|row| {
+                        for (idx, relic) in run_state.0.pending_rewards.iter().enumerate() {
+                            let rarity_color = match relic.rarity {
+                                RelicRarity::Common => TEXT_MUTED,
+                                RelicRarity::Rare => BLUE_MANA_FILL,
+                                RelicRarity::Eldritch => OVERDRIVE_FILL,
+                            };
+                            row.spawn((
+                                UiButton,
+                                Hovered::default(),
+                                MenuAction::PickRunReward(idx),
+                                Node {
+                                    width: Val::Px(245.0),
+                                    min_height: Val::Px(140.0),
+                                    flex_direction: FlexDirection::Column,
+                                    justify_content: JustifyContent::FlexStart,
+                                    align_items: AlignItems::FlexStart,
+                                    padding: UiRect::all(Val::Px(14.0)),
+                                    row_gap: Val::Px(8.0),
+                                    border: UiRect::all(Val::Px(2.0)),
+                                    ..default()
+                                },
+                                BackgroundColor(BTN_NORMAL),
+                                BorderColor::all(BTN_BORDER),
+                            ))
+                            .with_children(|card| {
+                                card.spawn((
+                                    Text::new(relic.rarity.display_name_de()),
+                                    TextFont {
+                                        font_size: FontSize::Px(13.0),
+                                        ..default()
+                                    },
+                                    TextColor(rarity_color),
+                                ));
+                                card.spawn((
+                                    Text::new(relic.modifier.label_de.clone()),
+                                    TextFont {
+                                        font_size: FontSize::Px(18.0),
+                                        ..default()
+                                    },
+                                    TextColor(TEXT_GOLD),
+                                ));
+                                card.spawn((
+                                    Text::new(relic.description_de),
+                                    TextFont {
+                                        font_size: FontSize::Px(14.0),
+                                        ..default()
+                                    },
+                                    TextColor(TEXT_PARCHMENT),
+                                ));
+                            });
+                        }
+                    });
+            });
+        });
+}
+
 fn spawn_victory_menu(
     mut commands: Commands,
     player_combat: Res<PlayerCombat>,
     progress: Res<CampaignProgressRes>,
+    run_state: Res<RunStateRes>,
 ) {
+    let is_roguelite = run_state.0.active;
+    let title = if is_roguelite {
+        "ROGUELITE-RUN BEZWUNGEN"
+    } else {
+        "TRIUMPH IM SANKTUARIUM"
+    };
+    let subtitle = if is_roguelite {
+        format!(
+            "{} – Seed #{} · {}/{} Kammern · {} aktive Runen.",
+            player_combat.0.class.display_name_de(),
+            run_state.0.seed().unwrap_or(0),
+            run_state.0.total_stages(),
+            run_state.0.total_stages(),
+            player_combat.0.modifiers.len(),
+        )
+    } else {
+        format!(
+            "{} – {}/{} Flügel-Siegel vereint. Der Sanktuarium-Wächter ist bezwungen.",
+            player_combat.0.class.display_name_de(),
+            progress.0.seal_count(),
+            CampaignProgress::TOTAL_SEALS
+        )
+    };
+
     commands
         .spawn((
             VictoryMenuRoot,
@@ -830,7 +1019,7 @@ fn spawn_victory_menu(
             ))
             .with_children(|panel| {
                 panel.spawn((
-                    Text::new("TRIUMPH IM SANKTUARIUM"),
+                    Text::new(title),
                     TextFont {
                         font_size: FontSize::Px(42.0),
                         ..default()
@@ -838,24 +1027,28 @@ fn spawn_victory_menu(
                     TextColor(TEXT_GOLD),
                 ));
                 panel.spawn((
-                    Text::new(format!(
-                        "{} – {}/{} Flügel-Siegel vereint. Der Sanktuarium-Wächter ist bezwungen.",
-                        player_combat.0.class.display_name_de(),
-                        progress.0.seal_count(),
-                        CampaignProgress::TOTAL_SEALS
-                    )),
+                    Text::new(subtitle),
                     TextFont {
                         font_size: FontSize::Px(16.0),
                         ..default()
                     },
                     TextColor(TEXT_PARCHMENT),
                 ));
-                spawn_menu_button(
-                    panel,
-                    "Neue Kampagne",
-                    MenuAction::NewCampaign,
-                    ButtonTextTag::None,
-                );
+                if is_roguelite {
+                    spawn_menu_button(
+                        panel,
+                        "Neuer Roguelite-Run",
+                        MenuAction::StartRogueliteRun,
+                        ButtonTextTag::None,
+                    );
+                } else {
+                    spawn_menu_button(
+                        panel,
+                        "Neue Kampagne",
+                        MenuAction::NewCampaign,
+                        ButtonTextTag::None,
+                    );
+                }
                 spawn_menu_button(
                     panel,
                     "Zurück zum Sanktuarium",
@@ -873,6 +1066,39 @@ fn spawn_victory_menu(
         });
 }
 
+fn format_room_header(active_room: Option<&ActiveRoom>, run_state: &RunState) -> String {
+    if run_state.active {
+        if let Some(spec) = run_state.current_spec() {
+            return spec.title_de.clone();
+        }
+    }
+    active_room
+        .map_or("Sanktuarium", |r| r.definition.title_de.as_str())
+        .to_string()
+}
+
+fn format_progress_line(
+    progress: &CampaignProgress,
+    run_state: &RunState,
+    relic_count: usize,
+) -> String {
+    if run_state.active {
+        format!(
+            "Run #{} · Kammer {}/{} · Runen: {}",
+            run_state.seed().unwrap_or(0),
+            run_state.current_stage + 1,
+            run_state.total_stages(),
+            relic_count
+        )
+    } else {
+        format!(
+            "Siegel: {}/{}",
+            progress.seal_count(),
+            CampaignProgress::TOTAL_SEALS
+        )
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn spawn_playing_hud(
     mut commands: Commands,
@@ -880,13 +1106,13 @@ fn spawn_playing_hud(
     visual_mode: Res<VisualMode>,
     player_combat: Res<PlayerCombat>,
     progress: Res<CampaignProgressRes>,
+    run_state: Res<RunStateRes>,
     boss_hud: Res<BossHudState>,
     registry: Res<VisualRegistry>,
 ) {
-    let room_title = active_room
-        .as_ref()
-        .map_or("Sanktuarium", |r| r.definition.title_de.as_str())
-        .to_string();
+    let room_title = format_room_header(active_room.as_deref(), &run_state.0);
+    let progress_line =
+        format_progress_line(&progress.0, &run_state.0, player_combat.0.modifiers.len());
     let mode_badge = format!("Modus: {} [F2]", visual_mode.display_name_de());
     let vm2d_vis = if *visual_mode == VisualMode::RetroSprites {
         Visibility::Inherited
@@ -945,11 +1171,7 @@ fn spawn_playing_hud(
                 ));
                 box_node.spawn((
                     SealCounterText,
-                    Text::new(format!(
-                        "Siegel: {}/{}",
-                        progress.0.seal_count(),
-                        CampaignProgress::TOTAL_SEALS
-                    )),
+                    Text::new(progress_line),
                     TextFont {
                         font_size: FontSize::Px(14.0),
                         ..default()
@@ -1395,6 +1617,7 @@ enum ButtonTextTag {
     Mode,
     Class,
     DisplayMode,
+    Seed,
 }
 
 fn spawn_menu_button(
@@ -1439,132 +1662,186 @@ fn spawn_menu_button(
                 ButtonTextTag::DisplayMode => {
                     text_entity.insert(DisplayModeButtonText);
                 }
+                ButtonTextTag::Seed => {
+                    text_entity.insert(SeedButtonText);
+                }
             }
         });
 }
 
-#[allow(clippy::too_many_arguments)]
+#[derive(bevy::ecs::system::SystemParam)]
+struct MenuFlowParams<'w> {
+    active_room: Option<Res<'w, ActiveRoom>>,
+    current_state: Res<'w, State<AppState>>,
+    next_state: ResMut<'w, NextState<AppState>>,
+    progress: ResMut<'w, CampaignProgressRes>,
+    run_state: ResMut<'w, RunStateRes>,
+    selected_seed: ResMut<'w, SelectedRunSeed>,
+    settings: ResMut<'w, UserSettingsRes>,
+    settings_return: ResMut<'w, SettingsReturnTarget>,
+    room_transition: ResMut<'w, RoomTransitionRequest>,
+}
+
+#[derive(bevy::ecs::system::SystemParam)]
+struct MenuEffectParams<'w, 's> {
+    visual_mode: ResMut<'w, VisualMode>,
+    player_combat: ResMut<'w, PlayerCombat>,
+    feedback: ResMut<'w, CombatFeedbackState>,
+    bob: ResMut<'w, WeaponBobState>,
+    windows: Query<'w, 's, &'static mut Window, With<PrimaryWindow>>,
+    sfx: MessageWriter<'w, PlaySfx>,
+    exit_writer: MessageWriter<'w, AppExit>,
+}
+
+fn clear_transient_fx(fx: &mut MenuEffectParams<'_, '_>) {
+    *fx.feedback = CombatFeedbackState::default();
+    *fx.bob = WeaponBobState::default();
+}
+
 fn on_menu_button_activate(
     activate: On<Activate>,
     actions: Query<&MenuAction>,
-    active_room: Option<Res<ActiveRoom>>,
-    current_state: Res<State<AppState>>,
-    mut next_state: ResMut<NextState<AppState>>,
-    mut visual_mode: ResMut<VisualMode>,
-    mut player_combat: ResMut<PlayerCombat>,
-    mut progress: ResMut<CampaignProgressRes>,
-    mut settings: ResMut<UserSettingsRes>,
-    mut settings_return: ResMut<SettingsReturnTarget>,
-    mut feedback: ResMut<CombatFeedbackState>,
-    mut bob: ResMut<WeaponBobState>,
-    mut room_transition: ResMut<RoomTransitionRequest>,
-    mut windows: Query<&mut Window, With<PrimaryWindow>>,
-    mut sfx: MessageWriter<PlaySfx>,
-    mut exit_writer: MessageWriter<AppExit>,
+    mut flow: MenuFlowParams<'_>,
+    mut fx: MenuEffectParams<'_, '_>,
 ) {
     let Ok(action) = actions.get(activate.entity) else {
         return;
     };
     match *action {
         MenuAction::EnterSanctuary => {
-            let needs_hub = active_room
-                .as_ref()
-                .is_some_and(|r| r.definition.id != "sanctuary_hub");
-            if needs_hub || player_combat.0.health <= 0 {
-                player_combat.0.reset_for_respawn();
-                *feedback = CombatFeedbackState::default();
-                *bob = WeaponBobState::default();
+            let needs_hub = flow.run_state.0.active
+                || flow
+                    .active_room
+                    .as_ref()
+                    .is_some_and(|r| r.definition.id != "sanctuary_hub");
+            flow.run_state.0.abort();
+            if needs_hub || fx.player_combat.0.health <= 0 {
+                fx.player_combat.0.reset_for_respawn();
+                clear_transient_fx(&mut fx);
             }
             if needs_hub {
-                room_transition.0 = Some("sanctuary_hub".to_string());
+                flow.room_transition.0 = Some("sanctuary_hub".to_string());
             }
-            next_state.set(AppState::Playing);
+            flow.next_state.set(AppState::Playing);
         }
         MenuAction::EnterCombatTrial => {
-            player_combat.0.reset_for_respawn();
-            *feedback = CombatFeedbackState::default();
-            *bob = WeaponBobState::default();
-            room_transition.0 = Some("wing_catacombs".to_string());
-            next_state.set(AppState::Playing);
+            flow.run_state.0.abort();
+            fx.player_combat.0.reset_for_respawn();
+            clear_transient_fx(&mut fx);
+            flow.room_transition.0 = Some("wing_catacombs".to_string());
+            flow.next_state.set(AppState::Playing);
+        }
+        MenuAction::StartRogueliteRun => {
+            flow.run_state.0 = RunState::start_new_run(flow.selected_seed.0);
+            fx.player_combat.0 = PlayerCombatState::new(fx.player_combat.0.class);
+            clear_transient_fx(&mut fx);
+            let first_room = flow
+                .run_state
+                .0
+                .current_spec()
+                .map_or_else(|| "wing_catacombs".to_string(), |s| s.room_id.clone());
+            flow.room_transition.0 = Some(first_room);
+            flow.next_state.set(AppState::Playing);
+        }
+        MenuAction::RollRunSeed => {
+            let mut rng = SeededRng::new(flow.selected_seed.0.wrapping_add(0x517C_C1B7));
+            flow.selected_seed.0 = 100_000 + (rng.next_u64() % 900_000);
+        }
+        MenuAction::PickRunReward(idx) => {
+            if let Some((relic, next_room)) = flow.run_state.0.claim_reward(idx) {
+                let label = relic.modifier.label_de.clone();
+                fx.player_combat.0.modifiers.add(relic.modifier);
+                fx.player_combat.0.heal(25);
+                fx.player_combat.0.add_mana(ManaPoolKind::Blue, 25);
+                fx.player_combat.0.add_mana(ManaPoolKind::Green, 25);
+                fx.feedback
+                    .set_notice(format!("Rune erhalten: {label}!"), 2.8);
+                fx.sfx.write(PlaySfx::new(SfxId::WingSealPickup));
+                if let Some(room_id) = next_room {
+                    flow.room_transition.0 = Some(room_id);
+                }
+                flow.next_state.set(AppState::Playing);
+                return;
+            }
         }
         MenuAction::NewCampaign => {
-            progress.0.reset();
-            player_combat.0 = PlayerCombatState::new(player_combat.0.class);
-            *feedback = CombatFeedbackState::default();
-            *bob = WeaponBobState::default();
-            room_transition.0 = Some("sanctuary_hub".to_string());
-            next_state.set(AppState::Playing);
+            flow.run_state.0.abort();
+            flow.progress.0.reset();
+            fx.player_combat.0 = PlayerCombatState::new(fx.player_combat.0.class);
+            clear_transient_fx(&mut fx);
+            flow.room_transition.0 = Some("sanctuary_hub".to_string());
+            flow.next_state.set(AppState::Playing);
         }
         MenuAction::OpenSettings => {
-            settings_return.0 = *current_state.get();
-            next_state.set(AppState::Settings);
+            flow.settings_return.0 = *flow.current_state.get();
+            flow.next_state.set(AppState::Settings);
         }
         MenuAction::CloseSettings => {
-            next_state.set(settings_return.0);
+            flow.next_state.set(flow.settings_return.0);
         }
         MenuAction::AdjustSensitivity(dir) => {
-            settings.0.adjust_sensitivity(f32::from(dir) * 0.25);
+            flow.settings.0.adjust_sensitivity(f32::from(dir) * 0.25);
         }
         MenuAction::AdjustFov(dir) => {
-            settings.0.adjust_fov(f32::from(dir) * 5.0);
+            flow.settings.0.adjust_fov(f32::from(dir) * 5.0);
         }
         MenuAction::AdjustMasterVolume(dir) => {
-            settings.0.adjust_master_volume(f32::from(dir) * 0.10);
+            flow.settings.0.adjust_master_volume(f32::from(dir) * 0.10);
         }
         MenuAction::AdjustSfxVolume(dir) => {
-            settings.0.adjust_sfx_volume(f32::from(dir) * 0.10);
+            flow.settings.0.adjust_sfx_volume(f32::from(dir) * 0.10);
         }
         MenuAction::ResetSettings => {
-            settings.0 = UserSettings::default();
-            *visual_mode = VisualMode::from(settings.0.visual_mode);
-            if let Ok(mut window) = windows.single_mut() {
+            flow.settings.0 = UserSettings::default();
+            *fx.visual_mode = VisualMode::from(flow.settings.0.visual_mode);
+            if let Ok(mut window) = fx.windows.single_mut() {
                 window.mode = WindowMode::Windowed;
             }
         }
         MenuAction::ResumeGame => {
-            next_state.set(AppState::Playing);
+            flow.next_state.set(AppState::Playing);
         }
         MenuAction::RetryCurrentRoom => {
-            player_combat.0.reset_for_respawn();
-            *feedback = CombatFeedbackState::default();
-            *bob = WeaponBobState::default();
-            let room_id = active_room
+            fx.player_combat.0.reset_for_respawn();
+            clear_transient_fx(&mut fx);
+            let room_id = flow
+                .active_room
                 .as_ref()
                 .map_or("sanctuary_hub".to_string(), |r| r.definition.id.clone());
-            room_transition.0 = Some(room_id);
-            next_state.set(AppState::Playing);
+            flow.room_transition.0 = Some(room_id);
+            flow.next_state.set(AppState::Playing);
         }
         MenuAction::ReturnToSanctuary => {
-            player_combat.0.reset_for_respawn();
-            *feedback = CombatFeedbackState::default();
-            *bob = WeaponBobState::default();
-            room_transition.0 = Some("sanctuary_hub".to_string());
-            next_state.set(AppState::Playing);
+            flow.run_state.0.abort();
+            fx.player_combat.0.reset_for_respawn();
+            clear_transient_fx(&mut fx);
+            flow.room_transition.0 = Some("sanctuary_hub".to_string());
+            flow.next_state.set(AppState::Playing);
         }
         MenuAction::SelectClass(class) => {
-            player_combat.0.switch_class(class);
+            fx.player_combat.0.switch_class(class);
         }
         MenuAction::ToggleClass => {
-            let mut next = player_combat.0.class;
+            let mut next = fx.player_combat.0.class;
             next.toggle();
-            player_combat.0.switch_class(next);
+            fx.player_combat.0.switch_class(next);
         }
         MenuAction::ToggleVisualMode => {
-            visual_mode.toggle();
+            fx.visual_mode.toggle();
         }
         MenuAction::ToggleDisplayMode => {
-            if let Ok(mut window) = windows.single_mut() {
+            if let Ok(mut window) = fx.windows.single_mut() {
                 toggle_window_mode(&mut window);
             }
         }
         MenuAction::BackToMainMenu => {
-            next_state.set(AppState::MainMenu);
+            flow.next_state.set(AppState::MainMenu);
         }
         MenuAction::QuitGame => {
-            exit_writer.write(AppExit::Success);
+            fx.exit_writer.write(AppExit::Success);
         }
     }
-    sfx.write(PlaySfx::new(SfxId::UiClick));
+    fx.sfx.write(PlaySfx::new(SfxId::UiClick));
 }
 
 type ButtonVisualQuery<'w, 's> = Query<
@@ -1639,6 +1916,19 @@ fn sync_mode_labels(
     }
 }
 
+fn sync_seed_button_label(
+    selected_seed: Res<SelectedRunSeed>,
+    mut seed_btn_query: Query<&mut Text, With<SeedButtonText>>,
+) {
+    if !selected_seed.is_changed() {
+        return;
+    }
+    let label = format!("Run-Seed: #{} [Neu würfeln]", selected_seed.0);
+    for mut text in &mut seed_btn_query {
+        text.0 = label.clone();
+    }
+}
+
 fn sync_class_and_display_labels(
     player_combat: Res<PlayerCombat>,
     window_query: Query<&Window, With<PrimaryWindow>>,
@@ -1695,6 +1985,7 @@ fn update_hud_prompts_and_viewmodel(
     feedback: Res<CombatFeedbackState>,
     bob_state: Res<WeaponBobState>,
     player_combat: Res<PlayerCombat>,
+    run_state: Res<RunStateRes>,
     mut texts: PromptAndRoomTextSet<'_, '_>,
     mut nodes: HudOverlayNodeSet<'_, '_>,
 ) {
@@ -1730,9 +2021,10 @@ fn update_hud_prompts_and_viewmodel(
     }
 
     if let Some(room) = active_room {
-        if room.is_changed() {
+        if room.is_changed() || run_state.is_changed() {
+            let header = format_room_header(Some(room.as_ref()), &run_state.0);
             for mut text in &mut texts.p2() {
-                text.0 = room.definition.title_de.clone();
+                text.0 = header.clone();
             }
         }
     }
@@ -1910,19 +2202,19 @@ type BossAndSealTextSet<'w, 's> = ParamSet<
     ),
 >;
 
+#[allow(clippy::too_many_arguments)]
 fn update_hud_progression_and_boss(
     progress: Res<CampaignProgressRes>,
+    run_state: Res<RunStateRes>,
+    player_combat: Res<PlayerCombat>,
     boss_hud: Res<BossHudState>,
     mut texts: BossAndSealTextSet<'_, '_>,
     mut boss_root: Query<&mut Visibility, With<BossBarRoot>>,
     mut boss_fill: Query<(&mut Node, &mut BackgroundColor), With<BossBarFill>>,
 ) {
-    if progress.is_changed() {
-        let label = format!(
-            "Siegel: {}/{}",
-            progress.0.seal_count(),
-            CampaignProgress::TOTAL_SEALS
-        );
+    if progress.is_changed() || run_state.is_changed() || player_combat.is_changed() {
+        let label =
+            format_progress_line(&progress.0, &run_state.0, player_combat.0.modifiers.len());
         for mut text in &mut texts.p0() {
             text.0 = label.clone();
         }

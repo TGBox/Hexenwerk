@@ -21,8 +21,8 @@ use crate::game::persistence::PersistencePlugin;
 use crate::game::player::PlayerPlugin;
 use crate::game::state::{
     AppState, BossHudState, CampaignProgressRes, CombatFeedbackState, InteractionHint,
-    PlayerCombat, PortalNotice, RoomTransitionRequest, SettingsReturnTarget, StartupPhase,
-    UserSettingsRes, VisualMode, WeaponBobState,
+    PlayerCombat, PortalNotice, RoomTransitionRequest, RunStateRes, SelectedRunSeed,
+    SettingsReturnTarget, StartupPhase, UserSettingsRes, VisualMode, WeaponBobState,
 };
 use crate::game::visuals::VisualsPlugin;
 
@@ -53,6 +53,8 @@ impl Plugin for HexenwerkPlugin {
         .init_resource::<RoomTransitionRequest>()
         .init_resource::<CampaignProgressRes>()
         .init_resource::<BossHudState>()
+        .init_resource::<RunStateRes>()
+        .init_resource::<SelectedRunSeed>()
         .add_plugins((
             PersistencePlugin,
             AudioPlugin,

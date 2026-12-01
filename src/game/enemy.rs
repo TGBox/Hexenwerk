@@ -15,7 +15,7 @@ use crate::game::combat::{CombatTarget, SparkParticle};
 use crate::game::player::PlayerMotor;
 use crate::game::state::{
     ActiveRoom, AppState, BossHudState, CampaignProgressRes, CombatFeedbackState, PlayerCombat,
-    VisualMode,
+    RunStateRes, VisualMode,
 };
 use crate::game::visuals::VisualRegistry;
 
@@ -87,6 +87,7 @@ fn step_enemies(
     mut feedback: ResMut<CombatFeedbackState>,
     mut boss_hud: ResMut<BossHudState>,
     progress: Res<CampaignProgressRes>,
+    run_state: Res<RunStateRes>,
     mut next_state: ResMut<NextState<AppState>>,
     mut sfx: MessageWriter<PlaySfx>,
     player_query: Query<&Transform, (With<PlayerMotor>, Without<EnemyAgent>)>,
@@ -237,9 +238,13 @@ fn step_enemies(
                         let outcome = player_combat.0.take_damage(spec.damage);
                         feedback.register_player_damage(0.36);
                         sfx.write(PlaySfx::new(SfxId::PlayerHurt));
-                        if outcome.dead
-                            && (!progress.0.boss_defeated || room.definition.id != "boss_altar")
-                        {
+                        let boss_already_cleared = room.definition.id == "boss_altar"
+                            && (if run_state.0.active {
+                                !boss_hud.active
+                            } else {
+                                progress.0.boss_defeated
+                            });
+                        if outcome.dead && !boss_already_cleared {
                             next_state.set(AppState::Defeated);
                             return;
                         }
@@ -310,6 +315,8 @@ fn step_enemy_projectiles(
     mut player_combat: ResMut<PlayerCombat>,
     mut feedback: ResMut<CombatFeedbackState>,
     progress: Res<CampaignProgressRes>,
+    run_state: Res<RunStateRes>,
+    boss_hud: Res<BossHudState>,
     mut next_state: ResMut<NextState<AppState>>,
     mut sfx: MessageWriter<PlaySfx>,
     player_query: Query<&Transform, (With<PlayerMotor>, Without<EnemyProjectile>)>,
@@ -356,7 +363,13 @@ fn step_enemy_projectiles(
             sfx.write(PlaySfx::new(SfxId::PlayerHurt));
             spawn_enemy_impact_sparks(&mut commands, &registry, impact);
             commands.entity(entity).despawn();
-            if outcome.dead && (!progress.0.boss_defeated || room.definition.id != "boss_altar") {
+            let boss_already_cleared = room.definition.id == "boss_altar"
+                && (if run_state.0.active {
+                    !boss_hud.active
+                } else {
+                    progress.0.boss_defeated
+                });
+            if outcome.dead && !boss_already_cleared {
                 next_state.set(AppState::Defeated);
                 return;
             }

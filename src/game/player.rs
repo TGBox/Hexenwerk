@@ -11,8 +11,8 @@ use crate::game::combat::MuzzleFlashLight;
 use crate::game::level_loader::room_exists;
 use crate::game::state::{
     ActiveRoom, AppState, CampaignProgressRes, CombatFeedbackState, InteractionHint, PlayerCombat,
-    PortalNotice, RoomTransitionRequest, SettingsReturnTarget, StartupPhase, UserSettingsRes,
-    VisualMode, WeaponBobState,
+    PortalNotice, RoomTransitionRequest, RunStateRes, SettingsReturnTarget, StartupPhase,
+    UserSettingsRes, VisualMode, WeaponBobState,
 };
 use crate::game::visuals::{Viewmodel3d, VisualRegistry};
 
@@ -32,6 +32,7 @@ impl Plugin for PlayerPlugin {
             .add_systems(OnEnter(AppState::MainMenu), unlock_cursor)
             .add_systems(OnEnter(AppState::Settings), unlock_cursor)
             .add_systems(OnEnter(AppState::Paused), unlock_cursor)
+            .add_systems(OnEnter(AppState::RunReward), unlock_cursor)
             .add_systems(OnEnter(AppState::Defeated), unlock_cursor)
             .add_systems(OnEnter(AppState::Victory), unlock_cursor)
             .add_systems(
@@ -192,7 +193,7 @@ fn handle_pause_input(
         AppState::Playing => next_state.set(AppState::Paused),
         AppState::Paused => next_state.set(AppState::Playing),
         AppState::Settings => next_state.set(settings_return.0),
-        AppState::MainMenu | AppState::Defeated | AppState::Victory => {}
+        AppState::MainMenu | AppState::Defeated | AppState::Victory | AppState::RunReward => {}
     }
 }
 
@@ -385,6 +386,7 @@ fn check_portal_interaction(
     keyboard: Res<ButtonInput<KeyCode>>,
     active_room: Option<Res<ActiveRoom>>,
     progress: Res<CampaignProgressRes>,
+    run_state: Res<RunStateRes>,
     player_query: Query<&Transform, With<PlayerMotor>>,
     mut hint: ResMut<InteractionHint>,
     mut notice: ResMut<PortalNotice>,
@@ -421,7 +423,10 @@ fn check_portal_interaction(
     }
 
     if let Some((_, portal)) = nearest_prompt {
-        if !progress.0.is_portal_unlocked(portal.required_seals) {
+        if run_state.0.active {
+            hint.0 =
+                Some("Roguelite-Kammer: Räume alle Gegner für den nächsten Abschnitt".to_string());
+        } else if !progress.0.is_portal_unlocked(portal.required_seals) {
             let owned = progress.0.seal_count();
             hint.0 = Some(format!(
                 "{} – Versiegelt ({}/{} Siegel benötigt)",

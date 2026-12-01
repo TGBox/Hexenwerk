@@ -18,7 +18,7 @@ use crate::game::enemy::EnemyAgent;
 use crate::game::player::{PlayerCamera, PlayerMotor};
 use crate::game::state::{
     ActiveRoom, AppState, BossHudState, CampaignProgressRes, CombatFeedbackState, PlayerCombat,
-    VisualMode,
+    RunStateRes, VisualMode,
 };
 use crate::game::visuals::{Viewmodel2d, Viewmodel3d, Viewmodel3dWeapon, VisualRegistry};
 
@@ -43,6 +43,7 @@ impl Plugin for CombatPlugin {
                 update_combat_targets.run_if(in_state(AppState::Playing)),
                 update_mana_pickups.run_if(in_state(AppState::Playing)),
                 update_wing_seal_pickups.run_if(in_state(AppState::Playing)),
+                update_roguelite_chamber_clear.run_if(in_state(AppState::Playing)),
                 sync_overdrive_atmosphere.run_if(in_state(AppState::Playing)),
                 update_transient_fx.run_if(in_state(AppState::Playing)),
             )
@@ -787,6 +788,7 @@ fn update_combat_targets(
     mut commands: Commands,
     time: Res<Time>,
     mut progress: ResMut<CampaignProgressRes>,
+    run_state: Res<RunStateRes>,
     mut boss_hud: ResMut<BossHudState>,
     mut next_state: ResMut<NextState<AppState>>,
     mut sfx: MessageWriter<PlaySfx>,
@@ -800,7 +802,9 @@ fn update_combat_targets(
         if target.health.is_dead() {
             if !target.respawns {
                 if target.is_boss {
-                    progress.0.mark_boss_defeated();
+                    if !run_state.0.active {
+                        progress.0.mark_boss_defeated();
+                    }
                     boss_hud.active = false;
                     sfx.write(PlaySfx::new(SfxId::VictoryFanfare));
                     next_state.set(AppState::Victory);
@@ -964,6 +968,36 @@ fn update_wing_seal_pickups(
                 sfx.write(PlaySfx::new(SfxId::WingSealPickup));
                 commands.entity(entity).despawn();
             }
+        }
+    }
+}
+
+fn update_roguelite_chamber_clear(
+    time: Res<Time>,
+    mut run_state: ResMut<RunStateRes>,
+    mut feedback: ResMut<CombatFeedbackState>,
+    mut next_state: ResMut<NextState<AppState>>,
+    mut sfx: MessageWriter<PlaySfx>,
+    enemies_query: AliveEnemyQuery<'_, '_>,
+) {
+    if !run_state.0.active || run_state.0.is_final_stage() {
+        return;
+    }
+
+    if !run_state.0.stage_cleared {
+        let alive_enemies = enemies_query.iter().filter(|t| t.is_active()).count();
+        if alive_enemies == 0 {
+            run_state.0.stage_cleared = true;
+            run_state.0.awaiting_reward_delay = 1.1;
+            feedback.set_notice("Kammer geräumt! Runen-Auswahl öffnet sich...", 2.4);
+            sfx.write(PlaySfx::new(SfxId::WingSealUnlock));
+        }
+    } else {
+        run_state.0.awaiting_reward_delay =
+            (run_state.0.awaiting_reward_delay - time.delta_secs()).max(0.0);
+        if run_state.0.awaiting_reward_delay == 0.0 {
+            run_state.0.roll_reward_choices();
+            next_state.set(AppState::RunReward);
         }
     }
 }
