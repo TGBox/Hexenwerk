@@ -7,13 +7,16 @@ use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui::Pressed;
 use bevy::ui_widgets::{Activate, Button as UiButton};
-use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode};
+use bevy::window::{PrimaryWindow, WindowMode};
 
 use crate::domain::audio_synth::SfxId;
-use crate::domain::combat::{weapon_spec_for_mode, ArtifactKind, ManaPoolKind, PlayerClass};
+use crate::domain::combat::{
+    weapon_spec_for_mode, ArtifactKind, ManaPoolKind, PlayerClass, PlayerCombatState,
+};
 use crate::domain::persistence::UserSettings;
 use crate::domain::progression::CampaignProgress;
 use crate::game::audio::PlaySfx;
+use crate::game::player::{toggle_window_mode, window_mode_label_de};
 use crate::game::state::{
     ActiveRoom, AppState, BossHudState, CampaignProgressRes, CombatFeedbackState, InteractionHint,
     PlayerCombat, RoomTransitionRequest, SettingsReturnTarget, UserSettingsRes, VisualMode,
@@ -228,9 +231,9 @@ fn despawn_tagged<T: Component>(mut commands: Commands, query: Query<Entity, Wit
 }
 
 fn display_mode_label(window: Option<&Window>) -> &'static str {
-    match window.map(|w| w.mode) {
-        Some(WindowMode::Windowed) | None => "Anzeige: Fenster [F11]",
-        _ => "Anzeige: Vollbild [F11]",
+    match window.map(|w| window_mode_label_de(w.mode)) {
+        Some("Vollbild") => "Anzeige: Vollbild [F11]",
+        _ => "Anzeige: Fenster [F11]",
     }
 }
 
@@ -1196,10 +1199,9 @@ fn spawn_playing_hud(
             .with_children(|slots_col| {
                 for slot_idx in 0..3 {
                     let is_active = combat.active_slot == slot_idx;
-                    let spec = weapon_spec_for_mode(
-                        combat.class.weapons()[slot_idx],
-                        combat.overdrive.is_active(),
-                    );
+                    let Some(spec) = combat.spec_for_slot(slot_idx) else {
+                        continue;
+                    };
                     let label = format_weapon_slot_label(slot_idx, &spec);
 
                     slots_col
@@ -1453,6 +1455,8 @@ fn on_menu_button_activate(
     mut progress: ResMut<CampaignProgressRes>,
     mut settings: ResMut<UserSettingsRes>,
     mut settings_return: ResMut<SettingsReturnTarget>,
+    mut feedback: ResMut<CombatFeedbackState>,
+    mut bob: ResMut<WeaponBobState>,
     mut room_transition: ResMut<RoomTransitionRequest>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
     mut sfx: MessageWriter<PlaySfx>,
@@ -1463,23 +1467,31 @@ fn on_menu_button_activate(
     };
     match *action {
         MenuAction::EnterSanctuary => {
-            if active_room
+            let needs_hub = active_room
                 .as_ref()
-                .is_some_and(|r| r.definition.id != "sanctuary_hub")
-            {
+                .is_some_and(|r| r.definition.id != "sanctuary_hub");
+            if needs_hub || player_combat.0.health <= 0 {
                 player_combat.0.reset_for_respawn();
+                *feedback = CombatFeedbackState::default();
+                *bob = WeaponBobState::default();
+            }
+            if needs_hub {
                 room_transition.0 = Some("sanctuary_hub".to_string());
             }
             next_state.set(AppState::Playing);
         }
         MenuAction::EnterCombatTrial => {
             player_combat.0.reset_for_respawn();
+            *feedback = CombatFeedbackState::default();
+            *bob = WeaponBobState::default();
             room_transition.0 = Some("wing_catacombs".to_string());
             next_state.set(AppState::Playing);
         }
         MenuAction::NewCampaign => {
             progress.0.reset();
-            player_combat.0.reset_for_respawn();
+            player_combat.0 = PlayerCombatState::new(player_combat.0.class);
+            *feedback = CombatFeedbackState::default();
+            *bob = WeaponBobState::default();
             room_transition.0 = Some("sanctuary_hub".to_string());
             next_state.set(AppState::Playing);
         }
@@ -1514,6 +1526,8 @@ fn on_menu_button_activate(
         }
         MenuAction::RetryCurrentRoom => {
             player_combat.0.reset_for_respawn();
+            *feedback = CombatFeedbackState::default();
+            *bob = WeaponBobState::default();
             let room_id = active_room
                 .as_ref()
                 .map_or("sanctuary_hub".to_string(), |r| r.definition.id.clone());
@@ -1522,6 +1536,8 @@ fn on_menu_button_activate(
         }
         MenuAction::ReturnToSanctuary => {
             player_combat.0.reset_for_respawn();
+            *feedback = CombatFeedbackState::default();
+            *bob = WeaponBobState::default();
             room_transition.0 = Some("sanctuary_hub".to_string());
             next_state.set(AppState::Playing);
         }
@@ -1538,12 +1554,7 @@ fn on_menu_button_activate(
         }
         MenuAction::ToggleDisplayMode => {
             if let Ok(mut window) = windows.single_mut() {
-                window.mode = match window.mode {
-                    WindowMode::Windowed => {
-                        WindowMode::BorderlessFullscreen(MonitorSelection::Current)
-                    }
-                    _ => WindowMode::Windowed,
-                };
+                toggle_window_mode(&mut window);
             }
         }
         MenuAction::BackToMainMenu => {
@@ -1849,7 +1860,6 @@ fn update_hud_weapon_slots(
         return;
     }
     let state = &player_combat.0;
-    let weapons = state.class.weapons();
     let overdriven = state.overdrive.is_active();
 
     for (slot_box, mut bg, mut border) in &mut box_query {
@@ -1867,8 +1877,7 @@ fn update_hud_weapon_slots(
     }
 
     for (slot_text, mut text, mut color) in &mut slot_text_query {
-        if let Some(&weapon_id) = weapons.get(slot_text.0) {
-            let spec = weapon_spec_for_mode(weapon_id, overdriven);
+        if let Some(spec) = state.spec_for_slot(slot_text.0) {
             text.0 = format_weapon_slot_label(slot_text.0, &spec);
             let active = state.active_slot == slot_text.0;
             color.0 = if active {

@@ -661,14 +661,20 @@ impl PlayerCombatState {
         }
     }
 
-    /// Switches the active hero class and updates max health while preserving mana and artifacts.
+    /// Switches the active hero class and scales health proportionally while clearing temporary shield.
     pub fn switch_class(&mut self, class: PlayerClass) {
         if self.class == class {
             return;
         }
+        let old_max = self.max_health.max(1);
+        let new_max = class.max_health();
         self.class = class;
-        self.max_health = class.max_health();
-        self.health = self.max_health;
+        self.max_health = new_max;
+        self.health = if self.health <= 0 {
+            new_max
+        } else {
+            ((self.health * new_max + old_max / 2) / old_max).clamp(1, new_max)
+        };
         self.shield = 0;
         self.shield_timer = 0.0;
         self.active_slot = self.active_slot.min(2);
@@ -682,11 +688,28 @@ impl PlayerCombatState {
         self.class.weapons()[self.active_slot]
     }
 
+    /// Returns the modified `WeaponSpec` for zero-based `slot_index` (`0..=2`), if valid.
+    #[must_use]
+    pub fn spec_for_slot(&self, slot_index: usize) -> Option<WeaponSpec> {
+        let weapon_id = *self.class.weapons().get(slot_index)?;
+        let base = weapon_spec_for_mode(weapon_id, self.overdrive.is_active());
+        Some(self.modifiers.apply_to_weapon(base))
+    }
+
     /// Returns the `WeaponSpec` of the currently equipped weapon (including Overdrive mode and modifiers).
     #[must_use]
     pub fn active_spec(&self) -> WeaponSpec {
         let base = weapon_spec_for_mode(self.active_weapon(), self.overdrive.is_active());
         self.modifiers.apply_to_weapon(base)
+    }
+
+    /// Returns true if any combat cooldown, animation, shield, or overdrive timer requires ticking.
+    #[must_use]
+    pub fn has_active_timers(&self) -> bool {
+        self.fire_cooldown > 0.0
+            || self.attack_anim_timer > 0.0
+            || self.shield_timer > 0.0
+            || self.overdrive.active_secs > 0.0
     }
 
     /// Selects a zero-based weapon slot (`0..=2`), returning true if it changed.
@@ -1295,6 +1318,19 @@ mod tests {
         assert_eq!(
             combat.use_artifact(ArtifactKind::FrostUrn),
             Err(ArtifactRejectReason::Empty)
+        );
+        combat.artifacts.add(ArtifactKind::FrostUrn, 1);
+        assert_eq!(combat.artifacts.count(ArtifactKind::FrostUrn), 1);
+
+        // Switching class while injured scales HP proportionally rather than healing to 100%.
+        let mut mid_combat = PlayerCombatState::new(PlayerClass::IronPriest);
+        mid_combat.health = 60; // 50% of 120
+        mid_combat.switch_class(PlayerClass::RuneWitch);
+        assert_eq!(mid_combat.max_health, 95);
+        assert!(
+            mid_combat.health < mid_combat.max_health && mid_combat.health >= 47,
+            "injured health must stay proportional (~50%), got {}",
+            mid_combat.health
         );
     }
 

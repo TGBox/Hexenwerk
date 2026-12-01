@@ -14,7 +14,8 @@ use crate::game::audio::PlaySfx;
 use crate::game::combat::{CombatTarget, SparkParticle};
 use crate::game::player::PlayerMotor;
 use crate::game::state::{
-    ActiveRoom, AppState, BossHudState, CombatFeedbackState, PlayerCombat, VisualMode,
+    ActiveRoom, AppState, BossHudState, CampaignProgressRes, CombatFeedbackState, PlayerCombat,
+    VisualMode,
 };
 use crate::game::visuals::VisualRegistry;
 
@@ -85,6 +86,7 @@ fn step_enemies(
     mut player_combat: ResMut<PlayerCombat>,
     mut feedback: ResMut<CombatFeedbackState>,
     mut boss_hud: ResMut<BossHudState>,
+    progress: Res<CampaignProgressRes>,
     mut next_state: ResMut<NextState<AppState>>,
     mut sfx: MessageWriter<PlaySfx>,
     player_query: Query<&Transform, (With<PlayerMotor>, Without<EnemyAgent>)>,
@@ -235,16 +237,18 @@ fn step_enemies(
                         let outcome = player_combat.0.take_damage(spec.damage);
                         feedback.register_player_damage(0.36);
                         sfx.write(PlaySfx::new(SfxId::PlayerHurt));
-                        if outcome.dead {
+                        if outcome.dead
+                            && (!progress.0.boss_defeated || room.definition.id != "boss_altar")
+                        {
                             next_state.set(AppState::Defeated);
                             return;
                         }
                     }
                 }
                 EnemyAttackKind::Projectile { speed, radius } => {
-                    let spawn_pos =
-                        enemy_eye + to_player.normalize_or_zero() * (spec.radius + 0.25);
-                    let dir = (player_eye - spawn_pos).normalize_or_zero();
+                    let dir = to_player.normalize_or_zero();
+                    let spawn_offset = (spec.radius + 0.25).min((dist_eyes - 0.15).max(0.0));
+                    let spawn_pos = enemy_eye + dir * spawn_offset;
                     let proj = registry.spawn_enemy_projectile_visual(
                         &mut commands,
                         spec.kind,
@@ -270,9 +274,9 @@ fn step_enemies(
                     } else {
                         count_phase1
                     };
-                    let spawn_pos =
-                        enemy_eye + to_player.normalize_or_zero() * (spec.radius + 0.30);
-                    let dir = (player_eye - spawn_pos).normalize_or_zero();
+                    let dir = to_player.normalize_or_zero();
+                    let spawn_offset = (spec.radius + 0.30).min((dist_eyes - 0.15).max(0.0));
+                    let spawn_pos = enemy_eye + dir * spawn_offset;
                     let right = dir.cross(Vec3::Y).normalize_or_zero();
                     let dirs =
                         spread_directions(dir.to_array(), right.to_array(), count, spread_deg);
@@ -305,6 +309,7 @@ fn step_enemy_projectiles(
     registry: Res<VisualRegistry>,
     mut player_combat: ResMut<PlayerCombat>,
     mut feedback: ResMut<CombatFeedbackState>,
+    progress: Res<CampaignProgressRes>,
     mut next_state: ResMut<NextState<AppState>>,
     mut sfx: MessageWriter<PlaySfx>,
     player_query: Query<&Transform, (With<PlayerMotor>, Without<EnemyProjectile>)>,
@@ -342,7 +347,7 @@ fn step_enemy_projectiles(
 
         let player_hit =
             segment_hits_cylinder(start.to_array(), end.to_array(), proj.radius, player_cyl)
-                .filter(|&t| t <= max_t + proj.radius);
+                .filter(|&t| t <= max_t);
 
         if let Some(hit_t) = player_hit {
             let impact = start + delta.normalize_or_zero() * hit_t;
@@ -351,7 +356,7 @@ fn step_enemy_projectiles(
             sfx.write(PlaySfx::new(SfxId::PlayerHurt));
             spawn_enemy_impact_sparks(&mut commands, &registry, impact);
             commands.entity(entity).despawn();
-            if outcome.dead {
+            if outcome.dead && (!progress.0.boss_defeated || room.definition.id != "boss_altar") {
                 next_state.set(AppState::Defeated);
                 return;
             }

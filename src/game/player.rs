@@ -222,6 +222,35 @@ fn toggle_fullscreen_input(
     }
 }
 
+type PlayerTransformQuery<'w, 's> = Query<
+    'w,
+    's,
+    (&'static mut PlayerMotor, &'static mut Transform),
+    (Without<PlayerCamera>, Without<Viewmodel3d>),
+>;
+
+type CameraTransformQuery<'w, 's> = Query<
+    'w,
+    's,
+    &'static mut Transform,
+    (
+        With<PlayerCamera>,
+        Without<PlayerMotor>,
+        Without<Viewmodel3d>,
+    ),
+>;
+
+type ViewmodelTransformQuery<'w, 's> = Query<
+    'w,
+    's,
+    &'static mut Transform,
+    (
+        With<Viewmodel3d>,
+        Without<PlayerCamera>,
+        Without<PlayerMotor>,
+    ),
+>;
+
 #[allow(clippy::too_many_arguments)]
 fn player_look_and_move(
     time: Res<Time>,
@@ -232,9 +261,9 @@ fn player_look_and_move(
     feedback: Res<CombatFeedbackState>,
     settings: Res<UserSettingsRes>,
     mut bob_state: ResMut<WeaponBobState>,
-    mut player_query: Query<(&mut PlayerMotor, &mut Transform), Without<PlayerCamera>>,
-    mut camera_query: Query<&mut Transform, (With<PlayerCamera>, Without<Viewmodel3d>)>,
-    mut vm3d_query: Query<&mut Transform, (With<Viewmodel3d>, Without<PlayerCamera>)>,
+    mut player_query: PlayerTransformQuery<'_, '_>,
+    mut camera_query: CameraTransformQuery<'_, '_>,
+    mut vm3d_query: ViewmodelTransformQuery<'_, '_>,
 ) {
     let Some(room) = active_room else {
         return;

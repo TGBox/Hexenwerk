@@ -24,7 +24,7 @@ pub struct LevelPlugin;
 impl Plugin for LevelPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, load_sanctuary_hub.in_set(StartupPhase::Level))
-            .add_systems(Update, process_room_transition);
+            .add_systems(PreUpdate, process_room_transition);
     }
 }
 
@@ -126,6 +126,10 @@ fn process_room_transition(
     hint.0 = None;
     notice.text = None;
     notice.remaining_secs = 0.0;
+    feedback.camera_trauma = 0.0;
+    feedback.damage_flash_timer = 0.0;
+    feedback.muzzle_flash_timer = 0.0;
+    feedback.hitmarker_timer = 0.0;
     feedback.combat_notice = None;
     feedback.combat_notice_timer = 0.0;
 }

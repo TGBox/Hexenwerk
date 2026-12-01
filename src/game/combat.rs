@@ -252,7 +252,7 @@ fn overdrive_and_artifact_input(
         if player_combat.0.try_activate_overdrive() {
             feedback.add_trauma(0.28);
             feedback.muzzle_flash_timer = 0.14;
-            feedback.set_notice("TOME OF OVERDRIVE AKTIVIERT!", 2.2);
+            feedback.set_notice("FOLIANT DER ÜBERLADUNG AKTIVIERT!", 2.2);
             sfx.write(PlaySfx::new(SfxId::OverdriveActivate));
         } else if !player_combat.0.overdrive.is_active() {
             feedback.set_notice("Overdrive noch nicht voll!", 1.3);
@@ -645,7 +645,7 @@ fn step_projectiles(
                 proj.radius,
                 target.cylinder(),
             ) {
-                if hit_t <= max_t + proj.radius && target_hit.is_none_or(|(_, best)| hit_t < best) {
+                if hit_t <= max_t && target_hit.is_none_or(|(_, best)| hit_t < best) {
                     target_hit = Some((target_entity, hit_t));
                 }
             }
@@ -977,16 +977,25 @@ fn sync_overdrive_atmosphere(
         return;
     };
     let base = &room.definition;
-    if player_combat.0.overdrive.is_active() {
-        ambient.color = Color::srgb(0.55, 0.28, 0.62);
-        ambient.brightness = (base.ambient_brightness * 1.45).max(200.0);
+    let (target_color, target_brightness) = if player_combat.0.overdrive.is_active() {
+        (
+            Color::srgb(0.55, 0.28, 0.62),
+            (base.ambient_brightness * 1.45).max(200.0),
+        )
     } else {
-        ambient.color = Color::srgb(
-            base.ambient_color[0],
-            base.ambient_color[1],
-            base.ambient_color[2],
-        );
-        ambient.brightness = base.ambient_brightness;
+        (
+            Color::srgb(
+                base.ambient_color[0],
+                base.ambient_color[1],
+                base.ambient_color[2],
+            ),
+            base.ambient_brightness,
+        )
+    };
+
+    if ambient.color != target_color || (ambient.brightness - target_brightness).abs() > 0.1 {
+        ambient.color = target_color;
+        ambient.brightness = target_brightness;
     }
 }
 
@@ -1009,7 +1018,9 @@ fn update_transient_fx(
     mut muzzle_lights: Query<&mut PointLight, With<MuzzleFlashLight>>,
 ) {
     let dt = time.delta_secs();
-    player_combat.0.tick(dt);
+    if player_combat.0.has_active_timers() {
+        player_combat.0.tick(dt);
+    }
 
     feedback.camera_trauma = (feedback.camera_trauma - dt * 1.45).max(0.0);
     if feedback.camera_trauma > 0.0 {

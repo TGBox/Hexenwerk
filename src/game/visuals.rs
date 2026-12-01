@@ -4,7 +4,9 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use bevy::asset::RenderAssetUsages;
-use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
+use bevy::image::{
+    ImageAddressMode, ImageFilterMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor,
+};
 use bevy::mesh::{Indices, VertexAttributeValues};
 use bevy::prelude::*;
 
@@ -1462,19 +1464,23 @@ fn sync_visual_mode_visibility(
 
 fn update_billboards(
     camera_query: Query<&GlobalTransform, With<PlayerCamera>>,
-    mut billboards: Query<(&GlobalTransform, &mut Transform), With<Billboard>>,
+    parent_query: Query<&GlobalTransform, (Without<Billboard>, Without<PlayerCamera>)>,
+    mut billboards: Query<(&GlobalTransform, &mut Transform, Option<&ChildOf>), With<Billboard>>,
 ) {
     let Ok(cam_gt) = camera_query.single() else {
         return;
     };
     let cam_pos = cam_gt.translation();
 
-    for (bb_gt, mut bb_transform) in &mut billboards {
+    for (bb_gt, mut bb_transform, child_of) in &mut billboards {
         let bb_pos = bb_gt.translation();
         let to_cam = Vec3::new(cam_pos.x - bb_pos.x, 0.0, cam_pos.z - bb_pos.z);
         if to_cam.length_squared() > 1e-4 {
-            let yaw = to_cam.x.atan2(to_cam.z);
-            bb_transform.rotation = Quat::from_rotation_y(yaw);
+            let world_yaw = Quat::from_rotation_y(to_cam.x.atan2(to_cam.z));
+            let parent_rot = child_of
+                .and_then(|c| parent_query.get(c.parent()).ok())
+                .map_or(Quat::IDENTITY, |gt| gt.rotation());
+            bb_transform.rotation = parent_rot.inverse() * world_yaw;
         }
     }
 }
@@ -1488,6 +1494,22 @@ fn flicker_torch_lights(time: Res<Time>, mut lights: Query<(&FlickerLight, &mut 
     }
 }
 
+fn pixel_sampler(repeat: bool) -> ImageSampler {
+    let address_mode = if repeat {
+        ImageAddressMode::Repeat
+    } else {
+        ImageAddressMode::ClampToEdge
+    };
+    ImageSampler::Descriptor(ImageSamplerDescriptor {
+        address_mode_u: address_mode,
+        address_mode_v: address_mode,
+        mag_filter: ImageFilterMode::Nearest,
+        min_filter: ImageFilterMode::Nearest,
+        mipmap_filter: ImageFilterMode::Nearest,
+        ..default()
+    })
+}
+
 fn load_or_generate_texture(
     asset_server: &AssetServer,
     images: &mut Assets<Image>,
@@ -1495,26 +1517,20 @@ fn load_or_generate_texture(
     generator: impl FnOnce() -> Image,
     repeat: bool,
 ) -> Handle<Image> {
-    if Path::new(override_path).exists() {
+    let manifest_override = Path::new(env!("CARGO_MANIFEST_DIR")).join(override_path);
+    if Path::new(override_path).exists() || manifest_override.exists() {
         let relative = override_path
             .strip_prefix("assets/")
             .unwrap_or(override_path);
-        return asset_server.load(relative.to_string());
+        return asset_server
+            .load_builder()
+            .with_settings(move |settings: &mut ImageLoaderSettings| {
+                settings.sampler = pixel_sampler(repeat);
+            })
+            .load(relative.to_string());
     }
     let mut img = generator();
-    let address_mode = if repeat {
-        ImageAddressMode::Repeat
-    } else {
-        ImageAddressMode::ClampToEdge
-    };
-    img.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
-        address_mode_u: address_mode,
-        address_mode_v: address_mode,
-        mag_filter: ImageFilterMode::Nearest,
-        min_filter: ImageFilterMode::Nearest,
-        mipmap_filter: ImageFilterMode::Nearest,
-        ..default()
-    });
+    img.sampler = pixel_sampler(repeat);
     images.add(img)
 }
 
