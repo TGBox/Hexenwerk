@@ -9,5 +9,6 @@ pub mod combat;
 pub mod enemy;
 pub mod error;
 pub mod level;
+pub mod modifiers;
 pub mod persistence;
 pub mod progression;

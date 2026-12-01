@@ -245,3 +245,52 @@ fn boss_altar_loads_validates_and_boss_has_sightline_from_spawn() {
         );
     }
 }
+
+#[test]
+fn all_authored_rooms_have_compatible_stage2_connectors() {
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/rooms");
+    let hub = RoomDefinition::load_from_file(&base.join("sanctuary_hub.ron"))
+        .expect("sanctuary_hub.ron should be valid");
+    let catacombs = RoomDefinition::load_from_file(&base.join("wing_catacombs.ron"))
+        .expect("wing_catacombs.ron should be valid");
+    let belfry = RoomDefinition::load_from_file(&base.join("wing_belfry.ron"))
+        .expect("wing_belfry.ron should be valid");
+    let boss = RoomDefinition::load_from_file(&base.join("boss_altar.ron"))
+        .expect("boss_altar.ron should be valid");
+
+    for room in [&hub, &catacombs, &belfry, &boss] {
+        assert!(
+            !room.connectors.is_empty(),
+            "room '{}' must define Stage 2 doorway connectors",
+            room.id
+        );
+    }
+
+    let hub_to_boss = hub.find_compatible_connectors(&boss, 0.05);
+    assert!(
+        hub_to_boss
+            .iter()
+            .any(|(a, b)| a.id == "north_boss_gate" && b.id == "south_sanctum_gate"),
+        "expected north_boss_gate -> south_sanctum_gate match"
+    );
+    if let Some((north, south)) = hub_to_boss
+        .iter()
+        .find(|(a, b)| a.id == "north_boss_gate" && b.id == "south_sanctum_gate")
+    {
+        let offset = north.stitch_offset_to(south);
+        assert!((offset[0] - 0.0).abs() < 1e-4);
+        assert!((offset[1] - 1.40).abs() < 1e-4);
+        assert!((offset[2] + 28.0).abs() < 1e-4);
+    }
+
+    assert!(
+        !catacombs.find_compatible_connectors(&boss, 0.05).is_empty(),
+        "catacombs north_crypt_gate should match boss south_sanctum_gate"
+    );
+    assert!(
+        !belfry
+            .find_compatible_connectors(&catacombs, 0.05)
+            .is_empty(),
+        "belfry north_bell_gate should match catacombs south_return_gate"
+    );
+}

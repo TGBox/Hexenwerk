@@ -31,6 +31,30 @@ pub enum CardinalDirection {
     West,
 }
 
+impl CardinalDirection {
+    /// Returns the opposing cardinal direction required when stitching two doorways together.
+    #[must_use]
+    pub const fn opposite(self) -> Self {
+        match self {
+            Self::North => Self::South,
+            Self::South => Self::North,
+            Self::East => Self::West,
+            Self::West => Self::East,
+        }
+    }
+
+    /// Returns the outward unit horizontal normal `[x, y, z]` for this cardinal direction.
+    #[must_use]
+    pub const fn normal(self) -> [f32; 3] {
+        match self {
+            Self::North => [0.0, 0.0, -1.0],
+            Self::South => [0.0, 0.0, 1.0],
+            Self::East => [1.0, 0.0, 0.0],
+            Self::West => [-1.0, 0.0, 0.0],
+        }
+    }
+}
+
 /// Axis-aligned architectural solid (floor slab, wall, column, stair step, ceiling).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SolidBlock {
@@ -135,6 +159,27 @@ pub struct RoomConnector {
     pub width: f32,
     /// Clear opening height in meters.
     pub height: f32,
+}
+
+impl RoomConnector {
+    /// Returns true if `self` and `other` face opposite directions with matching opening dimensions.
+    #[must_use]
+    pub fn is_compatible_with(&self, other: &Self, tolerance: f32) -> bool {
+        let tol = tolerance.max(0.0);
+        self.facing.opposite() == other.facing
+            && (self.width - other.width).abs() <= tol
+            && (self.height - other.height).abs() <= tol
+    }
+
+    /// Computes the world translation `[dx, dy, dz]` placing `target` flush against `self`.
+    #[must_use]
+    pub fn stitch_offset_to(&self, target: &Self) -> [f32; 3] {
+        [
+            self.position[0] - target.position[0],
+            self.position[1] - target.position[1],
+            self.position[2] - target.position[2],
+        ]
+    }
 }
 
 /// Complete serializable room definition loaded from a `.ron` file.
@@ -250,6 +295,24 @@ impl RoomDefinition {
         }
 
         Ok(())
+    }
+
+    /// Returns all pairs of `(self_connector, other_connector)` that can stitch `self` to `other`.
+    #[must_use]
+    pub fn find_compatible_connectors<'a>(
+        &'a self,
+        other: &'a Self,
+        tolerance: f32,
+    ) -> Vec<(&'a RoomConnector, &'a RoomConnector)> {
+        let mut matches = Vec::new();
+        for a in &self.connectors {
+            for b in &other.connectors {
+                if a.is_compatible_with(b, tolerance) {
+                    matches.push((a, b));
+                }
+            }
+        }
+        matches
     }
 
     fn ensure_unique_ids<'a>(
@@ -370,5 +433,27 @@ mod tests {
         room.connectors[0].width = 0.0;
         let err = room.validate().expect_err("zero-width connector must fail");
         assert!(matches!(err, HexenwerkError::InvalidConnector { .. }));
+    }
+
+    #[test]
+    fn connectors_match_opposing_directions_and_compute_stitch_offset() {
+        let exit = RoomConnector {
+            id: "north_exit".to_string(),
+            position: [0.0, 1.4, -14.0],
+            facing: CardinalDirection::North,
+            width: 3.6,
+            height: 4.0,
+        };
+        let entry = RoomConnector {
+            id: "south_entry".to_string(),
+            position: [0.0, 0.0, 14.0],
+            facing: CardinalDirection::South,
+            width: 3.6,
+            height: 4.0,
+        };
+        assert_eq!(CardinalDirection::East.normal(), [1.0, 0.0, 0.0]);
+        assert!(exit.is_compatible_with(&entry, 0.05));
+        assert!(!exit.is_compatible_with(&exit, 0.05));
+        assert_eq!(exit.stitch_offset_to(&entry), [0.0, 1.4, -28.0]);
     }
 }
