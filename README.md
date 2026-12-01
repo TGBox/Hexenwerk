@@ -2,8 +2,8 @@
 
 Eine eigenständige Rust-Adaption im Geiste von *Heretic* und *Hexen* – umgesetzt mit **Bevy 0.20**, modularen `RON`-Räumen und einem jederzeit umschaltbaren **Dual-Visual-Modus** (*2.5D-Sprites* ↔ *Low-Poly-3D*).
 
-> **Aktueller Stand: Stufe 1 – Meilenstein M3**
-> 3 Gegner-Archetypen (*Akolyth*, *Gargoyle-Irrlicht*, *Eisengolem*) mit deterministischer KI und Dual-Visuals (`F2`), **Tome-of-Overdrive** (`R`) mit überladenen Waffen-Varianten, **3 Inventar-Artefakte** (*Quarz-Phiole*, *Aegis-Siegel*, *Frost-Urne*), begehbare Kampfprobe (*Katakomben*) über das Sanktuarium-Portal oder Hauptmenü sowie Tod/Respawn-Flow.
+> **Aktueller Stand: Stufe 1 – Meilenstein M4**
+> Vollständiger 4-Raum-Kampagnenbogen (*Sanktuarium* ↔ *Katakomben* / *Glockenturm* → *Boss-Altar*): 2 sammelbare **Flügel-Siegel** nach Räumung des jeweiligen Flügels schalten das Boss-Portal im Sanktuarium frei; mehrphasiger Endboss **Sanktuarium-Wächter** (Phase-II-Übergang bei ≤ 50 % HP mit Beschwörung eines Gargoyle-Irrlichts und 5-Kugel-Salven), Live-Boss-HP-Anzeige, **Dual-Visuals** (`F2`), Tome-of-Overdrive (`R`), 3 Artefakte (`F`/`G`/`C`) sowie Sieg- & Niederlage-Menüs.
 
 ## Voraussetzungen
 
@@ -16,7 +16,7 @@ Eine eigenständige Rust-Adaption im Geiste von *Heretic* und *Hexen* – umgese
 cargo run
 ```
 
-## Steuerung (Meilenstein M3)
+## Steuerung (Meilenstein M4)
 
 - `WASD` / Pfeiltasten: Bewegen
 - `Maus`: Umsehen
@@ -27,7 +27,7 @@ cargo run
 - `G`: *Aegis-Siegel* (temporärer Schild)
 - `C`: *Frost-Urne* (Flächen-Schaden & Verlangsamung)
 - `Leertaste`: Springen
-- `E`: Mit Portal interagieren (z. B. *Katakomben* ↔ *Sanktuarium*)
+- `E`: Mit Portal interagieren (*Sanktuarium* ↔ *Katakomben* / *Glockenturm* → *Boss-Altar*)
 - `F2`: Grafikmodus live umschalten (*2.5D-Sprites* ↔ *Low-Poly-3D*)
 - `F11`: Zwischen Fenster- und Vollbildmodus umschalten
 - `Esc`: Pause-Menü
@@ -35,7 +35,7 @@ cargo run
 ## Framework & Architektur
 
 - **Engine:** Bevy 0.20 (`src/game/`)
-- **Reine Spiellogik:** Bevy-freies Domain-Modul (`src/domain/`) für Raum-Validierung, Kollision, Klassen, Waffen, Overdrive, Artefakte und Gegner-KI
+- **Reine Spiellogik:** Bevy-freies Domain-Modul (`src/domain/`) für Raum-Validierung, Kollision, Klassen, Waffen, Overdrive, Artefakte, Gegner-/Boss-KI und Kampagnen-Fortschritt
 - **Level-Daten:** Datengetriebene `.ron`-Dateien unter `assets/rooms/`
 - **Optionale Asset-Overrides:** Eigene Texturen/Sprites unter `assets/overrides/textures/` und `assets/overrides/sprites/`
 
@@ -43,7 +43,9 @@ cargo run
 Hexenwerk/
 ├── assets/
 │   └── rooms/
+│       ├── boss_altar.ron
 │       ├── sanctuary_hub.ron
+│       ├── wing_belfry.ron
 │       └── wing_catacombs.ron
 ├── docs/
 │   └── ideas/
@@ -55,7 +57,8 @@ Hexenwerk/
 │   │   ├── enemy.rs
 │   │   ├── error.rs
 │   │   ├── level.rs
-│   │   └── mod.rs
+│   │   ├── mod.rs
+│   │   └── progression.rs
 │   ├── game/
 │   │   ├── combat.rs
 │   │   ├── enemy.rs

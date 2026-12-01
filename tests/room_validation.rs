@@ -4,8 +4,9 @@ use std::path::Path;
 
 use hexenwerk::domain::collision::{CollisionWorld, CylinderCollider};
 use hexenwerk::domain::combat::{ray_intersect_cylinder, TargetCylinder};
-use hexenwerk::domain::enemy::EnemyKind;
+use hexenwerk::domain::enemy::{enemy_spec, EnemyKind};
 use hexenwerk::domain::level::{PropVisualKind, RoomDefinition};
+use hexenwerk::domain::progression::WingSealId;
 
 #[test]
 fn sanctuary_hub_loads_validates_and_supports_spawn() {
@@ -122,12 +123,16 @@ fn wing_catacombs_loads_validates_and_contains_all_enemy_archetypes() {
 
     assert_eq!(room.id, "wing_catacombs");
     assert_eq!(room.enemies.len(), 5);
-    for kind in EnemyKind::ALL {
+    for kind in EnemyKind::STANDARD {
         assert!(
             room.enemies.iter().any(|e| e.kind == kind),
             "wing_catacombs must spawn enemy archetype {kind:?}"
         );
     }
+    assert_eq!(
+        room.seal_reward.as_ref().map(|r| r.seal),
+        Some(WingSealId::Catacombs)
+    );
     assert!(room
         .portals
         .iter()
@@ -141,4 +146,102 @@ fn wing_catacombs_loads_validates_and_contains_all_enemy_archetypes() {
         1.0 / 60.0,
     );
     assert!(result.grounded, "catacombs spawn must rest on floor");
+}
+
+#[test]
+fn wing_belfry_loads_validates_and_stairs_reach_upper_dais() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/rooms/wing_belfry.ron");
+    let room = RoomDefinition::load_from_file(&path).expect("wing_belfry.ron should be valid");
+
+    assert_eq!(room.id, "wing_belfry");
+    assert_eq!(room.enemies.len(), 6);
+    for kind in EnemyKind::STANDARD {
+        assert!(
+            room.enemies.iter().any(|e| e.kind == kind),
+            "wing_belfry must spawn enemy archetype {kind:?}"
+        );
+    }
+    assert_eq!(
+        room.seal_reward.as_ref().map(|r| r.seal),
+        Some(WingSealId::Belfry)
+    );
+    assert!(room
+        .portals
+        .iter()
+        .any(|p| p.target_room == "sanctuary_hub" && p.required_seals == 0));
+
+    let world = CollisionWorld::from_room(&room);
+    let collider = CylinderCollider::default();
+    let spawn_res = world.move_and_slide(room.player_spawn, [0.0, -5.0, 0.0], collider, 1.0 / 60.0);
+    assert!(spawn_res.grounded, "belfry spawn must rest on floor");
+
+    let mut pos = [0.0, 0.0, -1.0];
+    for _ in 0..160 {
+        let step = world.move_and_slide(pos, [0.0, -2.0, -5.0], collider, 1.0 / 60.0);
+        pos = step.position;
+    }
+    assert!(
+        (pos[1] - 2.10).abs() < 0.05,
+        "expected player on 2.10 m belfry dais, got y={}",
+        pos[1]
+    );
+}
+
+#[test]
+fn boss_altar_loads_validates_and_boss_has_sightline_from_spawn() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/rooms/boss_altar.ron");
+    let room = RoomDefinition::load_from_file(&path).expect("boss_altar.ron should be valid");
+
+    assert_eq!(room.id, "boss_altar");
+    assert_eq!(room.enemies.len(), 1);
+    let boss = &room.enemies[0];
+    assert_eq!(boss.kind, EnemyKind::SanctuaryBoss);
+    assert!(room
+        .portals
+        .iter()
+        .any(|p| p.target_room == "sanctuary_hub" && p.required_seals == 0));
+
+    let world = CollisionWorld::from_room(&room);
+    let spawn_res = world.move_and_slide(
+        room.player_spawn,
+        [0.0, -5.0, 0.0],
+        CylinderCollider::default(),
+        1.0 / 60.0,
+    );
+    assert!(spawn_res.grounded, "boss altar spawn must rest on floor");
+
+    let spec = enemy_spec(EnemyKind::SanctuaryBoss);
+    let eye = [
+        room.player_spawn[0],
+        room.player_spawn[1] + 1.62,
+        room.player_spawn[2],
+    ];
+    let boss_chest = [
+        boss.position[0],
+        boss.position[1] + spec.height * 0.6,
+        boss.position[2],
+    ];
+    let dir = [
+        boss_chest[0] - eye[0],
+        boss_chest[1] - eye[1],
+        boss_chest[2] - eye[2],
+    ];
+    let dist_to_boss = ray_intersect_cylinder(
+        eye,
+        dir,
+        35.0,
+        TargetCylinder {
+            feet: boss.position,
+            radius: spec.radius,
+            height: spec.height,
+        },
+    )
+    .expect("ray from spawn should hit SanctuaryBoss");
+
+    if let Some(wall_dist) = world.raycast(eye, dir, 35.0) {
+        assert!(
+            dist_to_boss < wall_dist,
+            "SanctuaryBoss should have clear line of sight from spawn"
+        );
+    }
 }

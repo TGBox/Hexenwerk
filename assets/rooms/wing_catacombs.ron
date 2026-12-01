@@ -58,6 +58,7 @@
         (id: "catacombs_wisp_east", kind: GargoyleWisp, position: (3.8, 1.5, -5.0)),
         (id: "catacombs_golem_altar", kind: IronGolem, position: (0.0, 1.05, -10.5)),
     ],
+    seal_reward: Some((seal: Catacombs, position: (0.0, 1.05, -10.5))),
     portals: [
         (
             id: "portal_return_hub",

@@ -10,9 +10,10 @@ use bevy::ui_widgets::{Activate, Button as UiButton};
 use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode};
 
 use crate::domain::combat::{weapon_spec_for_mode, ArtifactKind, ManaPoolKind, PlayerClass};
+use crate::domain::progression::CampaignProgress;
 use crate::game::state::{
-    ActiveRoom, AppState, CombatFeedbackState, InteractionHint, PlayerCombat,
-    RoomTransitionRequest, VisualMode, WeaponBobState,
+    ActiveRoom, AppState, BossHudState, CampaignProgressRes, CombatFeedbackState, InteractionHint,
+    PlayerCombat, RoomTransitionRequest, VisualMode, WeaponBobState,
 };
 use crate::game::visuals::{Viewmodel2d, VisualRegistry};
 
@@ -50,6 +51,8 @@ impl Plugin for HudPlugin {
                 OnExit(AppState::Defeated),
                 despawn_tagged::<DefeatedMenuRoot>,
             )
+            .add_systems(OnEnter(AppState::Victory), spawn_victory_menu)
+            .add_systems(OnExit(AppState::Victory), despawn_tagged::<VictoryMenuRoot>)
             .add_systems(
                 Update,
                 (
@@ -60,6 +63,7 @@ impl Plugin for HudPlugin {
                     update_hud_prompts_and_viewmodel.run_if(in_state(AppState::Playing)),
                     update_hud_combat_vitals.run_if(in_state(AppState::Playing)),
                     update_hud_weapon_slots.run_if(in_state(AppState::Playing)),
+                    update_hud_progression_and_boss.run_if(in_state(AppState::Playing)),
                 ),
             );
     }
@@ -78,7 +82,25 @@ struct PauseMenuRoot;
 struct DefeatedMenuRoot;
 
 #[derive(Component)]
+struct VictoryMenuRoot;
+
+#[derive(Component)]
 struct RoomTitleText;
+
+#[derive(Component)]
+struct SealCounterText;
+
+#[derive(Component)]
+struct BossBarRoot;
+
+#[derive(Component)]
+struct BossNameText;
+
+#[derive(Component)]
+struct BossBarFill;
+
+#[derive(Component)]
+struct BossHpText;
 
 #[derive(Component)]
 struct ModeBadgeText;
@@ -147,6 +169,7 @@ struct WeaponSlotText(usize);
 enum MenuAction {
     EnterSanctuary,
     EnterCombatTrial,
+    NewCampaign,
     ResumeGame,
     RetryCurrentRoom,
     ReturnToSanctuary,
@@ -216,7 +239,7 @@ fn spawn_main_menu(
                     TextColor(TEXT_GOLD),
                 ));
                 panel.spawn((
-                    Text::new("Stufe 1 – Meilenstein M3: Gegner-KI, Overdrive & Artefakte"),
+                    Text::new("Stufe 1 – Meilenstein M4: Flügel-Siegel, Glockenturm & Boss-Altar"),
                     TextFont {
                         font_size: FontSize::Px(16.0),
                         ..default()
@@ -485,11 +508,89 @@ fn spawn_defeated_menu(mut commands: Commands) {
         });
 }
 
+fn spawn_victory_menu(
+    mut commands: Commands,
+    player_combat: Res<PlayerCombat>,
+    progress: Res<CampaignProgressRes>,
+) {
+    commands
+        .spawn((
+            VictoryMenuRoot,
+            Node {
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.08, 0.06, 0.03, 0.84)),
+        ))
+        .with_children(|root| {
+            root.spawn((
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    padding: UiRect::all(Val::Px(32.0)),
+                    row_gap: Val::Px(12.0),
+                    border: UiRect::all(Val::Px(2.0)),
+                    ..default()
+                },
+                BackgroundColor(PANEL_BG),
+                BorderColor::all(BORDER_HIGHLIGHT),
+            ))
+            .with_children(|panel| {
+                panel.spawn((
+                    Text::new("TRIUMPH IM SANKTUARIUM"),
+                    TextFont {
+                        font_size: FontSize::Px(42.0),
+                        ..default()
+                    },
+                    TextColor(TEXT_GOLD),
+                ));
+                panel.spawn((
+                    Text::new(format!(
+                        "{} – {}/{} Flügel-Siegel vereint. Der Sanktuarium-Wächter ist bezwungen.",
+                        player_combat.0.class.display_name_de(),
+                        progress.0.seal_count(),
+                        CampaignProgress::TOTAL_SEALS
+                    )),
+                    TextFont {
+                        font_size: FontSize::Px(16.0),
+                        ..default()
+                    },
+                    TextColor(TEXT_PARCHMENT),
+                ));
+                spawn_menu_button(
+                    panel,
+                    "Neue Kampagne",
+                    MenuAction::NewCampaign,
+                    ButtonTextTag::None,
+                );
+                spawn_menu_button(
+                    panel,
+                    "Zurück zum Sanktuarium",
+                    MenuAction::ReturnToSanctuary,
+                    ButtonTextTag::None,
+                );
+                spawn_menu_button(
+                    panel,
+                    "Hauptmenü",
+                    MenuAction::BackToMainMenu,
+                    ButtonTextTag::None,
+                );
+                spawn_menu_button(panel, "Beenden", MenuAction::QuitGame, ButtonTextTag::None);
+            });
+        });
+}
+
+#[allow(clippy::too_many_arguments)]
 fn spawn_playing_hud(
     mut commands: Commands,
     active_room: Option<Res<ActiveRoom>>,
     visual_mode: Res<VisualMode>,
     player_combat: Res<PlayerCombat>,
+    progress: Res<CampaignProgressRes>,
+    boss_hud: Res<BossHudState>,
     registry: Res<VisualRegistry>,
 ) {
     let room_title = active_room
@@ -527,12 +628,14 @@ fn spawn_playing_hud(
                 BackgroundColor(Color::srgba(0.85, 0.10, 0.10, 0.0)),
             ));
 
-            // Top-left room title
+            // Top-left room title & wing seal counter
             root.spawn((
                 Node {
                     position_type: PositionType::Absolute,
                     top: Val::Px(16.0),
                     left: Val::Px(20.0),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: Val::Px(2.0),
                     padding: UiRect::axes(Val::Px(12.0), Val::Px(6.0)),
                     border: UiRect::all(Val::Px(1.0)),
                     ..default()
@@ -550,6 +653,110 @@ fn spawn_playing_hud(
                     },
                     TextColor(TEXT_GOLD),
                 ));
+                box_node.spawn((
+                    SealCounterText,
+                    Text::new(format!(
+                        "Siegel: {}/{}",
+                        progress.0.seal_count(),
+                        CampaignProgress::TOTAL_SEALS
+                    )),
+                    TextFont {
+                        font_size: FontSize::Px(14.0),
+                        ..default()
+                    },
+                    TextColor(TEXT_PARCHMENT),
+                ));
+            });
+
+            // Top-center boss health bar (visible while fighting the Sanctuary Boss)
+            let initial_boss_pct = if boss_hud.max_hp > 0 {
+                ((boss_hud.current_hp as f32 / boss_hud.max_hp as f32) * 100.0).clamp(0.0, 100.0)
+            } else {
+                100.0
+            };
+            let initial_boss_name = if boss_hud.name_de.is_empty() {
+                "Sanktuarium-Wächter"
+            } else {
+                boss_hud.name_de
+            };
+            root.spawn((
+                BossBarRoot,
+                Node {
+                    position_type: PositionType::Absolute,
+                    top: Val::Px(16.0),
+                    width: Val::Percent(100.0),
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+                if boss_hud.active {
+                    Visibility::Visible
+                } else {
+                    Visibility::Hidden
+                },
+            ))
+            .with_children(|wrap| {
+                wrap.spawn((
+                    Node {
+                        width: Val::Px(460.0),
+                        flex_direction: FlexDirection::Column,
+                        row_gap: Val::Px(6.0),
+                        padding: UiRect::axes(Val::Px(14.0), Val::Px(8.0)),
+                        border: UiRect::all(Val::Px(1.5)),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.08, 0.04, 0.07, 0.86)),
+                    BorderColor::all(BORDER_HIGHLIGHT),
+                ))
+                .with_children(|panel| {
+                    panel
+                        .spawn(Node {
+                            width: Val::Percent(100.0),
+                            justify_content: JustifyContent::SpaceBetween,
+                            ..default()
+                        })
+                        .with_children(|header| {
+                            header.spawn((
+                                BossNameText,
+                                Text::new(initial_boss_name),
+                                TextFont {
+                                    font_size: FontSize::Px(16.0),
+                                    ..default()
+                                },
+                                TextColor(TEXT_GOLD),
+                            ));
+                            header.spawn((
+                                BossHpText,
+                                Text::new(format!("{}/{}", boss_hud.current_hp, boss_hud.max_hp)),
+                                TextFont {
+                                    font_size: FontSize::Px(15.0),
+                                    ..default()
+                                },
+                                TextColor(TEXT_PARCHMENT),
+                            ));
+                        });
+                    panel
+                        .spawn((
+                            Node {
+                                width: Val::Percent(100.0),
+                                height: Val::Px(14.0),
+                                border: UiRect::all(Val::Px(1.0)),
+                                ..default()
+                            },
+                            BackgroundColor(Color::srgb(0.16, 0.06, 0.08)),
+                            BorderColor::all(BTN_BORDER),
+                        ))
+                        .with_children(|track| {
+                            track.spawn((
+                                BossBarFill,
+                                Node {
+                                    width: Val::Percent(initial_boss_pct),
+                                    height: Val::Percent(100.0),
+                                    ..default()
+                                },
+                                BackgroundColor(HP_FILL),
+                            ));
+                        });
+                });
             });
 
             // Top-right visual mode badge
@@ -955,6 +1162,7 @@ fn on_menu_button_activate(
     mut next_state: ResMut<NextState<AppState>>,
     mut visual_mode: ResMut<VisualMode>,
     mut player_combat: ResMut<PlayerCombat>,
+    mut progress: ResMut<CampaignProgressRes>,
     mut room_transition: ResMut<RoomTransitionRequest>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
     mut exit_writer: MessageWriter<AppExit>,
@@ -976,6 +1184,12 @@ fn on_menu_button_activate(
         MenuAction::EnterCombatTrial => {
             player_combat.0.reset_for_respawn();
             room_transition.0 = Some("wing_catacombs".to_string());
+            next_state.set(AppState::Playing);
+        }
+        MenuAction::NewCampaign => {
+            progress.0.reset();
+            player_combat.0.reset_for_respawn();
+            room_transition.0 = Some("sanctuary_hub".to_string());
             next_state.set(AppState::Playing);
         }
         MenuAction::ResumeGame => {
@@ -1356,5 +1570,70 @@ fn update_hud_weapon_slots(
     let strip = format_artifact_strip(state);
     for mut text in &mut artifact_text_query {
         text.0 = strip.clone();
+    }
+}
+
+type BossAndSealTextSet<'w, 's> = ParamSet<
+    'w,
+    's,
+    (
+        Query<'static, 'static, &'static mut Text, With<SealCounterText>>,
+        Query<'static, 'static, &'static mut Text, With<BossNameText>>,
+        Query<'static, 'static, &'static mut Text, With<BossHpText>>,
+    ),
+>;
+
+fn update_hud_progression_and_boss(
+    progress: Res<CampaignProgressRes>,
+    boss_hud: Res<BossHudState>,
+    mut texts: BossAndSealTextSet<'_, '_>,
+    mut boss_root: Query<&mut Visibility, With<BossBarRoot>>,
+    mut boss_fill: Query<(&mut Node, &mut BackgroundColor), With<BossBarFill>>,
+) {
+    if progress.is_changed() {
+        let label = format!(
+            "Siegel: {}/{}",
+            progress.0.seal_count(),
+            CampaignProgress::TOTAL_SEALS
+        );
+        for mut text in &mut texts.p0() {
+            text.0 = label.clone();
+        }
+    }
+
+    if boss_hud.is_changed() {
+        for mut vis in &mut boss_root {
+            *vis = if boss_hud.active {
+                Visibility::Visible
+            } else {
+                Visibility::Hidden
+            };
+        }
+
+        if boss_hud.active {
+            let pct = ((boss_hud.current_hp as f32 / boss_hud.max_hp.max(1) as f32) * 100.0)
+                .clamp(0.0, 100.0);
+            let title = if boss_hud.phase_two {
+                format!("{} – PHASE II", boss_hud.name_de)
+            } else {
+                boss_hud.name_de.to_string()
+            };
+            let hp_label = format!("{}/{}", boss_hud.current_hp, boss_hud.max_hp);
+
+            for mut text in &mut texts.p1() {
+                text.0 = title.clone();
+            }
+            for mut text in &mut texts.p2() {
+                text.0 = hp_label.clone();
+            }
+            for (mut node, mut color) in &mut boss_fill {
+                node.width = Val::Percent(pct);
+                color.0 = if boss_hud.phase_two {
+                    Color::srgb(0.90, 0.20, 0.56)
+                } else {
+                    HP_FILL
+                };
+            }
+        }
     }
 }

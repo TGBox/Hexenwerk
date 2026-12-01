@@ -16,8 +16,8 @@ use crate::game::hud::HudPlugin;
 use crate::game::level_loader::LevelPlugin;
 use crate::game::player::PlayerPlugin;
 use crate::game::state::{
-    AppState, CombatFeedbackState, InteractionHint, PlayerCombat, PortalNotice,
-    RoomTransitionRequest, StartupPhase, VisualMode, WeaponBobState,
+    AppState, BossHudState, CampaignProgressRes, CombatFeedbackState, InteractionHint,
+    PlayerCombat, PortalNotice, RoomTransitionRequest, StartupPhase, VisualMode, WeaponBobState,
 };
 use crate::game::visuals::VisualsPlugin;
 
@@ -43,6 +43,8 @@ impl Plugin for HexenwerkPlugin {
         .init_resource::<PlayerCombat>()
         .init_resource::<CombatFeedbackState>()
         .init_resource::<RoomTransitionRequest>()
+        .init_resource::<CampaignProgressRes>()
+        .init_resource::<BossHudState>()
         .add_plugins((
             VisualsPlugin,
             LevelPlugin,

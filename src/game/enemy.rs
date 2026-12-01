@@ -1,18 +1,24 @@
-//! Runtime enemy AI stepping, grounded/flying movement, and hostile projectiles.
+//! Runtime enemy AI stepping, grounded/flying movement, boss phases, and hostile projectiles.
 
 use bevy::prelude::*;
 
 use crate::domain::collision::CylinderCollider;
-use crate::domain::combat::{segment_hits_cylinder, TargetCylinder, WeaponId};
-use crate::domain::enemy::{enemy_spec, EnemyAttackKind, EnemyBrain, EnemyKind, EnemyStepInput};
+use crate::domain::combat::{segment_hits_cylinder, spread_directions, TargetCylinder, WeaponId};
+use crate::domain::enemy::{
+    boss_phase_for_hp, enemy_spec, BossPhase, EnemyAttackKind, EnemyBrain, EnemyKind,
+    EnemyStepInput,
+};
+use crate::domain::level::EnemySpawnDef;
 use crate::game::combat::{CombatTarget, SparkParticle};
 use crate::game::player::PlayerMotor;
-use crate::game::state::{ActiveRoom, AppState, CombatFeedbackState, PlayerCombat, VisualMode};
+use crate::game::state::{
+    ActiveRoom, AppState, BossHudState, CombatFeedbackState, PlayerCombat, VisualMode,
+};
 use crate::game::visuals::VisualRegistry;
 
 const ENEMY_GRAVITY: f32 = 20.0;
 
-/// Plugin advancing enemy AI, movement, melee strikes, and hostile projectiles.
+/// Plugin advancing enemy AI, movement, melee strikes, boss phases, and hostile projectiles.
 pub struct EnemyPlugin;
 
 impl Plugin for EnemyPlugin {
@@ -76,6 +82,7 @@ fn step_enemies(
     registry: Res<VisualRegistry>,
     mut player_combat: ResMut<PlayerCombat>,
     mut feedback: ResMut<CombatFeedbackState>,
+    mut boss_hud: ResMut<BossHudState>,
     mut next_state: ResMut<NextState<AppState>>,
     player_query: Query<&Transform, (With<PlayerMotor>, Without<EnemyAgent>)>,
     mut enemy_query: Query<
@@ -103,6 +110,52 @@ fn step_enemies(
         }
 
         let spec = enemy_spec(agent.brain.kind);
+        if spec.kind.is_boss() {
+            let phase = boss_phase_for_hp(target.health.current, target.health.max);
+            if agent.brain.set_boss_phase(phase) && phase == BossPhase::Phase2 {
+                feedback.add_trauma(0.45);
+                feedback.set_notice(
+                    "PHASE II: Der Sanktuarium-Wächter entfesselt seinen Zorn!",
+                    3.2,
+                );
+                spawn_enemy_impact_sparks(&mut commands, &registry, tf.translation + Vec3::Y * 1.5);
+
+                let wisp_spec = enemy_spec(EnemyKind::GargoyleWisp);
+                let summon_pos = [
+                    tf.translation + Vec3::new(3.2, 1.4, 1.5),
+                    tf.translation + Vec3::new(-3.2, 1.4, 1.5),
+                    tf.translation + Vec3::new(0.0, 1.6, 2.2),
+                ]
+                .into_iter()
+                .find(|p| {
+                    !room.collision.sphere_overlaps_solid(
+                        [p.x, p.y + wisp_spec.height * 0.5, p.z],
+                        wisp_spec.radius,
+                    )
+                })
+                .unwrap_or(tf.translation + Vec3::new(0.0, 1.8, 0.0));
+
+                let minion_def = EnemySpawnDef {
+                    id: "boss_phase2_wisp".to_string(),
+                    kind: EnemyKind::GargoyleWisp,
+                    position: summon_pos.to_array(),
+                };
+                let minion = registry.spawn_dual_enemy(&mut commands, &minion_def, *visual_mode);
+                let mut minion_agent = EnemyAgent::new(EnemyKind::GargoyleWisp, 1.0);
+                minion_agent.brain.alert();
+                commands.entity(minion).insert((
+                    CombatTarget::new_enemy(EnemyKind::GargoyleWisp, summon_pos),
+                    minion_agent,
+                ));
+            }
+
+            boss_hud.active = true;
+            boss_hud.name_de = spec.kind.display_name_de();
+            boss_hud.current_hp = target.health.current;
+            boss_hud.max_hp = target.health.max;
+            boss_hud.phase_two = phase == BossPhase::Phase2;
+        }
+
         let enemy_eye = tf.translation + Vec3::new(0.0, spec.height * 0.72, 0.0);
         let to_player = player_eye - enemy_eye;
         let dist_eyes = to_player.length();
@@ -199,6 +252,39 @@ fn step_enemies(
                         damage: spec.damage,
                         remaining_secs: 4.0,
                     });
+                }
+                EnemyAttackKind::BossVolley {
+                    speed,
+                    radius,
+                    count_phase1,
+                    count_phase2,
+                    spread_deg,
+                } => {
+                    let count = if agent.brain.boss_phase == BossPhase::Phase2 {
+                        count_phase2
+                    } else {
+                        count_phase1
+                    };
+                    let spawn_pos =
+                        enemy_eye + to_player.normalize_or_zero() * (spec.radius + 0.30);
+                    let dir = (player_eye - spawn_pos).normalize_or_zero();
+                    let right = dir.cross(Vec3::Y).normalize_or_zero();
+                    let dirs =
+                        spread_directions(dir.to_array(), right.to_array(), count, spread_deg);
+                    for d in dirs {
+                        let proj = registry.spawn_enemy_projectile_visual(
+                            &mut commands,
+                            spec.kind,
+                            spawn_pos,
+                            *visual_mode,
+                        );
+                        commands.entity(proj).insert(EnemyProjectile {
+                            velocity: Vec3::from_array(d) * speed,
+                            radius,
+                            damage: spec.damage,
+                            remaining_secs: 4.5,
+                        });
+                    }
                 }
             }
         }

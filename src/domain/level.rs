@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::domain::enemy::EnemyKind;
 use crate::domain::error::HexenwerkError;
+use crate::domain::progression::WingSealId;
 
 /// Surface material identifier mapped to procedural or override textures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -68,6 +69,7 @@ pub enum PropVisualKind {
     ManaCrystalGreen,
     PortalFrame,
     RuneTargetDummy,
+    WingSeal,
 }
 
 /// Decorative or interactive prop placed inside a room.
@@ -91,6 +93,15 @@ pub struct EnemySpawnDef {
     /// Enemy archetype.
     pub kind: EnemyKind,
     /// Initial world feet position `[x, y, z]`.
+    pub position: [f32; 3],
+}
+
+/// Wing seal reward spawned once all enemies in a wing room are defeated.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SealRewardDef {
+    /// Wing seal granted on pickup.
+    pub seal: WingSealId,
+    /// World feet position `[x, y, z]` where the seal materializes.
     pub position: [f32; 3],
 }
 
@@ -154,6 +165,9 @@ pub struct RoomDefinition {
     /// Optional enemy spawns active in combat rooms.
     #[serde(default)]
     pub enemies: Vec<EnemySpawnDef>,
+    /// Optional wing seal unlocked upon clearing all enemies in this room.
+    #[serde(default)]
+    pub seal_reward: Option<SealRewardDef>,
     /// Interactive portals to other wings or the boss altar.
     pub portals: Vec<PortalDef>,
     /// Doorway sockets for Stage 2 procedural dungeon generation.
@@ -289,6 +303,7 @@ mod tests {
                 kind: EnemyKind::Acolyte,
                 position: [0.0, 0.0, -4.0],
             }],
+            seal_reward: None,
             portals: vec![PortalDef {
                 id: "portal_1".to_string(),
                 label_de: "Katakomben".to_string(),

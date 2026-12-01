@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Standard enemy archetypes implemented in Milestone M3.
+/// Enemy archetypes implemented in Hexenwerk (standard roster + Sanctuary Boss).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum EnemyKind {
     /// Ranged cultist firing arcane bolts.
@@ -11,11 +11,21 @@ pub enum EnemyKind {
     GargoyleWisp,
     /// Heavily armored melee construct.
     IronGolem,
+    /// Multi-phase Sanctuary Boss encountered in the Boss Altar.
+    SanctuaryBoss,
 }
 
 impl EnemyKind {
-    /// Canonical list of all standard enemy archetypes.
-    pub const ALL: [Self; 3] = [Self::Acolyte, Self::GargoyleWisp, Self::IronGolem];
+    /// Standard wing enemy roster (excluding the boss).
+    pub const STANDARD: [Self; 3] = [Self::Acolyte, Self::GargoyleWisp, Self::IronGolem];
+
+    /// Canonical list of all enemy archetypes including the Sanctuary Boss.
+    pub const ALL: [Self; 4] = [
+        Self::Acolyte,
+        Self::GargoyleWisp,
+        Self::IronGolem,
+        Self::SanctuaryBoss,
+    ];
 
     /// Stable snake_case asset key for sprite override lookup.
     #[must_use]
@@ -24,6 +34,7 @@ impl EnemyKind {
             Self::Acolyte => "acolyte",
             Self::GargoyleWisp => "gargoyle_wisp",
             Self::IronGolem => "iron_golem",
+            Self::SanctuaryBoss => "sanctuary_boss",
         }
     }
 
@@ -34,7 +45,34 @@ impl EnemyKind {
             Self::Acolyte => "Akolyth",
             Self::GargoyleWisp => "Gargoyle-Irrlicht",
             Self::IronGolem => "Eisengolem",
+            Self::SanctuaryBoss => "Sanktuarium-Wächter",
         }
+    }
+
+    /// Returns true if this archetype uses multi-phase boss mechanics.
+    #[must_use]
+    pub const fn is_boss(self) -> bool {
+        matches!(self, Self::SanctuaryBoss)
+    }
+}
+
+/// Phase progression for multi-phase boss encounters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BossPhase {
+    /// Opening phase above 50% hit points.
+    #[default]
+    Phase1,
+    /// Enraged phase at or below 50% hit points.
+    Phase2,
+}
+
+/// Computes the boss phase from current and maximum HP (`<= 50%` enters `Phase2`).
+#[must_use]
+pub const fn boss_phase_for_hp(current: i32, max: i32) -> BossPhase {
+    if max > 0 && current * 2 <= max {
+        BossPhase::Phase2
+    } else {
+        BossPhase::Phase1
     }
 }
 
@@ -52,6 +90,19 @@ pub enum EnemyAttackKind {
         speed: f32,
         /// Collision radius in meters.
         radius: f32,
+    },
+    /// Multi-projectile boss fan volley scaling across boss phases.
+    BossVolley {
+        /// Travel speed in m/s.
+        speed: f32,
+        /// Collision radius in meters.
+        radius: f32,
+        /// Orb count fired in Phase 1.
+        count_phase1: u8,
+        /// Orb count fired in Phase 2.
+        count_phase2: u8,
+        /// Horizontal angular spacing between orbs in degrees.
+        spread_deg: f32,
     },
 }
 
@@ -146,6 +197,28 @@ pub const fn enemy_spec(kind: EnemyKind) -> EnemySpec {
             recover_secs: 0.55,
             attack: EnemyAttackKind::Melee { range: 2.55 },
         },
+        EnemyKind::SanctuaryBoss => EnemySpec {
+            kind,
+            max_health: 520,
+            radius: 0.85,
+            height: 2.95,
+            move_speed: 3.1,
+            is_flying: false,
+            sight_range: 28.0,
+            attack_range: 18.0,
+            stop_dist: 7.5,
+            damage: 16,
+            cooldown_secs: 1.65,
+            windup_secs: 0.45,
+            recover_secs: 0.45,
+            attack: EnemyAttackKind::BossVolley {
+                speed: 16.5,
+                radius: 0.24,
+                count_phase1: 3,
+                count_phase2: 5,
+                spread_deg: 11.0,
+            },
+        },
     }
 }
 
@@ -199,13 +272,15 @@ pub struct EnemyBrain {
     pub kind: EnemyKind,
     /// Current AI state.
     pub state: EnemyAiState,
+    /// Active boss phase (`Phase1` for standard enemies).
+    pub boss_phase: BossPhase,
     /// Remaining attack cooldown in seconds.
     pub attack_cooldown: f32,
     /// Remaining frost slow duration in seconds.
     pub chill_timer: f32,
     /// Seconds elapsed since last line of sight while chasing.
     pub lost_sight_timer: f32,
-    /// Horizontal strafe direction (`-1.0` or `1.0`) for flying wisps.
+    /// Horizontal strafe direction (`-1.0` or `1.0`) for flying wisps and Phase 2 bosses.
     pub strafe_sign: f32,
 }
 
@@ -216,6 +291,7 @@ impl EnemyBrain {
         Self {
             kind,
             state: EnemyAiState::Idle,
+            boss_phase: BossPhase::Phase1,
             attack_cooldown: 0.0,
             chill_timer: 0.0,
             lost_sight_timer: 0.0,
@@ -229,6 +305,16 @@ impl EnemyBrain {
             self.state = EnemyAiState::Chase;
             self.lost_sight_timer = 0.0;
         }
+    }
+
+    /// Updates the active boss phase, returning true on a phase transition.
+    pub fn set_boss_phase(&mut self, phase: BossPhase) -> bool {
+        if self.boss_phase == phase {
+            return false;
+        }
+        self.boss_phase = phase;
+        self.alert();
+        true
     }
 
     /// Applies or refreshes a frost chill slow for `duration_secs`.
@@ -252,7 +338,9 @@ impl EnemyBrain {
         self.chill_timer = (self.chill_timer - dt).max(0.0);
 
         let chilled = self.is_chilled();
-        let speed_scale = if chilled { 0.45 } else { 1.0 };
+        let boss_enraged = self.kind.is_boss() && self.boss_phase == BossPhase::Phase2;
+        let phase_speed = if boss_enraged { 1.38 } else { 1.0 };
+        let speed_scale = (if chilled { 0.45 } else { 1.0 }) * phase_speed;
 
         let dx = input.player_pos[0] - input.self_pos[0];
         let dz = input.player_pos[2] - input.self_pos[2];
@@ -310,6 +398,8 @@ impl EnemyBrain {
                     };
                     let strafe_factor = if spec.is_flying && horiz_dist <= spec.attack_range {
                         0.65 * self.strafe_sign
+                    } else if boss_enraged && horiz_dist <= spec.attack_range {
+                        0.55 * self.strafe_sign
                     } else {
                         0.0
                     };
@@ -331,7 +421,11 @@ impl EnemyBrain {
                 let next = remaining_secs - dt;
                 if next <= 0.0 {
                     perform_attack = true;
-                    self.attack_cooldown = spec.cooldown_secs;
+                    let cd_scale = if boss_enraged { 0.68 } else { 1.0 };
+                    self.attack_cooldown = spec.cooldown_secs * cd_scale;
+                    if boss_enraged {
+                        self.strafe_sign = -self.strafe_sign;
+                    }
                     self.state = EnemyAiState::Recover {
                         remaining_secs: spec.recover_secs,
                     };
@@ -464,5 +558,53 @@ mod tests {
             dt: 6.1,
         });
         assert_eq!(wisp.state, EnemyAiState::Idle);
+    }
+
+    #[test]
+    fn sanctuary_boss_phase_two_accelerates_and_flips_strafe_on_volley() {
+        assert_eq!(boss_phase_for_hp(261, 520), BossPhase::Phase1);
+        assert_eq!(boss_phase_for_hp(260, 520), BossPhase::Phase2);
+
+        let mut p1 = EnemyBrain::new(EnemyKind::SanctuaryBoss, 1.0);
+        p1.alert();
+        p1.attack_cooldown = 1.0;
+        let step1 = p1.step(EnemyStepInput {
+            self_pos: [0.0, 0.0, 0.0],
+            player_pos: [0.0, 0.0, -14.0],
+            has_line_of_sight: true,
+            dt: 0.05,
+        });
+
+        let mut p2 = EnemyBrain::new(EnemyKind::SanctuaryBoss, 1.0);
+        assert!(p2.set_boss_phase(BossPhase::Phase2));
+        assert!(!p2.set_boss_phase(BossPhase::Phase2));
+        p2.attack_cooldown = 1.0;
+        let step2 = p2.step(EnemyStepInput {
+            self_pos: [0.0, 0.0, 0.0],
+            player_pos: [0.0, 0.0, -14.0],
+            has_line_of_sight: true,
+            dt: 0.05,
+        });
+        assert!(step2.desired_velocity[2].abs() > step1.desired_velocity[2].abs());
+        assert!(step2.desired_velocity[0].abs() > 0.5);
+
+        // Completing a Phase 2 volley sets a shorter cooldown and flips strafe direction.
+        p2.attack_cooldown = 0.0;
+        let _ = p2.step(EnemyStepInput {
+            self_pos: [0.0, 0.0, 0.0],
+            player_pos: [0.0, 0.0, -12.0],
+            has_line_of_sight: true,
+            dt: 0.016,
+        });
+        let spec = enemy_spec(EnemyKind::SanctuaryBoss);
+        let volley = p2.step(EnemyStepInput {
+            self_pos: [0.0, 0.0, 0.0],
+            player_pos: [0.0, 0.0, -12.0],
+            has_line_of_sight: true,
+            dt: spec.windup_secs + 0.01,
+        });
+        assert!(volley.perform_attack);
+        assert!(p2.attack_cooldown < spec.cooldown_secs);
+        assert_eq!(p2.strafe_sign, -1.0);
     }
 }

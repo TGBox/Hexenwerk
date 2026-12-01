@@ -8,8 +8,8 @@ use crate::domain::collision::CylinderCollider;
 use crate::game::combat::MuzzleFlashLight;
 use crate::game::level_loader::room_exists;
 use crate::game::state::{
-    ActiveRoom, AppState, CombatFeedbackState, InteractionHint, PlayerCombat, PortalNotice,
-    RoomTransitionRequest, StartupPhase, VisualMode, WeaponBobState,
+    ActiveRoom, AppState, CampaignProgressRes, CombatFeedbackState, InteractionHint, PlayerCombat,
+    PortalNotice, RoomTransitionRequest, StartupPhase, VisualMode, WeaponBobState,
 };
 use crate::game::visuals::{Viewmodel3d, VisualRegistry};
 
@@ -29,6 +29,7 @@ impl Plugin for PlayerPlugin {
             .add_systems(OnEnter(AppState::MainMenu), unlock_cursor)
             .add_systems(OnEnter(AppState::Paused), unlock_cursor)
             .add_systems(OnEnter(AppState::Defeated), unlock_cursor)
+            .add_systems(OnEnter(AppState::Victory), unlock_cursor)
             .add_systems(
                 Update,
                 (
@@ -183,7 +184,7 @@ fn handle_pause_input(
     match state.get() {
         AppState::Playing => next_state.set(AppState::Paused),
         AppState::Paused => next_state.set(AppState::Playing),
-        AppState::MainMenu | AppState::Defeated => {}
+        AppState::MainMenu | AppState::Defeated | AppState::Victory => {}
     }
 }
 
@@ -325,9 +326,11 @@ fn player_look_and_move(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn check_portal_interaction(
     keyboard: Res<ButtonInput<KeyCode>>,
     active_room: Option<Res<ActiveRoom>>,
+    progress: Res<CampaignProgressRes>,
     player_query: Query<&Transform, With<PlayerMotor>>,
     mut hint: ResMut<InteractionHint>,
     mut notice: ResMut<PortalNotice>,
@@ -363,15 +366,16 @@ fn check_portal_interaction(
     }
 
     if let Some((_, portal)) = nearest_prompt {
-        if portal.required_seals > 0 {
+        if !progress.0.is_portal_unlocked(portal.required_seals) {
+            let owned = progress.0.seal_count();
             hint.0 = Some(format!(
-                "{} – Versiegelt (0/{} Siegel benötigt)",
-                portal.label_de, portal.required_seals
+                "{} – Versiegelt ({}/{} Siegel benötigt)",
+                portal.label_de, owned, portal.required_seals
             ));
             if keyboard.just_pressed(KeyCode::KeyE) {
                 notice.text = Some(format!(
-                    "{} bleibt bis zum Sammeln aller {} Flügel-Siegel verschlossen.",
-                    portal.label_de, portal.required_seals
+                    "{} benötigt {} Flügel-Siegel (aktuell {}/{}).",
+                    portal.label_de, portal.required_seals, owned, portal.required_seals
                 ));
                 notice.remaining_secs = 2.6;
             }
@@ -382,8 +386,8 @@ fn check_portal_interaction(
                     transition.0 = Some(portal.target_room.clone());
                 } else {
                     notice.text = Some(format!(
-                        "{} wird in Meilenstein M4 freigeschaltet.",
-                        portal.label_de
+                        "Raum '{}' ist noch nicht verfügbar.",
+                        portal.target_room
                     ));
                     notice.remaining_secs = 2.4;
                 }

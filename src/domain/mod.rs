@@ -8,3 +8,4 @@ pub mod combat;
 pub mod enemy;
 pub mod error;
 pub mod level;
+pub mod progression;

@@ -11,14 +11,19 @@ use crate::domain::combat::{
     ManaPoolKind, PlayerCombatState, TargetCylinder, WeaponId,
 };
 use crate::domain::enemy::{enemy_spec, EnemyKind};
+use crate::domain::progression::{CampaignProgress, WingSealId};
 use crate::game::enemy::EnemyAgent;
 use crate::game::player::{PlayerCamera, PlayerMotor};
-use crate::game::state::{ActiveRoom, AppState, CombatFeedbackState, PlayerCombat, VisualMode};
+use crate::game::state::{
+    ActiveRoom, AppState, BossHudState, CampaignProgressRes, CombatFeedbackState, PlayerCombat,
+    VisualMode,
+};
 use crate::game::visuals::{Viewmodel2d, Viewmodel3d, Viewmodel3dWeapon, VisualRegistry};
 
 const TARGET_RESPAWN_SECS: f32 = 3.5;
 const MANA_RESPAWN_SECS: f32 = 6.0;
 const MANA_PICKUP_RADIUS: f32 = 1.45;
+const SEAL_PICKUP_RADIUS: f32 = 1.65;
 
 /// Plugin driving player weapons, Overdrive, artifacts, targets, mana pickups, and transient VFX.
 pub struct CombatPlugin;
@@ -35,6 +40,7 @@ impl Plugin for CombatPlugin {
                 step_projectiles.run_if(in_state(AppState::Playing)),
                 update_combat_targets.run_if(in_state(AppState::Playing)),
                 update_mana_pickups.run_if(in_state(AppState::Playing)),
+                update_wing_seal_pickups.run_if(in_state(AppState::Playing)),
                 sync_overdrive_atmosphere.run_if(in_state(AppState::Playing)),
                 update_transient_fx.run_if(in_state(AppState::Playing)),
             )
@@ -64,6 +70,8 @@ pub struct CombatTarget {
     pub respawn_timer: f32,
     /// Whether this target respawns automatically (`true` for training dummies, `false` for enemies).
     pub respawns: bool,
+    /// True if defeating this target finishes the Boss Altar encounter.
+    pub is_boss: bool,
 }
 
 impl CombatTarget {
@@ -80,6 +88,7 @@ impl CombatTarget {
             hit_flash_timer: 0.0,
             respawn_timer: 0.0,
             respawns: true,
+            is_boss: false,
         }
     }
 
@@ -97,6 +106,7 @@ impl CombatTarget {
             hit_flash_timer: 0.0,
             respawn_timer: 0.0,
             respawns: false,
+            is_boss: kind.is_boss(),
         }
     }
 
@@ -141,6 +151,17 @@ impl ManaPickup {
             respawn_timer: 0.0,
         }
     }
+}
+
+/// Wing seal reward pedestal unlocked once every enemy in the current wing has fallen.
+#[derive(Component, Debug, Clone)]
+pub struct WingSealPickup {
+    /// Which campaign wing seal this pickup grants.
+    pub seal: WingSealId,
+    /// Resting world position for hover animation.
+    pub base_position: Vec3,
+    /// True once all enemies in the wing have been cleared and the seal materialized.
+    pub unlocked: bool,
 }
 
 /// Active flying projectile simulated with swept segment collision.
@@ -731,6 +752,9 @@ fn spawn_impact_sparks(
 fn update_combat_targets(
     mut commands: Commands,
     time: Res<Time>,
+    mut progress: ResMut<CampaignProgressRes>,
+    mut boss_hud: ResMut<BossHudState>,
+    mut next_state: ResMut<NextState<AppState>>,
     mut targets: Query<
         (Entity, &mut CombatTarget, &mut Transform, &mut Visibility),
         Without<ManaPickup>,
@@ -740,6 +764,11 @@ fn update_combat_targets(
     for (entity, mut target, mut tf, mut vis) in &mut targets {
         if target.health.is_dead() {
             if !target.respawns {
+                if target.is_boss {
+                    progress.0.mark_boss_defeated();
+                    boss_hud.active = false;
+                    next_state.set(AppState::Victory);
+                }
                 commands.entity(entity).despawn();
                 continue;
             }
@@ -811,6 +840,88 @@ fn update_mana_pickups(
                         1.5,
                     );
                 }
+            }
+        }
+    }
+}
+
+type AliveEnemyQuery<'w, 's> = Query<
+    'w,
+    's,
+    &'static CombatTarget,
+    (
+        With<EnemyAgent>,
+        Without<WingSealPickup>,
+        Without<PlayerMotor>,
+    ),
+>;
+
+#[allow(clippy::too_many_arguments)]
+fn update_wing_seal_pickups(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut player_combat: ResMut<PlayerCombat>,
+    mut progress: ResMut<CampaignProgressRes>,
+    mut feedback: ResMut<CombatFeedbackState>,
+    player_query: Query<&Transform, (With<PlayerMotor>, Without<WingSealPickup>)>,
+    enemies_query: AliveEnemyQuery<'_, '_>,
+    mut seals: Query<(
+        Entity,
+        &mut WingSealPickup,
+        &mut Transform,
+        &mut Visibility,
+        &mut PointLight,
+    )>,
+) {
+    let dt = time.delta_secs();
+    let elapsed = time.elapsed_secs();
+    let player_pos = player_query.single().ok().map(|tf| tf.translation);
+    let alive_enemies = enemies_query.iter().filter(|t| t.is_active()).count();
+
+    for (entity, mut seal, mut tf, mut vis, mut light) in &mut seals {
+        if !seal.unlocked {
+            if alive_enemies == 0 {
+                seal.unlocked = true;
+                *vis = Visibility::Visible;
+                light.intensity = 120_000.0;
+                feedback.set_notice(
+                    format!("{} ist erschienen!", seal.seal.display_name_de()),
+                    3.2,
+                );
+            } else {
+                *vis = Visibility::Hidden;
+                light.intensity = 0.0;
+                continue;
+            }
+        }
+
+        let hover = (elapsed * 2.4).sin() * 0.14 + 0.14;
+        tf.translation = seal.base_position + Vec3::new(0.0, hover, 0.0);
+        tf.rotate_y(dt * 1.4);
+        light.intensity = 115_000.0 + (elapsed * 3.6).sin() * 25_000.0;
+
+        if let Some(p_pos) = player_pos {
+            let horiz_dist = Vec2::new(
+                p_pos.x - seal.base_position.x,
+                p_pos.z - seal.base_position.z,
+            )
+            .length();
+            let vert_dist = (p_pos.y - seal.base_position.y).abs();
+            if horiz_dist <= SEAL_PICKUP_RADIUS && vert_dist <= 2.2 {
+                progress.0.collect_seal(seal.seal);
+                player_combat.0.heal(30);
+                player_combat.0.add_mana(ManaPoolKind::Blue, 30);
+                player_combat.0.add_mana(ManaPoolKind::Green, 30);
+                feedback.set_notice(
+                    format!(
+                        "{} geborgen! ({}/{} Siegel)",
+                        seal.seal.display_name_de(),
+                        progress.0.seal_count(),
+                        CampaignProgress::TOTAL_SEALS
+                    ),
+                    3.6,
+                );
+                commands.entity(entity).despawn();
             }
         }
     }

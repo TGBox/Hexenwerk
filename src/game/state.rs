@@ -5,6 +5,7 @@ use bevy::prelude::*;
 use crate::domain::collision::CollisionWorld;
 use crate::domain::combat::{PlayerClass, PlayerCombatState};
 use crate::domain::level::RoomDefinition;
+use crate::domain::progression::CampaignProgress;
 
 /// Startup system ordering sets so registry, room loading, and player spawning run sequentially.
 #[derive(SystemSet, Debug, Clone, Copy, Eq, PartialEq, Hash)]
@@ -25,6 +26,7 @@ pub enum AppState {
     Playing,
     Paused,
     Defeated,
+    Victory,
 }
 
 /// Live-toggleable rendering presentation mode sharing one gameplay simulation.
@@ -92,6 +94,25 @@ pub struct WeaponBobState {
 /// Active player combat state wrapped as a Bevy resource.
 #[derive(Resource, Debug, Clone)]
 pub struct PlayerCombat(pub PlayerCombatState);
+
+/// Active hub campaign progress tracking wing seals and boss completion.
+#[derive(Resource, Debug, Default, Clone)]
+pub struct CampaignProgressRes(pub CampaignProgress);
+
+/// Live boss encounter HUD state synced while fighting the Sanctuary Boss.
+#[derive(Resource, Debug, Default, Clone)]
+pub struct BossHudState {
+    /// Whether an active boss encounter is in progress.
+    pub active: bool,
+    /// Localized German boss name.
+    pub name_de: &'static str,
+    /// Current boss hit points.
+    pub current_hp: i32,
+    /// Maximum boss hit points.
+    pub max_hp: i32,
+    /// True once the boss has transitioned into Phase 2.
+    pub phase_two: bool,
+}
 
 impl Default for PlayerCombat {
     fn default() -> Self {
