@@ -7,13 +7,14 @@ mod roguelite_ui;
 
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
+use bevy::text::FontSource;
 use bevy::ui_widgets::Button as UiButton;
 
 use crate::domain::combat::{PlayerClass, PlayerCombatState};
 use crate::domain::persistence::MetaUpgradeId;
 use crate::domain::roguelite::ShrineOffer;
 use crate::game::player::window_mode_label_de;
-use crate::game::state::AppState;
+use crate::game::state::{AppState, StartupPhase};
 
 use actions::{
     on_menu_button_activate, sync_class_and_display_labels, sync_mode_labels,
@@ -34,13 +35,20 @@ use roguelite_ui::{
 
 pub(super) const BG_DARK: Color = Color::srgba(0.05, 0.04, 0.07, 0.88);
 pub(super) const PANEL_BG: Color = Color::srgba(0.10, 0.08, 0.13, 0.94);
+pub(super) const INSET_BG: Color = Color::srgba(0.06, 0.05, 0.09, 0.90);
 pub(super) const BTN_NORMAL: Color = Color::srgb(0.18, 0.14, 0.22);
 pub(super) const BTN_HOVER: Color = Color::srgb(0.30, 0.22, 0.34);
 pub(super) const BTN_PRESSED: Color = Color::srgb(0.42, 0.30, 0.20);
+pub(super) const BTN_PRIMARY: Color = Color::srgb(0.32, 0.23, 0.14);
+pub(super) const BTN_PRIMARY_HOVER: Color = Color::srgb(0.44, 0.32, 0.18);
+pub(super) const BTN_DANGER: Color = Color::srgb(0.28, 0.12, 0.14);
+pub(super) const BTN_DANGER_HOVER: Color = Color::srgb(0.40, 0.16, 0.18);
+pub(super) const BTN_DANGER_BORDER: Color = Color::srgb(0.75, 0.30, 0.30);
 pub(super) const CARD_SELECTED_BG: Color = Color::srgb(0.26, 0.19, 0.28);
 pub(super) const BTN_BORDER: Color = Color::srgb(0.68, 0.52, 0.26);
 pub(super) const BORDER_HIGHLIGHT: Color = Color::srgb(0.95, 0.78, 0.36);
 pub(super) const BORDER_MUTED: Color = Color::srgb(0.35, 0.30, 0.40);
+pub(super) const DIVIDER_COLOR: Color = Color::srgba(0.68, 0.52, 0.26, 0.35);
 pub(super) const TEXT_GOLD: Color = Color::srgb(0.92, 0.80, 0.52);
 pub(super) const TEXT_PARCHMENT: Color = Color::srgb(0.90, 0.87, 0.80);
 pub(super) const TEXT_MUTED: Color = Color::srgb(0.68, 0.65, 0.72);
@@ -49,12 +57,78 @@ pub(super) const BLUE_MANA_FILL: Color = Color::srgb(0.20, 0.56, 0.92);
 pub(super) const GREEN_MANA_FILL: Color = Color::srgb(0.22, 0.76, 0.36);
 pub(super) const OVERDRIVE_FILL: Color = Color::srgb(0.78, 0.36, 0.92);
 
+const FIRA_REGULAR_BYTES: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/assets/fonts/FiraSans-Regular.ttf"
+));
+const FIRA_BOLD_BYTES: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/assets/fonts/FiraSans-Bold.ttf"
+));
+const DEJAVU_FALLBACK_BYTES: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/assets/fonts/DejaVuSans.ttf"
+));
+
+/// Bundled Open-Source UI font stack covering Latin umlauts and geometric/arrow symbols.
+#[derive(Resource, Clone, Default)]
+pub(super) struct UiFonts {
+    regular: FontSource,
+    bold: FontSource,
+}
+
+impl UiFonts {
+    pub(super) fn regular(&self, size: f32) -> TextFont {
+        TextFont {
+            font: self.regular.clone(),
+            font_size: FontSize::Px(size),
+            ..default()
+        }
+    }
+
+    pub(super) fn bold(&self, size: f32) -> TextFont {
+        TextFont {
+            font: self.bold.clone(),
+            font_size: FontSize::Px(size),
+            ..default()
+        }
+    }
+}
+
+fn init_ui_fonts(mut commands: Commands, fonts: Option<ResMut<Assets<Font>>>) {
+    let Some(mut fonts) = fonts else {
+        commands.insert_resource(UiFonts::default());
+        return;
+    };
+    let regular_h = fonts.add(Font::from_bytes(FIRA_REGULAR_BYTES.to_vec()));
+    let bold_h = fonts.add(Font::from_bytes(FIRA_BOLD_BYTES.to_vec()));
+    let fallback_h = fonts.add(Font::from_bytes(DEJAVU_FALLBACK_BYTES.to_vec()));
+    commands.insert_resource(UiFonts {
+        regular: FontSource::list([
+            FontSource::Handle(regular_h),
+            FontSource::Handle(fallback_h.clone()),
+        ]),
+        bold: FontSource::list([FontSource::Handle(bold_h), FontSource::Handle(fallback_h)]),
+    });
+}
+
+/// Visual priority tier for menu buttons.
+#[derive(Component, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum ButtonStyle {
+    #[default]
+    Standard,
+    Primary,
+    Danger,
+}
+
 /// Plugin managing menus and in-game HUD overlays in German.
 pub struct HudPlugin;
 
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(on_menu_button_activate)
+        app.init_resource::<UiFonts>()
+            .add_systems(Startup, init_ui_fonts.in_set(StartupPhase::Registry))
+            .add_observer(on_menu_button_activate)
             .add_systems(OnEnter(AppState::MainMenu), spawn_main_menu)
             .add_systems(OnExit(AppState::MainMenu), despawn_tagged::<MainMenuRoot>)
             .add_systems(OnEnter(AppState::Settings), spawn_settings_menu)
@@ -357,8 +431,21 @@ pub(super) fn room_display_name_de(room_id: &str) -> &'static str {
     }
 }
 
+pub(super) fn spawn_divider(parent: &mut ChildSpawnerCommands) {
+    parent.spawn((
+        Node {
+            width: Val::Percent(100.0),
+            height: Val::Px(1.0),
+            margin: UiRect::vertical(Val::Px(2.0)),
+            ..default()
+        },
+        BackgroundColor(DIVIDER_COLOR),
+    ));
+}
+
 pub(super) fn spawn_settings_stepper_row(
     parent: &mut ChildSpawnerCommands,
+    fonts: &UiFonts,
     label: &str,
     initial_value: &str,
     tag: SettingsValueTag,
@@ -367,24 +454,18 @@ pub(super) fn spawn_settings_stepper_row(
 ) {
     parent
         .spawn(Node {
-            width: Val::Px(460.0),
+            width: Val::Percent(100.0),
             justify_content: JustifyContent::SpaceBetween,
             align_items: AlignItems::Center,
-            padding: UiRect::axes(Val::Px(12.0), Val::Px(6.0)),
+            padding: UiRect::axes(Val::Px(14.0), Val::Px(7.0)),
             border: UiRect::all(Val::Px(1.0)),
             ..default()
         })
-        .insert((
-            BackgroundColor(Color::srgba(0.08, 0.06, 0.11, 0.85)),
-            BorderColor::all(BORDER_MUTED),
-        ))
+        .insert((BackgroundColor(INSET_BG), BorderColor::all(BORDER_MUTED)))
         .with_children(|row| {
             row.spawn((
                 Text::new(label),
-                TextFont {
-                    font_size: FontSize::Px(17.0),
-                    ..default()
-                },
+                fonts.regular(16.0),
                 TextColor(TEXT_PARCHMENT),
             ));
             row.spawn(Node {
@@ -394,15 +475,13 @@ pub(super) fn spawn_settings_stepper_row(
                 ..default()
             })
             .with_children(|controls| {
-                spawn_stepper_button(controls, "-", dec_action);
+                spawn_stepper_button(controls, fonts, "-", dec_action);
 
                 let mut val_entity = controls.spawn((
                     Text::new(initial_value),
-                    TextFont {
-                        font_size: FontSize::Px(17.0),
-                        ..default()
-                    },
+                    fonts.bold(16.0),
                     TextColor(TEXT_GOLD),
+                    TextLayout::justify(Justify::Center),
                     Node {
                         min_width: Val::Px(68.0),
                         ..default()
@@ -426,13 +505,14 @@ pub(super) fn spawn_settings_stepper_row(
                     }
                 }
 
-                spawn_stepper_button(controls, "+", inc_action);
+                spawn_stepper_button(controls, fonts, "+", inc_action);
             });
         });
 }
 
 pub(super) fn spawn_stepper_button(
     parent: &mut ChildSpawnerCommands,
+    fonts: &UiFonts,
     glyph: &str,
     action: MenuAction,
 ) {
@@ -440,6 +520,7 @@ pub(super) fn spawn_stepper_button(
         .spawn((
             UiButton,
             Hovered::default(),
+            ButtonStyle::Standard,
             action,
             Node {
                 width: Val::Px(34.0),
@@ -455,55 +536,134 @@ pub(super) fn spawn_stepper_button(
         .with_children(|btn| {
             btn.spawn((
                 Text::new(glyph),
-                TextFont {
-                    font_size: FontSize::Px(18.0),
-                    ..default()
-                },
+                fonts.bold(17.0),
                 TextColor(TEXT_PARCHMENT),
+                TextLayout::justify(Justify::Center),
             ));
         });
 }
 
 pub(super) fn spawn_menu_button(
     parent: &mut ChildSpawnerCommands,
+    fonts: &UiFonts,
     label: &str,
     action: MenuAction,
     tag: ButtonTextTag,
+    style: ButtonStyle,
 ) {
-    spawn_sized_button(parent, label, action, tag, 310.0);
+    spawn_button_node(
+        parent,
+        fonts,
+        label,
+        action,
+        tag,
+        style,
+        Node {
+            width: Val::Percent(100.0),
+            height: Val::Px(42.0),
+            padding: UiRect::axes(Val::Px(12.0), Val::Px(6.0)),
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            border: UiRect::all(Val::Px(1.5)),
+            ..default()
+        },
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn spawn_flex_button(
+    parent: &mut ChildSpawnerCommands,
+    fonts: &UiFonts,
+    label: &str,
+    action: MenuAction,
+    tag: ButtonTextTag,
+    style: ButtonStyle,
+    flex_grow: f32,
+    height_px: f32,
+) {
+    spawn_button_node(
+        parent,
+        fonts,
+        label,
+        action,
+        tag,
+        style,
+        Node {
+            flex_grow,
+            flex_basis: Val::Px(0.0),
+            height: Val::Px(height_px),
+            padding: UiRect::axes(Val::Px(10.0), Val::Px(6.0)),
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            border: UiRect::all(Val::Px(1.5)),
+            ..default()
+        },
+    );
 }
 
 pub(super) fn spawn_sized_button(
     parent: &mut ChildSpawnerCommands,
+    fonts: &UiFonts,
     label: &str,
     action: MenuAction,
     tag: ButtonTextTag,
     width_px: f32,
 ) {
+    spawn_button_node(
+        parent,
+        fonts,
+        label,
+        action,
+        tag,
+        ButtonStyle::Standard,
+        Node {
+            width: Val::Px(width_px),
+            height: Val::Px(40.0),
+            padding: UiRect::axes(Val::Px(10.0), Val::Px(6.0)),
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            border: UiRect::all(Val::Px(1.5)),
+            ..default()
+        },
+    );
+}
+
+fn spawn_button_node(
+    parent: &mut ChildSpawnerCommands,
+    fonts: &UiFonts,
+    label: &str,
+    action: MenuAction,
+    tag: ButtonTextTag,
+    style: ButtonStyle,
+    node: Node,
+) {
+    let (bg, border, text_font, text_color) = match style {
+        ButtonStyle::Primary => (BTN_PRIMARY, BORDER_HIGHLIGHT, fonts.bold(15.5), TEXT_GOLD),
+        ButtonStyle::Danger => (
+            BTN_DANGER,
+            BTN_DANGER_BORDER,
+            fonts.regular(14.5),
+            TEXT_PARCHMENT,
+        ),
+        ButtonStyle::Standard => (BTN_NORMAL, BTN_BORDER, fonts.regular(14.5), TEXT_PARCHMENT),
+    };
+
     parent
         .spawn((
             UiButton,
             Hovered::default(),
+            style,
             action,
-            Node {
-                width: Val::Px(width_px),
-                height: Val::Px(42.0),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                border: UiRect::all(Val::Px(1.5)),
-                ..default()
-            },
-            BackgroundColor(BTN_NORMAL),
-            BorderColor::all(BTN_BORDER),
+            node,
+            BackgroundColor(bg),
+            BorderColor::all(border),
         ))
         .with_children(|btn| {
             let mut text_entity = btn.spawn((
                 Text::new(label),
-                TextFont {
-                    font_size: FontSize::Px(16.5),
-                    ..default()
-                },
-                TextColor(TEXT_PARCHMENT),
+                text_font,
+                TextColor(text_color),
+                TextLayout::justify(Justify::Center),
             ));
             match tag {
                 ButtonTextTag::None => {}
@@ -524,4 +684,92 @@ pub(super) fn spawn_sized_button(
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    fn read_u16_be(bytes: &[u8], offset: usize) -> u16 {
+        u16::from_be_bytes([bytes[offset], bytes[offset + 1]])
+    }
+
+    fn read_u32_be(bytes: &[u8], offset: usize) -> u32 {
+        u32::from_be_bytes([
+            bytes[offset],
+            bytes[offset + 1],
+            bytes[offset + 2],
+            bytes[offset + 3],
+        ])
+    }
+
+    fn ttf_cmap_codepoints(ttf: &[u8]) -> HashSet<u32> {
+        let mut cps = HashSet::new();
+        let num_tables = read_u16_be(ttf, 4) as usize;
+        let mut cmap_off = None;
+        for i in 0..num_tables {
+            let rec = 12 + i * 16;
+            if &ttf[rec..rec + 4] == b"cmap" {
+                cmap_off = Some(read_u32_be(ttf, rec + 8) as usize);
+                break;
+            }
+        }
+        let Some(cmap) = cmap_off else {
+            return cps;
+        };
+        let nsub = read_u16_be(ttf, cmap + 2) as usize;
+        for i in 0..nsub {
+            let sub = cmap + read_u32_be(ttf, cmap + 4 + i * 8 + 4) as usize;
+            let fmt = read_u16_be(ttf, sub);
+            if fmt == 4 {
+                let seg_count_x2 = read_u16_be(ttf, sub + 6) as usize;
+                let seg_count = seg_count_x2 / 2;
+                let end_base = sub + 14;
+                let start_base = end_base + seg_count_x2 + 2;
+                for s in 0..seg_count {
+                    let end = read_u16_be(ttf, end_base + s * 2);
+                    let start = read_u16_be(ttf, start_base + s * 2);
+                    if start <= end && end < 0xFFFF {
+                        for cp in start..=end {
+                            cps.insert(u32::from(cp));
+                        }
+                    }
+                }
+            } else if fmt == 12 {
+                let ngroups = read_u32_be(ttf, sub + 12) as usize;
+                for g in 0..ngroups {
+                    let rec = sub + 16 + g * 12;
+                    let start = read_u32_be(ttf, rec);
+                    let end = read_u32_be(ttf, rec + 4);
+                    for cp in start..=end.min(0xFFFF) {
+                        cps.insert(cp);
+                    }
+                }
+            }
+        }
+        cps
+    }
+
+    #[test]
+    fn bundled_fonts_cover_all_non_ascii_ui_symbols() {
+        let regular = ttf_cmap_codepoints(FIRA_REGULAR_BYTES);
+        let bold = ttf_cmap_codepoints(FIRA_BOLD_BYTES);
+        let fallback = ttf_cmap_codepoints(DEJAVU_FALLBACK_BYTES);
+
+        let required = [
+            '°', '·', 'Ä', 'Ö', 'Ü', 'ß', 'ä', 'ö', 'ü', '–', '—', '→', '↻', '▶', '✓',
+        ];
+        for ch in required {
+            let cp = ch as u32;
+            assert!(
+                regular.contains(&cp) || fallback.contains(&cp),
+                "Regular font stack missing glyph U+{cp:04X} ('{ch}')"
+            );
+            assert!(
+                bold.contains(&cp) || fallback.contains(&cp),
+                "Bold font stack missing glyph U+{cp:04X} ('{ch}')"
+            );
+        }
+    }
 }

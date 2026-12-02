@@ -25,6 +25,8 @@ use crate::game::visuals::{Viewmodel2d, Viewmodel3d, Viewmodel3dWeapon, VisualRe
 
 const TARGET_RESPAWN_SECS: f32 = 3.5;
 const MANA_RESPAWN_SECS: f32 = 6.0;
+const SANCTUARY_MANA_RESPAWN_SECS: f32 = 2.5;
+const SANCTUARY_ROOM_ID: &str = "sanctuary_hub";
 const MANA_PICKUP_RADIUS: f32 = 1.45;
 const SEAL_PICKUP_RADIUS: f32 = 1.65;
 
@@ -1005,7 +1007,7 @@ fn update_combat_targets(
 
 fn update_mana_pickups(
     time: Res<Time>,
-    run_state: Res<RunStateRes>,
+    (run_state, active_room): (Res<RunStateRes>, Option<Res<ActiveRoom>>),
     mut player_combat: ResMut<PlayerCombat>,
     mut feedback: ResMut<CombatFeedbackState>,
     mut sfx: MessageWriter<PlaySfx>,
@@ -1015,6 +1017,9 @@ fn update_mana_pickups(
     let dt = time.delta_secs();
     let elapsed = time.elapsed_secs();
     let player_pos = player_query.single().ok().map(|tf| tf.translation);
+    let in_sanctuary = active_room
+        .as_deref()
+        .is_some_and(|room| room.definition.id == SANCTUARY_ROOM_ID);
     let mana_mult = if run_state.0.active {
         run_state.0.current_mutator().mana_pickup_multiplier()
     } else {
@@ -1040,16 +1045,30 @@ fn update_mana_pickups(
             .length();
             let vert_dist = (p_pos.y - pickup.base_position.y).abs();
             if horiz_dist <= MANA_PICKUP_RADIUS && vert_dist <= 2.0 {
-                let gained = player_combat
-                    .0
-                    .add_mana(pickup.kind, pickup.amount * mana_mult);
+                let gained = if in_sanctuary {
+                    player_combat.0.refill_mana(pickup.kind)
+                } else {
+                    player_combat
+                        .0
+                        .add_mana(pickup.kind, pickup.amount * mana_mult)
+                };
                 if gained > 0 {
-                    pickup.respawn_timer = MANA_RESPAWN_SECS;
+                    pickup.respawn_timer = if in_sanctuary {
+                        SANCTUARY_MANA_RESPAWN_SECS
+                    } else {
+                        MANA_RESPAWN_SECS
+                    };
                     *vis = Visibility::Hidden;
-                    feedback.set_notice(
-                        format!("+{} {}", gained, pickup.kind.display_name_de()),
-                        1.5,
-                    );
+                    let notice = if in_sanctuary {
+                        format!(
+                            "{} vollständig aufgefüllt (+{})",
+                            pickup.kind.display_name_de(),
+                            gained
+                        )
+                    } else {
+                        format!("+{} {}", gained, pickup.kind.display_name_de())
+                    };
+                    feedback.set_notice(notice, 1.5);
                     sfx.write(PlaySfx::new(SfxId::ManaPickup));
                 }
             }

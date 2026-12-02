@@ -1,6 +1,7 @@
 //! Dual-visual asset registry (2.5D retro sprites <-> low-poly 3D meshes) and lighting FX.
 
 mod canvas;
+mod meshes_3d;
 mod spawners;
 mod sprites_enemies;
 mod textures;
@@ -20,6 +21,10 @@ use crate::domain::level::{MaterialTag, PropVisualKind};
 use crate::game::player::PlayerCamera;
 use crate::game::state::{AppState, StartupPhase, VisualMode};
 
+use meshes_3d::{
+    bat_wing_mesh, curved_blade_mesh, diamond_blade_mesh, faceted_crystal_spire_mesh,
+    flanged_mace_head_mesh, gothic_arch_mesh, layered_flame_mesh, tapered_prism_mesh,
+};
 use spawners::{lowpoly_crystal_mesh, LowPolyMaterials, LowPolyMeshes, ProjectileVisualKind};
 use sprites_enemies::generate_enemy_sprite;
 use textures::{
@@ -41,10 +46,17 @@ impl Plugin for VisualsPlugin {
                     toggle_visual_mode_input,
                     sync_visual_mode_visibility,
                     update_billboards.run_if(in_state(AppState::Playing)),
+                    animate_spin_props.run_if(in_state(AppState::Playing)),
                     flicker_torch_lights,
                 ),
             );
     }
+}
+
+/// Gently rotates floating 3D crystal clusters, seals, and relics around Y.
+#[derive(Component, Debug, Clone, Copy)]
+pub(super) struct SpinProp {
+    pub(super) speed: f32,
 }
 
 /// Links a logical world entity to its 2.5D sprite child and low-poly 3D mesh child.
@@ -135,7 +147,7 @@ fn init_visual_registry(
             (tint, None)
         } else if let Some(mut mask) = generated_mask {
             mask.sampler = pixel_sampler(true);
-            (LinearRgba::rgb(2.2, 2.2, 2.2), Some(images.add(mask)))
+            (LinearRgba::rgb(0.85, 0.85, 0.85), Some(images.add(mask)))
         } else {
             (LinearRgba::BLACK, None)
         };
@@ -462,10 +474,6 @@ fn init_visual_registry(
     };
 
     let lowpoly_meshes = LowPolyMeshes {
-        cylinder_pedestal: meshes.add(Cylinder::new(0.42, 0.75)),
-        bowl: meshes.add(Cylinder::new(0.52, 0.28)),
-        flame_crystal: meshes.add(lowpoly_crystal_mesh(0.32)),
-        pillar_tall: meshes.add(Cuboid::new(0.55, 1.65, 0.55)),
         hood_cone: meshes.add(Cone::new(0.34, 0.75)),
         orb: meshes.add(
             Sphere::new(0.26)
@@ -477,9 +485,7 @@ fn init_visual_registry(
         portal_arch_bar: meshes.add(Cuboid::new(2.2, 0.42, 0.52)),
         portal_field: meshes.add(Cuboid::new(1.5, 2.55, 0.08)),
         mace_shaft: meshes.add(Cylinder::new(0.032, 0.62)),
-        mace_head: meshes.add(lowpoly_crystal_mesh(0.11)),
         mace_spike: meshes.add(Cone::new(0.035, 0.11)),
-        blade_prism: meshes.add(Cuboid::new(0.045, 0.38, 0.09)),
         tome_cover: meshes.add(Cuboid::new(0.20, 0.28, 0.025)),
         tome_page: meshes.add(Cuboid::new(0.17, 0.24, 0.015)),
         projectile_orb: meshes.add(lowpoly_crystal_mesh(0.16)),
@@ -487,6 +493,17 @@ fn init_visual_registry(
         spark_cube: meshes.add(Cuboid::from_length(0.09)),
         frost_ring: meshes.add(Cylinder::new(1.0, 0.08)),
         eye: meshes.add(Sphere::new(0.032).mesh().uv(6, 4)),
+        oct_pedestal: meshes.add(tapered_prism_mesh(8, 0.52, 0.36, 0.72)),
+        flared_bowl: meshes.add(tapered_prism_mesh(8, 0.24, 0.56, 0.32)),
+        crystal_spire: meshes.add(faceted_crystal_spire_mesh(0.24, 1.08)),
+        flame_tongue: meshes.add(layered_flame_mesh(0.24, 0.70)),
+        flanged_mace_head: meshes.add(flanged_mace_head_mesh(0.14, 0.22, 6)),
+        diamond_blade: meshes.add(diamond_blade_mesh(0.075, 0.42, 0.028)),
+        curved_sickle: meshes.add(curved_blade_mesh(0.24, 2.25, 0.075, 0.026, 8)),
+        gothic_arch: meshes.add(gothic_arch_mesh(1.56, 1.15, 0.48, 0.36)),
+        bat_wing: meshes.add(bat_wing_mesh()),
+        armor_torso: meshes.add(tapered_prism_mesh(6, 0.28, 0.44, 0.85)),
+        fluted_column: meshes.add(tapered_prism_mesh(8, 0.28, 0.24, 1.80)),
     };
 
     commands.insert_resource(VisualRegistry {
@@ -621,6 +638,13 @@ pub(crate) fn update_billboards(
                 .map_or(Quat::IDENTITY, |gt| gt.rotation());
             bb_transform.rotation = parent_rot.inverse() * world_yaw;
         }
+    }
+}
+
+fn animate_spin_props(time: Res<Time>, mut query: Query<(&SpinProp, &mut Transform)>) {
+    let dt = time.delta_secs();
+    for (spin, mut tf) in &mut query {
+        tf.rotate_y(spin.speed * dt);
     }
 }
 

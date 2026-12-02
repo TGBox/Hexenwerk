@@ -272,6 +272,18 @@ fn spawn_room_contents(
     };
     ambient.brightness = definition.ambient_brightness;
 
+    // Gentle cool directional key light so faceted 3D geometry displays crisp light/shadow planes.
+    commands.spawn((
+        RoomScoped,
+        DirectionalLight {
+            color: Color::srgb(0.75, 0.78, 0.95),
+            illuminance: 1_800.0,
+            shadow_maps_enabled: false,
+            ..default()
+        },
+        Transform::from_xyz(6.0, 14.0, 8.0).looking_at(Vec3::ZERO, Vec3::Y),
+    ));
+
     for solid in &definition.solids {
         let min = Vec3::from_array(solid.min);
         let max = Vec3::from_array(solid.max);

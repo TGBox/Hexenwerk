@@ -22,7 +22,7 @@ use super::{
     DamageFlashOverlay, GreenManaBarFill, GreenManaValueText, HealthBarFill, HealthValueText,
     HitFeedbackText, InteractionHintText, MinimapCompassText, MinimapSegmentBox,
     MinimapSegmentText, ModeBadgeText, OverdriveBarFill, OverdriveValueText, PlayingHudRoot,
-    RoomTitleText, SealCounterText, StitchedMinimapRoot, WeaponSlotBox, WeaponSlotText,
+    RoomTitleText, SealCounterText, StitchedMinimapRoot, UiFonts, WeaponSlotBox, WeaponSlotText,
     BLUE_MANA_FILL, BORDER_HIGHLIGHT, BORDER_MUTED, BTN_BORDER, CARD_SELECTED_BG, GREEN_MANA_FILL,
     HP_FILL, OVERDRIVE_FILL, TEXT_GOLD, TEXT_MUTED, TEXT_PARCHMENT,
 };
@@ -81,6 +81,7 @@ fn format_progress_line(
 #[allow(clippy::too_many_arguments)]
 pub(super) fn spawn_playing_hud(
     mut commands: Commands,
+    fonts: Res<UiFonts>,
     active_room: Option<Res<ActiveRoom>>,
     visual_mode: Res<VisualMode>,
     player_combat: Res<PlayerCombat>,
@@ -192,19 +193,13 @@ pub(super) fn spawn_playing_hud(
                 box_node.spawn((
                     RoomTitleText,
                     Text::new(room_title),
-                    TextFont {
-                        font_size: FontSize::Px(18.0),
-                        ..default()
-                    },
+                    fonts.bold(18.0),
                     TextColor(TEXT_GOLD),
                 ));
                 box_node.spawn((
                     SealCounterText,
                     Text::new(progress_line),
-                    TextFont {
-                        font_size: FontSize::Px(14.0),
-                        ..default()
-                    },
+                    fonts.regular(14.0),
                     TextColor(TEXT_PARCHMENT),
                 ));
             });
@@ -259,19 +254,13 @@ pub(super) fn spawn_playing_hud(
                             header.spawn((
                                 BossNameText,
                                 Text::new(initial_boss_name),
-                                TextFont {
-                                    font_size: FontSize::Px(16.0),
-                                    ..default()
-                                },
+                                fonts.bold(16.0),
                                 TextColor(TEXT_GOLD),
                             ));
                             header.spawn((
                                 BossHpText,
                                 Text::new(format!("{}/{}", boss_hud.current_hp, boss_hud.max_hp)),
-                                TextFont {
-                                    font_size: FontSize::Px(15.0),
-                                    ..default()
-                                },
+                                fonts.regular(15.0),
                                 TextColor(TEXT_PARCHMENT),
                             ));
                         });
@@ -317,10 +306,7 @@ pub(super) fn spawn_playing_hud(
                 box_node.spawn((
                     ModeBadgeText,
                     Text::new(mode_badge),
-                    TextFont {
-                        font_size: FontSize::Px(17.0),
-                        ..default()
-                    },
+                    fonts.regular(16.5),
                     TextColor(TEXT_PARCHMENT),
                 ));
             });
@@ -354,10 +340,7 @@ pub(super) fn spawn_playing_hud(
                 map_panel.spawn((
                     MinimapCompassText,
                     Text::new("Blick: N · Feind: —"),
-                    TextFont {
-                        font_size: FontSize::Px(12.5),
-                        ..default()
-                    },
+                    fonts.bold(12.5),
                     TextColor(TEXT_GOLD),
                 ));
                 for seg_idx in (0..3_usize).rev() {
@@ -378,10 +361,7 @@ pub(super) fn spawn_playing_hud(
                             seg_box.spawn((
                                 MinimapSegmentText(seg_idx),
                                 Text::new(""),
-                                TextFont {
-                                    font_size: FontSize::Px(12.0),
-                                    ..default()
-                                },
+                                fonts.regular(12.0),
                                 TextColor(TEXT_PARCHMENT),
                             ));
                         });
@@ -420,10 +400,7 @@ pub(super) fn spawn_playing_hud(
                 wrap.spawn((
                     HitFeedbackText,
                     Text::new(""),
-                    TextFont {
-                        font_size: FontSize::Px(18.0),
-                        ..default()
-                    },
+                    fonts.bold(18.0),
                     TextColor(TEXT_GOLD),
                 ));
             });
@@ -463,15 +440,13 @@ pub(super) fn spawn_playing_hud(
                 vitals.spawn((
                     CombatClassText,
                     Text::new(combat.class.display_name_de()),
-                    TextFont {
-                        font_size: FontSize::Px(16.0),
-                        ..default()
-                    },
+                    fonts.bold(16.0),
                     TextColor(TEXT_GOLD),
                 ));
 
                 spawn_vital_bar(
                     vitals,
+                    &fonts,
                     HP_FILL,
                     HealthBarFill,
                     HealthValueText,
@@ -479,6 +454,7 @@ pub(super) fn spawn_playing_hud(
                 );
                 spawn_vital_bar(
                     vitals,
+                    &fonts,
                     BLUE_MANA_FILL,
                     BlueManaBarFill,
                     BlueManaValueText,
@@ -486,6 +462,7 @@ pub(super) fn spawn_playing_hud(
                 );
                 spawn_vital_bar(
                     vitals,
+                    &fonts,
                     GREEN_MANA_FILL,
                     GreenManaBarFill,
                     GreenManaValueText,
@@ -493,6 +470,7 @@ pub(super) fn spawn_playing_hud(
                 );
                 spawn_vital_bar(
                     vitals,
+                    &fonts,
                     OVERDRIVE_FILL,
                     OverdriveBarFill,
                     OverdriveValueText,
@@ -541,10 +519,7 @@ pub(super) fn spawn_playing_hud(
                             slot.spawn((
                                 WeaponSlotText(slot_idx),
                                 Text::new(label),
-                                TextFont {
-                                    font_size: FontSize::Px(14.0),
-                                    ..default()
-                                },
+                                fonts.regular(14.0),
                                 TextColor(if is_active { TEXT_GOLD } else { TEXT_PARCHMENT }),
                             ));
                         });
@@ -564,10 +539,7 @@ pub(super) fn spawn_playing_hud(
                         art_box.spawn((
                             ArtifactStripText,
                             Text::new(format_artifact_strip(combat)),
-                            TextFont {
-                                font_size: FontSize::Px(13.0),
-                                ..default()
-                            },
+                            fonts.regular(13.0),
                             TextColor(TEXT_PARCHMENT),
                         ));
                     });
@@ -585,10 +557,7 @@ pub(super) fn spawn_playing_hud(
                 wrap.spawn((
                     InteractionHintText,
                     Text::new(""),
-                    TextFont {
-                        font_size: FontSize::Px(20.0),
-                        ..default()
-                    },
+                    fonts.bold(19.0),
                     TextColor(TEXT_GOLD),
                 ));
             });
@@ -609,10 +578,7 @@ pub(super) fn spawn_playing_hud(
                     Text::new(
                         "WASD Bewegen · LMB Angriff · 1-3/Q/Rad Waffe · R Overdrive · F/G/C Artefakte · E Portal · F2 2.5D/3D · F11 Vollbild · Esc Pause",
                     ),
-                    TextFont {
-                        font_size: FontSize::Px(12.5),
-                        ..default()
-                    },
+                    fonts.regular(12.5),
                     TextColor(TEXT_MUTED),
                 ));
             });
@@ -621,6 +587,7 @@ pub(super) fn spawn_playing_hud(
 
 fn spawn_vital_bar<F: Component, T: Component>(
     parent: &mut ChildSpawnerCommands,
+    fonts: &UiFonts,
     fill_color: Color,
     fill_marker: F,
     text_marker: T,
@@ -655,10 +622,7 @@ fn spawn_vital_bar<F: Component, T: Component>(
             track.spawn((
                 text_marker,
                 Text::new(initial_label),
-                TextFont {
-                    font_size: FontSize::Px(12.5),
-                    ..default()
-                },
+                fonts.regular(12.5),
                 TextColor(TEXT_PARCHMENT),
             ));
         });

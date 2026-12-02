@@ -129,21 +129,25 @@ pub(super) fn generate_wall_texture(tag: MaterialTag) -> (Image, Option<Image>) 
                     c.set(x as i32, y as i32, shift_rgb(rgb, noise / 2));
                 }
                 MaterialTag::RuneStone => {
-                    let border_frame = x == 4 || x == 59 || y == 4 || y == 59;
-                    let corner_sigil = (x == 7 || x == 56) && (y == 7 || y == 56)
-                        || ((x + y) % 31 == 0 && border_frame);
-                    let cx = x as i32 - 32;
-                    let cy = y as i32 - 32;
-                    let r2 = cx * cx + cy * cy;
-                    let ring = (144..=185).contains(&r2);
-                    let rune_cross = (cx.abs() <= 1 && cy.abs() <= 18)
-                        || (cy.abs() <= 1 && cx.abs() <= 14)
-                        || (cy == -8 && cx.abs() <= 9)
-                        || (cy == 8 && cx.abs() <= 9);
-                    if ring || rune_cross || corner_sigil {
-                        c.glow(x as i32, y as i32, [82, 198, 255]);
-                    } else if border_frame {
-                        c.set(x as i32, y as i32, [68, 74, 92]);
+                    // Dark carved ashlar masonry blocks with subtle recessed runic glyphs
+                    let row = y / 32;
+                    let offset = if row % 2 == 0 { 0 } else { 32 };
+                    let bx = ((x + offset) % 64) as i32;
+                    let by = (y % 32) as i32;
+                    let mortar = bx == 0 || by == 0;
+                    let bevel_hi = by == 1 || bx == 1;
+                    let gx = bx - 32;
+                    let gy = by - 16;
+                    let rune = (gx == 0 && (-7..=7).contains(&gy))
+                        || (gy == -3 && (-4..=4).contains(&gx))
+                        || (gy == 3 && (-3..=3).contains(&gx))
+                        || ((gx.abs() + gy.abs()) == 6 && gx.abs() <= 3 && gy.abs() <= 3);
+                    if rune {
+                        c.glow(x as i32, y as i32, [64, 165, 224]);
+                    } else if mortar {
+                        c.set(x as i32, y as i32, [18, 20, 26]);
+                    } else if bevel_hi {
+                        c.set(x as i32, y as i32, shift_rgb([56, 60, 74], noise / 2));
                     } else {
                         c.set(x as i32, y as i32, shift_rgb([36, 38, 48], noise));
                     }

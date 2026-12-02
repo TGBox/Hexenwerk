@@ -10,10 +10,11 @@ use crate::domain::roguelite::{ChamberMutator, RelicRarity, RunState, ShrineOffe
 use crate::game::state::{PlayerCombat, RogueliteStatsRes, RunStateRes};
 
 use super::{
-    format_duration_mm_ss, room_display_name_de, spawn_menu_button, spawn_sized_button,
-    ButtonTextTag, MenuAction, MetaAltarMenuRoot, RunHistoryMenuRoot, RunRewardMenuRoot,
-    RunRouteMenuRoot, BG_DARK, BLUE_MANA_FILL, BORDER_HIGHLIGHT, BTN_BORDER, BTN_NORMAL,
-    OVERDRIVE_FILL, PANEL_BG, TEXT_GOLD, TEXT_MUTED, TEXT_PARCHMENT,
+    format_duration_mm_ss, room_display_name_de, spawn_divider, spawn_flex_button,
+    spawn_menu_button, spawn_sized_button, ButtonStyle, ButtonTextTag, MenuAction,
+    MetaAltarMenuRoot, RunHistoryMenuRoot, RunRewardMenuRoot, RunRouteMenuRoot, UiFonts, BG_DARK,
+    BLUE_MANA_FILL, BORDER_HIGHLIGHT, BTN_BORDER, BTN_NORMAL, INSET_BG, OVERDRIVE_FILL, PANEL_BG,
+    TEXT_GOLD, TEXT_MUTED, TEXT_PARCHMENT,
 };
 
 #[derive(Component)]
@@ -27,14 +28,16 @@ pub(super) struct MetaAltarSnapshot(MetaProgression);
 
 pub(super) fn spawn_run_reward_menu(
     mut commands: Commands,
+    fonts: Res<UiFonts>,
     run_state: Res<RunStateRes>,
     player_combat: Res<PlayerCombat>,
 ) {
-    build_run_reward_ui(&mut commands, &run_state.0, &player_combat.0);
+    build_run_reward_ui(&mut commands, &fonts, &run_state.0, &player_combat.0);
 }
 
 pub(super) fn rebuild_run_reward_on_shrine(
     mut commands: Commands,
+    fonts: Res<UiFonts>,
     run_state: Res<RunStateRes>,
     player_combat: Res<PlayerCombat>,
     roots: Query<(Entity, &RunRewardSnapshot), With<RunRewardMenuRoot>>,
@@ -52,10 +55,15 @@ pub(super) fn rebuild_run_reward_on_shrine(
     for (entity, _) in &roots {
         commands.entity(entity).despawn();
     }
-    build_run_reward_ui(&mut commands, &run_state.0, &player_combat.0);
+    build_run_reward_ui(&mut commands, &fonts, &run_state.0, &player_combat.0);
 }
 
-fn build_run_reward_ui(commands: &mut Commands, run_state: &RunState, combat: &PlayerCombatState) {
+fn build_run_reward_ui(
+    commands: &mut Commands,
+    fonts: &UiFonts,
+    run_state: &RunState,
+    combat: &PlayerCombatState,
+) {
     let stage_num = run_state.current_stage + 1;
     let total = run_state.total_stages();
     let seed = run_state.seed().unwrap_or(0);
@@ -87,9 +95,10 @@ fn build_run_reward_ui(commands: &mut Commands, run_state: &RunState, combat: &P
         .with_children(|root| {
             root.spawn((
                 Node {
+                    width: Val::Px(840.0),
                     flex_direction: FlexDirection::Column,
                     align_items: AlignItems::Center,
-                    padding: UiRect::all(Val::Px(28.0)),
+                    padding: UiRect::axes(Val::Px(28.0), Val::Px(24.0)),
                     row_gap: Val::Px(14.0),
                     border: UiRect::all(Val::Px(2.0)),
                     ..default()
@@ -100,11 +109,9 @@ fn build_run_reward_ui(commands: &mut Commands, run_state: &RunState, combat: &P
             .with_children(|panel| {
                 panel.spawn((
                     Text::new("RUNEN- & ALCHEMIE-BELOHNUNG"),
-                    TextFont {
-                        font_size: FontSize::Px(32.0),
-                        ..default()
-                    },
+                    fonts.bold(30.0),
                     TextColor(TEXT_GOLD),
+                    TextLayout::justify(Justify::Center),
                 ));
                 let reward_prompt = if run_state.current_mutator() == ChamberMutator::EliteGauntlet
                 {
@@ -118,15 +125,14 @@ fn build_run_reward_ui(commands: &mut Commands, run_state: &RunState, combat: &P
                 };
                 panel.spawn((
                     Text::new(reward_prompt),
-                    TextFont {
-                        font_size: FontSize::Px(15.0),
-                        ..default()
-                    },
+                    fonts.regular(15.0),
                     TextColor(TEXT_PARCHMENT),
+                    TextLayout::justify(Justify::Center),
                 ));
 
                 panel
                     .spawn(Node {
+                        width: Val::Percent(100.0),
                         flex_direction: FlexDirection::Row,
                         column_gap: Val::Px(14.0),
                         margin: UiRect::vertical(Val::Px(4.0)),
@@ -152,8 +158,9 @@ fn build_run_reward_ui(commands: &mut Commands, run_state: &RunState, combat: &P
                                 Hovered::default(),
                                 MenuAction::PickRunReward(idx),
                                 Node {
-                                    width: Val::Px(250.0),
-                                    min_height: Val::Px(140.0),
+                                    flex_grow: 1.0,
+                                    flex_basis: Val::Px(0.0),
+                                    min_height: Val::Px(148.0),
                                     flex_direction: FlexDirection::Column,
                                     justify_content: JustifyContent::FlexStart,
                                     align_items: AlignItems::FlexStart,
@@ -168,31 +175,24 @@ fn build_run_reward_ui(commands: &mut Commands, run_state: &RunState, combat: &P
                             .with_children(|card| {
                                 card.spawn((
                                     Text::new(header_text),
-                                    TextFont {
-                                        font_size: FontSize::Px(12.5),
-                                        ..default()
-                                    },
+                                    fonts.bold(12.5),
                                     TextColor(rarity_color),
                                 ));
                                 card.spawn((
                                     Text::new(relic.modifier.label_de.clone()),
-                                    TextFont {
-                                        font_size: FontSize::Px(18.0),
-                                        ..default()
-                                    },
+                                    fonts.bold(18.0),
                                     TextColor(TEXT_GOLD),
                                 ));
                                 card.spawn((
                                     Text::new(relic.description_de),
-                                    TextFont {
-                                        font_size: FontSize::Px(14.0),
-                                        ..default()
-                                    },
+                                    fonts.regular(14.0),
                                     TextColor(TEXT_PARCHMENT),
                                 ));
                             });
                         }
                     });
+
+                spawn_divider(panel);
 
                 // Alchemy Shrine optional bargain strip
                 panel.spawn((
@@ -200,54 +200,57 @@ fn build_run_reward_ui(commands: &mut Commands, run_state: &RunState, combat: &P
                         "Alchemie-Schrein (LP {}/{} · Blau {} · Grün {})",
                         combat.health, combat.max_health, combat.blue_mana, combat.green_mana
                     )),
-                    TextFont {
-                        font_size: FontSize::Px(13.5),
-                        ..default()
-                    },
+                    fonts.bold(13.5),
                     TextColor(TEXT_GOLD),
+                    TextLayout::justify(Justify::Center),
                 ));
 
                 if run_state.shrine_used_this_stage {
                     panel.spawn((
                         Text::new("Alchemie-Schrein in dieser Kammer bereits genutzt."),
-                        TextFont {
-                            font_size: FontSize::Px(13.0),
-                            ..default()
-                        },
+                        fonts.regular(13.5),
                         TextColor(TEXT_MUTED),
+                        TextLayout::justify(Justify::Center),
                     ));
                 } else {
                     panel
                         .spawn(Node {
+                            width: Val::Percent(100.0),
                             flex_direction: FlexDirection::Row,
                             column_gap: Val::Px(12.0),
                             ..default()
                         })
                         .with_children(|row| {
                             let blood_label = if combat.health > 25 {
-                                "Blut-Altar (-20 LP -> +1 Artefakt & +35 Mana)"
+                                "Blut-Altar (-20 LP → +1 Artefakt & +35 Mana)"
                             } else {
                                 "Blut-Altar (Zu wenig LP)"
                             };
                             let reroll_label = if combat.blue_mana >= 30 && combat.green_mana >= 30
                             {
-                                "Runen-Schmiede (-30 Mana -> Neu würfeln)"
+                                "Runen-Schmiede (-30 Mana → Neu würfeln)"
                             } else {
                                 "Runen-Schmiede (30 Blau & Grün benötigt)"
                             };
-                            spawn_sized_button(
+                            spawn_flex_button(
                                 row,
+                                fonts,
                                 blood_label,
                                 MenuAction::UseShrine(ShrineOffer::BloodOffering),
                                 ButtonTextTag::None,
-                                375.0,
+                                ButtonStyle::Standard,
+                                1.0,
+                                42.0,
                             );
-                            spawn_sized_button(
+                            spawn_flex_button(
                                 row,
+                                fonts,
                                 reroll_label,
                                 MenuAction::UseShrine(ShrineOffer::RuneReroll),
                                 ButtonTextTag::None,
-                                375.0,
+                                ButtonStyle::Standard,
+                                1.0,
+                                42.0,
                             );
                         });
                 }
@@ -255,7 +258,11 @@ fn build_run_reward_ui(commands: &mut Commands, run_state: &RunState, combat: &P
         });
 }
 
-pub(super) fn spawn_run_route_menu(mut commands: Commands, run_state: Res<RunStateRes>) {
+pub(super) fn spawn_run_route_menu(
+    mut commands: Commands,
+    fonts: Res<UiFonts>,
+    run_state: Res<RunStateRes>,
+) {
     let stage_num = run_state.0.current_stage + 1;
     let total = run_state.0.total_stages();
     let seed = run_state.0.seed().unwrap_or(0);
@@ -276,10 +283,11 @@ pub(super) fn spawn_run_route_menu(mut commands: Commands, run_state: Res<RunSta
         .with_children(|root| {
             root.spawn((
                 Node {
+                    width: Val::Px(720.0),
                     flex_direction: FlexDirection::Column,
                     align_items: AlignItems::Center,
-                    padding: UiRect::all(Val::Px(30.0)),
-                    row_gap: Val::Px(16.0),
+                    padding: UiRect::axes(Val::Px(28.0), Val::Px(24.0)),
+                    row_gap: Val::Px(14.0),
                     border: UiRect::all(Val::Px(2.0)),
                     ..default()
                 },
@@ -289,28 +297,25 @@ pub(super) fn spawn_run_route_menu(mut commands: Commands, run_state: Res<RunSta
             .with_children(|panel| {
                 panel.spawn((
                     Text::new("PFAD WÄHLEN"),
-                    TextFont {
-                        font_size: FontSize::Px(34.0),
-                        ..default()
-                    },
+                    fonts.bold(32.0),
                     TextColor(TEXT_GOLD),
+                    TextLayout::justify(Justify::Center),
                 ));
                 panel.spawn((
                     Text::new(format!(
                         "Kammer {stage_num}/{total} wählen (Seed #{seed}) · Endboss: {boss_name}"
                     )),
-                    TextFont {
-                        font_size: FontSize::Px(15.0),
-                        ..default()
-                    },
+                    fonts.regular(15.0),
                     TextColor(TEXT_PARCHMENT),
+                    TextLayout::justify(Justify::Center),
                 ));
 
                 panel
                     .spawn(Node {
+                        width: Val::Percent(100.0),
                         flex_direction: FlexDirection::Row,
                         column_gap: Val::Px(16.0),
-                        margin: UiRect::vertical(Val::Px(6.0)),
+                        margin: UiRect::vertical(Val::Px(4.0)),
                         ..default()
                     })
                     .with_children(|row| {
@@ -326,8 +331,9 @@ pub(super) fn spawn_run_route_menu(mut commands: Commands, run_state: Res<RunSta
                                 Hovered::default(),
                                 MenuAction::PickRoute(idx),
                                 Node {
-                                    width: Val::Px(320.0),
-                                    min_height: Val::Px(150.0),
+                                    flex_grow: 1.0,
+                                    flex_basis: Val::Px(0.0),
+                                    min_height: Val::Px(156.0),
                                     flex_direction: FlexDirection::Column,
                                     justify_content: JustifyContent::FlexStart,
                                     align_items: AlignItems::FlexStart,
@@ -342,18 +348,12 @@ pub(super) fn spawn_run_route_menu(mut commands: Commands, run_state: Res<RunSta
                             .with_children(|card| {
                                 card.spawn((
                                     Text::new(spec.mutator.display_name_de()),
-                                    TextFont {
-                                        font_size: FontSize::Px(13.0),
-                                        ..default()
-                                    },
+                                    fonts.bold(13.0),
                                     TextColor(mutator_color),
                                 ));
                                 card.spawn((
                                     Text::new(spec.title_de.clone()),
-                                    TextFont {
-                                        font_size: FontSize::Px(18.0),
-                                        ..default()
-                                    },
+                                    fonts.bold(18.0),
                                     TextColor(TEXT_GOLD),
                                 ));
                                 if spec.stitched_room_ids.len() > 1 {
@@ -364,19 +364,13 @@ pub(super) fn spawn_run_route_menu(mut commands: Commands, run_state: Res<RunSta
                                         .collect();
                                     card.spawn((
                                         Text::new(format!("Pfad: {}", hall_chain.join(" → "))),
-                                        TextFont {
-                                            font_size: FontSize::Px(12.5),
-                                            ..default()
-                                        },
+                                        fonts.regular(12.5),
                                         TextColor(TEXT_MUTED),
                                     ));
                                 }
                                 card.spawn((
                                     Text::new(spec.mutator.description_de()),
-                                    TextFont {
-                                        font_size: FontSize::Px(14.0),
-                                        ..default()
-                                    },
+                                    fonts.regular(14.0),
                                     TextColor(TEXT_PARCHMENT),
                                 ));
                                 card.spawn((
@@ -385,10 +379,7 @@ pub(super) fn spawn_run_route_menu(mut commands: Commands, run_state: Res<RunSta
                                         spec.enemy_hp_scale * 100.0,
                                         spec.enemy_damage_scale * 100.0
                                     )),
-                                    TextFont {
-                                        font_size: FontSize::Px(12.5),
-                                        ..default()
-                                    },
+                                    fonts.regular(12.5),
                                     TextColor(TEXT_MUTED),
                                 ));
                             });
@@ -400,13 +391,15 @@ pub(super) fn spawn_run_route_menu(mut commands: Commands, run_state: Res<RunSta
 
 pub(super) fn spawn_meta_altar_menu(
     mut commands: Commands,
+    fonts: Res<UiFonts>,
     roguelite_stats: Res<RogueliteStatsRes>,
 ) {
-    build_meta_altar_ui(&mut commands, &roguelite_stats.0.meta);
+    build_meta_altar_ui(&mut commands, &fonts, &roguelite_stats.0.meta);
 }
 
 pub(super) fn rebuild_meta_altar_on_change(
     mut commands: Commands,
+    fonts: Res<UiFonts>,
     roguelite_stats: Res<RogueliteStatsRes>,
     roots: Query<(Entity, &MetaAltarSnapshot), With<MetaAltarMenuRoot>>,
 ) {
@@ -421,10 +414,10 @@ pub(super) fn rebuild_meta_altar_on_change(
     for (entity, _) in &roots {
         commands.entity(entity).despawn();
     }
-    build_meta_altar_ui(&mut commands, meta);
+    build_meta_altar_ui(&mut commands, &fonts, meta);
 }
 
-fn build_meta_altar_ui(commands: &mut Commands, meta: &MetaProgression) {
+fn build_meta_altar_ui(commands: &mut Commands, fonts: &UiFonts, meta: &MetaProgression) {
     let asc = ascension_spec(meta.selected_ascension);
     let asc_label = format!(
         "Fluchstufe {}/{}: {}",
@@ -447,10 +440,10 @@ fn build_meta_altar_ui(commands: &mut Commands, meta: &MetaProgression) {
         .with_children(|root| {
             root.spawn((
                 Node {
-                    width: Val::Px(640.0),
+                    width: Val::Px(680.0),
                     flex_direction: FlexDirection::Column,
                     align_items: AlignItems::Center,
-                    padding: UiRect::all(Val::Px(26.0)),
+                    padding: UiRect::axes(Val::Px(28.0), Val::Px(24.0)),
                     row_gap: Val::Px(10.0),
                     border: UiRect::all(Val::Px(2.0)),
                     ..default()
@@ -461,38 +454,39 @@ fn build_meta_altar_ui(commands: &mut Commands, meta: &MetaProgression) {
             .with_children(|panel| {
                 panel.spawn((
                     Text::new("ALTAR DER EWIGKEIT"),
-                    TextFont {
-                        font_size: FontSize::Px(32.0),
-                        ..default()
-                    },
+                    fonts.bold(32.0),
                     TextColor(TEXT_GOLD),
+                    TextLayout::justify(Justify::Center),
                 ));
                 panel.spawn((
                     Text::new(format!(
                         "Seelen-Essenz: {} · Gesamt verdient: {} · Höchster bezwungener Fluch: {}",
                         meta.essence, meta.total_essence_earned, meta.highest_ascension_cleared
                     )),
-                    TextFont {
-                        font_size: FontSize::Px(14.0),
-                        ..default()
-                    },
+                    fonts.regular(14.0),
                     TextColor(TEXT_PARCHMENT),
+                    TextLayout::justify(Justify::Center),
                 ));
 
                 // Ascension selector row
                 panel
-                    .spawn(Node {
-                        width: Val::Percent(100.0),
-                        flex_direction: FlexDirection::Row,
-                        justify_content: JustifyContent::SpaceBetween,
-                        align_items: AlignItems::Center,
-                        padding: UiRect::axes(Val::Px(10.0), Val::Px(8.0)),
-                        border: UiRect::all(Val::Px(1.5)),
-                        ..default()
-                    })
+                    .spawn((
+                        Node {
+                            width: Val::Percent(100.0),
+                            flex_direction: FlexDirection::Row,
+                            justify_content: JustifyContent::SpaceBetween,
+                            align_items: AlignItems::Center,
+                            padding: UiRect::axes(Val::Px(12.0), Val::Px(9.0)),
+                            border: UiRect::all(Val::Px(1.5)),
+                            ..default()
+                        },
+                        BackgroundColor(INSET_BG),
+                        BorderColor::all(BTN_BORDER),
+                    ))
                     .with_children(|row| {
                         spawn_sized_button(
                             row,
+                            fonts,
                             "-",
                             MenuAction::AdjustAscension(-1),
                             ButtonTextTag::None,
@@ -507,23 +501,20 @@ fn build_meta_altar_ui(commands: &mut Commands, meta: &MetaProgression) {
                         .with_children(|mid| {
                             mid.spawn((
                                 Text::new(asc_label),
-                                TextFont {
-                                    font_size: FontSize::Px(15.5),
-                                    ..default()
-                                },
+                                fonts.bold(15.5),
                                 TextColor(TEXT_GOLD),
+                                TextLayout::justify(Justify::Center),
                             ));
                             mid.spawn((
                                 Text::new(asc.description_de),
-                                TextFont {
-                                    font_size: FontSize::Px(12.5),
-                                    ..default()
-                                },
+                                fonts.regular(12.5),
                                 TextColor(TEXT_MUTED),
+                                TextLayout::justify(Justify::Center),
                             ));
                         });
                         spawn_sized_button(
                             row,
+                            fonts,
                             "+",
                             MenuAction::AdjustAscension(1),
                             ButtonTextTag::None,
@@ -571,36 +562,35 @@ fn build_meta_altar_ui(commands: &mut Commands, meta: &MetaProgression) {
                                         "{} (Stufe {rank}/3)",
                                         upgrade.display_name_de()
                                     )),
-                                    TextFont {
-                                        font_size: FontSize::Px(15.0),
-                                        ..default()
-                                    },
+                                    fonts.bold(15.0),
                                     TextColor(TEXT_GOLD),
                                 ));
                                 info.spawn((
                                     Text::new(upgrade.description_de()),
-                                    TextFont {
-                                        font_size: FontSize::Px(12.5),
-                                        ..default()
-                                    },
+                                    fonts.regular(12.5),
                                     TextColor(TEXT_PARCHMENT),
                                 ));
                             });
                             spawn_sized_button(
                                 row,
+                                fonts,
                                 &btn_label,
                                 MenuAction::BuyMetaUpgrade(upgrade),
                                 ButtonTextTag::None,
-                                126.0,
+                                128.0,
                             );
                         });
                 }
 
+                spawn_divider(panel);
+
                 spawn_menu_button(
                     panel,
+                    fonts,
                     "Zurück zum Hauptmenü",
                     MenuAction::BackToMainMenu,
                     ButtonTextTag::None,
+                    ButtonStyle::Primary,
                 );
             });
         });
@@ -608,6 +598,7 @@ fn build_meta_altar_ui(commands: &mut Commands, meta: &MetaProgression) {
 
 pub(super) fn spawn_run_history_menu(
     mut commands: Commands,
+    fonts: Res<UiFonts>,
     roguelite_stats: Res<RogueliteStatsRes>,
 ) {
     let s = &roguelite_stats.0;
@@ -644,9 +635,10 @@ pub(super) fn spawn_run_history_menu(
         .with_children(|root| {
             root.spawn((
                 Node {
+                    width: Val::Px(640.0),
                     flex_direction: FlexDirection::Column,
                     align_items: AlignItems::Center,
-                    padding: UiRect::all(Val::Px(28.0)),
+                    padding: UiRect::axes(Val::Px(28.0), Val::Px(24.0)),
                     row_gap: Val::Px(10.0),
                     border: UiRect::all(Val::Px(2.0)),
                     ..default()
@@ -657,29 +649,25 @@ pub(super) fn spawn_run_history_menu(
             .with_children(|panel| {
                 panel.spawn((
                     Text::new("RUN-CHRONIK"),
-                    TextFont {
-                        font_size: FontSize::Px(32.0),
-                        ..default()
-                    },
+                    fonts.bold(32.0),
                     TextColor(TEXT_GOLD),
+                    TextLayout::justify(Justify::Center),
                 ));
                 panel.spawn((
                     Text::new(summary),
-                    TextFont {
-                        font_size: FontSize::Px(15.0),
-                        ..default()
-                    },
+                    fonts.regular(14.5),
                     TextColor(TEXT_PARCHMENT),
+                    TextLayout::justify(Justify::Center),
                 ));
+
+                spawn_divider(panel);
 
                 if s.recent_runs.is_empty() {
                     panel.spawn((
                         Text::new("Noch keine abgeschlossenen Roguelite-Runs."),
-                        TextFont {
-                            font_size: FontSize::Px(14.5),
-                            ..default()
-                        },
+                        fonts.regular(14.5),
                         TextColor(TEXT_MUTED),
+                        TextLayout::justify(Justify::Center),
                     ));
                 } else {
                     for entry in &s.recent_runs {
@@ -711,20 +699,22 @@ pub(super) fn spawn_run_history_menu(
                         );
                         panel.spawn((
                             Text::new(line),
-                            TextFont {
-                                font_size: FontSize::Px(13.5),
-                                ..default()
-                            },
+                            fonts.regular(13.5),
                             TextColor(line_color),
+                            TextLayout::justify(Justify::Center),
                         ));
                     }
                 }
 
+                spawn_divider(panel);
+
                 spawn_menu_button(
                     panel,
+                    &fonts,
                     "Zurück",
                     MenuAction::BackToMainMenu,
                     ButtonTextTag::None,
+                    ButtonStyle::Primary,
                 );
             });
         });
