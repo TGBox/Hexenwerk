@@ -2,8 +2,8 @@
 
 Eine eigenständige Rust-Adaption im Geiste von *Heretic* und *Hexen* – umgesetzt mit **Bevy 0.20**, modularen `RON`-Räumen und einem jederzeit umschaltbaren **Dual-Visual-Modus** (*2.5D-Sprites* ↔ *Low-Poly-3D*).
 
-> **Aktueller Stand: Stufe 2 – Meilenstein R4 (3. Klasse & Endlos-Modus)**
-> Drei spielbare Heldenklassen (*Eisen-Priester*, *Runen-Hexe* & neu: **Schattenjäger** mit *Nachtsichel*, *Dämmerarmbrust*, *Hexen-Rauchfass* und eigenen Klassen-Relikten), **Endlos-Modus („Tiefer Abstieg“)** nach einem Roguelite-Sieg mit skalierender Schleifen-Schwierigkeit (`loop_depth` / `deepest_loop`), **Tages-Seed**, **verzweigter Pfadwahl** nach jeder Kammer (`AppState::RunRoute`) über alle 5 Arenen, **Alchemie-Schrein** (*Blut-Altar* & *Runen-Schmiede*), **21 Relikten**, **Run-Chronik** im Hauptmenü, **Roster 2.0** (*Pest-Alchemist* & zweiter Roguelite-Boss *Erz-Alchemist Vaelor*) sowie der vollständigen 4-Raum-Kampagne aus Stufe 1 ([Modding-Leitfaden](docs/modding-and-assets.md)).
+> **Aktueller Stand: Stufe 2 – Meilenstein R5 (Verbundene Etagen & Altar der Ewigkeit)**
+> Live-**Connector-Stitching** (2–3 verbundene `RON`-Hallen pro Roguelite-Kammer samt ausgemeißelten Torbögen & HUD-Etagen-Minimap/Kompass), **Altar der Ewigkeit** (Meta-Progression über *Seelen-Essenz*, 5 dauerhafte 3-Stufen-Upgrades & wählbare **Fluchstufen 1–5**), **3 Heldenklassen** (*Eisen-Priester*, *Runen-Hexe* & *Schattenjäger*), **Endlos-Modus („Tiefer Abstieg“)**, **Tages-Seed**, **verzweigter Pfadwahl**, **Alchemie-Schrein**, **21 Relikten**, **Run-Chronik** und **Roster 2.0** ([Modding-Leitfaden](docs/modding-and-assets.md)).
 
 ## Voraussetzungen
 
@@ -16,7 +16,7 @@ Eine eigenständige Rust-Adaption im Geiste von *Heretic* und *Hexen* – umgese
 cargo run
 ```
 
-## Steuerung (Stufe 2 – R4)
+## Steuerung (Stufe 2 – R5)
 
 - `WASD` / Pfeiltasten: Bewegen
 - `Maus`: Umsehen

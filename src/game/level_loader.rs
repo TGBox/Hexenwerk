@@ -7,7 +7,9 @@ use bevy::prelude::*;
 use crate::domain::collision::CollisionWorld;
 use crate::domain::combat::{HealthPool, ManaPoolKind};
 use crate::domain::enemy::EnemyKind;
-use crate::domain::level::{EnemySpawnDef, PropSpawnDef, PropVisualKind, RoomDefinition};
+use crate::domain::level::{
+    EnemySpawnDef, FloorSegmentInfo, PropSpawnDef, PropVisualKind, RoomDefinition,
+};
 use crate::domain::progression::CampaignProgress;
 use crate::domain::roguelite::{ChamberMutator, RunState};
 use crate::game::combat::{CombatTarget, ManaPickup, WingSealPickup};
@@ -92,7 +94,7 @@ fn process_room_transition(
         return;
     };
 
-    let Some(definition) = spawn_room_contents(
+    let Some((definition, segment_count)) = spawn_room_contents(
         &target_room,
         &mut commands,
         &mut meshes,
@@ -154,17 +156,81 @@ fn process_room_transition(
 
     if run_state.0.active {
         let mutator = run_state.0.current_mutator();
-        if mutator != ChamberMutator::Standard {
-            feedback.set_notice(
-                format!(
-                    "{}: {}",
-                    mutator.display_name_de(),
-                    mutator.description_de()
-                ),
-                4.0,
-            );
+        let chain_note = if segment_count > 1 {
+            Some(format!("Verbundene Etage: {segment_count} Hallen"))
+        } else {
+            None
+        };
+        let mutator_note = if mutator != ChamberMutator::Standard {
+            Some(format!(
+                "{}: {}",
+                mutator.display_name_de(),
+                mutator.description_de()
+            ))
+        } else {
+            None
+        };
+        let combined = match (chain_note, mutator_note) {
+            (Some(c), Some(m)) => Some(format!("{c} · {m}")),
+            (Some(c), None) => Some(c),
+            (None, Some(m)) => Some(m),
+            (None, None) => None,
+        };
+        if let Some(msg) = combined {
+            feedback.set_notice(msg, 4.0);
         }
     }
+}
+
+fn load_room_or_stitched(
+    room_id: &str,
+    run_state: &RunState,
+) -> Option<(RoomDefinition, Vec<FloorSegmentInfo>)> {
+    if run_state.active {
+        if let Some(spec) = run_state.current_spec() {
+            if spec.room_id == room_id && spec.stitched_room_ids.len() > 1 {
+                let mut loaded = Vec::with_capacity(spec.stitched_room_ids.len());
+                let mut all_ok = true;
+                for seg_id in &spec.stitched_room_ids {
+                    let seg_path = resolve_room_path(seg_id);
+                    match RoomDefinition::load_from_file(&seg_path) {
+                        Ok(room) => loaded.push(room),
+                        Err(err) => {
+                            warn!(
+                                "Failed to load stitched segment '{}' ({}): {err}",
+                                seg_id,
+                                seg_path.display()
+                            );
+                            all_ok = false;
+                            break;
+                        }
+                    }
+                }
+                if all_ok {
+                    let refs: Vec<&RoomDefinition> = loaded.iter().collect();
+                    match RoomDefinition::stitch_chain(&refs, 0.5) {
+                        Ok(stitched) => return Some((stitched.definition, stitched.segments)),
+                        Err(err) => {
+                            warn!("Connector stitching failed for '{}': {err}", room_id);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let path = resolve_room_path(room_id);
+    let definition = match RoomDefinition::load_from_file(&path) {
+        Ok(room) => room,
+        Err(err) => {
+            error!("Failed to load room '{}': {err}", path.display());
+            return None;
+        }
+    };
+    let single = RoomDefinition::stitch_chain(&[&definition], 0.5)
+        .ok()
+        .map_or_else(Vec::new, |s| s.segments);
+    Some((definition, single))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -179,15 +245,9 @@ fn spawn_room_contents(
     run_state: &RunState,
     boss_hud: &mut BossHudState,
     existing_room_entities: &Query<Entity, With<RoomScoped>>,
-) -> Option<RoomDefinition> {
-    let path = resolve_room_path(room_id);
-    let definition = match RoomDefinition::load_from_file(&path) {
-        Ok(room) => room,
-        Err(err) => {
-            error!("Failed to load room '{}': {err}", path.display());
-            return None;
-        }
-    };
+) -> Option<(RoomDefinition, usize)> {
+    let (definition, floor_segments) = load_room_or_stitched(room_id, run_state)?;
+    let segment_count = floor_segments.len();
 
     for entity in existing_room_entities {
         commands.entity(entity).despawn();
@@ -350,6 +410,7 @@ fn spawn_room_contents(
     commands.insert_resource(ActiveRoom {
         definition: definition.clone(),
         collision,
+        floor_segments,
     });
-    Some(definition)
+    Some((definition, segment_count))
 }
