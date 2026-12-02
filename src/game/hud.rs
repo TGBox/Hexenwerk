@@ -15,8 +15,13 @@ use crate::domain::combat::{
 };
 use crate::domain::persistence::UserSettings;
 use crate::domain::progression::CampaignProgress;
-use crate::domain::roguelite::{ChamberMutator, ClaimedReward, RelicRarity, RunState, SeededRng};
+use crate::domain::roguelite::{
+    current_daily_seed, ChamberMutator, ClaimedReward, RelicRarity, RunState, SeededRng,
+    ShrineOffer, ShrineOutcome,
+};
 use crate::game::audio::PlaySfx;
+use crate::game::combat::CombatTarget;
+use crate::game::enemy::EnemyAgent;
 use crate::game::player::{toggle_window_mode, window_mode_label_de};
 use crate::game::state::{
     ActiveRoom, AppState, BossHudState, CampaignProgressRes, CombatFeedbackState, InteractionHint,
@@ -64,6 +69,16 @@ impl Plugin for HudPlugin {
                 OnExit(AppState::RunReward),
                 despawn_tagged::<RunRewardMenuRoot>,
             )
+            .add_systems(OnEnter(AppState::RunRoute), spawn_run_route_menu)
+            .add_systems(
+                OnExit(AppState::RunRoute),
+                despawn_tagged::<RunRouteMenuRoot>,
+            )
+            .add_systems(OnEnter(AppState::RunHistory), spawn_run_history_menu)
+            .add_systems(
+                OnExit(AppState::RunHistory),
+                despawn_tagged::<RunHistoryMenuRoot>,
+            )
             .add_systems(OnEnter(AppState::Defeated), spawn_defeated_menu)
             .add_systems(
                 OnExit(AppState::Defeated),
@@ -78,6 +93,7 @@ impl Plugin for HudPlugin {
                     update_class_card_visuals,
                     sync_mode_labels,
                     sync_seed_button_label.run_if(in_state(AppState::MainMenu)),
+                    rebuild_run_reward_on_shrine.run_if(in_state(AppState::RunReward)),
                     sync_class_and_display_labels,
                     sync_settings_value_labels.run_if(in_state(AppState::Settings)),
                     update_hud_prompts_and_viewmodel.run_if(in_state(AppState::Playing)),
@@ -103,6 +119,18 @@ struct PauseMenuRoot;
 
 #[derive(Component)]
 struct RunRewardMenuRoot;
+
+#[derive(Component)]
+struct RunRewardSnapshot {
+    reroll_count: u32,
+    shrine_used: bool,
+}
+
+#[derive(Component)]
+struct RunRouteMenuRoot;
+
+#[derive(Component)]
+struct RunHistoryMenuRoot;
 
 #[derive(Component)]
 struct DefeatedMenuRoot;
@@ -220,7 +248,11 @@ enum MenuAction {
     EnterCombatTrial,
     StartRogueliteRun,
     RollRunSeed,
+    UseDailySeed,
+    OpenRunHistory,
     PickRunReward(usize),
+    UseShrine(ShrineOffer),
+    PickRoute(usize),
     NewCampaign,
     OpenSettings,
     CloseSettings,
@@ -282,7 +314,7 @@ fn spawn_main_menu(
     let display_label = display_mode_label(window_query.single().ok());
     let active_class = player_combat.0.class;
     let has_saved_progress = progress.0.seal_count() > 0 || progress.0.boss_defeated;
-    let seed_label = format!("Run-Seed: #{} [Neu würfeln]", selected_seed.0);
+    let seed_label = format!("Seed: #{} ↻", selected_seed.0);
 
     commands
         .spawn((
@@ -319,7 +351,7 @@ fn spawn_main_menu(
                     TextColor(TEXT_GOLD),
                 ));
                 panel.spawn((
-                    Text::new("Stufe 2 – Roguelite-Runs, Runen-Synergien & Kampagne"),
+                    Text::new("Stufe 2 – Roguelite-Runs, Routenwahl & Roster 2.0"),
                     TextFont {
                         font_size: FontSize::Px(16.0),
                         ..default()
@@ -389,12 +421,29 @@ fn spawn_main_menu(
                     MenuAction::StartRogueliteRun,
                     ButtonTextTag::None,
                 );
-                spawn_menu_button(
-                    panel,
-                    &seed_label,
-                    MenuAction::RollRunSeed,
-                    ButtonTextTag::Seed,
-                );
+                panel
+                    .spawn(Node {
+                        width: Val::Px(310.0),
+                        flex_direction: FlexDirection::Row,
+                        column_gap: Val::Px(10.0),
+                        ..default()
+                    })
+                    .with_children(|row| {
+                        spawn_sized_button(
+                            row,
+                            &seed_label,
+                            MenuAction::RollRunSeed,
+                            ButtonTextTag::Seed,
+                            185.0,
+                        );
+                        spawn_sized_button(
+                            row,
+                            "Tages-Seed",
+                            MenuAction::UseDailySeed,
+                            ButtonTextTag::None,
+                            115.0,
+                        );
+                    });
                 spawn_menu_button(
                     panel,
                     "Kampfprobe: Katakomben",
@@ -409,12 +458,29 @@ fn spawn_main_menu(
                         ButtonTextTag::None,
                     );
                 }
-                spawn_menu_button(
-                    panel,
-                    "Einstellungen",
-                    MenuAction::OpenSettings,
-                    ButtonTextTag::None,
-                );
+                panel
+                    .spawn(Node {
+                        width: Val::Px(310.0),
+                        flex_direction: FlexDirection::Row,
+                        column_gap: Val::Px(10.0),
+                        ..default()
+                    })
+                    .with_children(|row| {
+                        spawn_sized_button(
+                            row,
+                            "Einstellungen",
+                            MenuAction::OpenSettings,
+                            ButtonTextTag::None,
+                            150.0,
+                        );
+                        spawn_sized_button(
+                            row,
+                            "Run-Chronik",
+                            MenuAction::OpenRunHistory,
+                            ButtonTextTag::None,
+                            150.0,
+                        );
+                    });
                 spawn_menu_button(
                     panel,
                     &mode_label,
@@ -909,14 +975,57 @@ fn spawn_defeated_menu(
         });
 }
 
-fn spawn_run_reward_menu(mut commands: Commands, run_state: Res<RunStateRes>) {
-    let stage_num = run_state.0.current_stage + 1;
-    let total = run_state.0.total_stages();
-    let seed = run_state.0.seed().unwrap_or(0);
+fn spawn_run_reward_menu(
+    mut commands: Commands,
+    run_state: Res<RunStateRes>,
+    player_combat: Res<PlayerCombat>,
+) {
+    build_run_reward_ui(&mut commands, &run_state.0, &player_combat.0);
+}
+
+fn rebuild_run_reward_on_shrine(
+    mut commands: Commands,
+    run_state: Res<RunStateRes>,
+    player_combat: Res<PlayerCombat>,
+    roots: Query<(Entity, &RunRewardSnapshot), With<RunRewardMenuRoot>>,
+) {
+    if !run_state.is_changed() {
+        return;
+    }
+    let needs_rebuild = roots.iter().any(|(_, snap)| {
+        snap.reroll_count != run_state.0.reroll_count
+            || snap.shrine_used != run_state.0.shrine_used_this_stage
+    });
+    if !needs_rebuild {
+        return;
+    }
+    for (entity, _) in &roots {
+        commands.entity(entity).despawn();
+    }
+    build_run_reward_ui(&mut commands, &run_state.0, &player_combat.0);
+}
+
+fn build_run_reward_ui(
+    commands: &mut Commands,
+    run_state: &RunState,
+    combat: &PlayerCombatState,
+) {
+    let stage_num = run_state.current_stage + 1;
+    let total = run_state.total_stages();
+    let seed = run_state.seed().unwrap_or(0);
+    let boss_preview = if stage_num + 1 == total {
+        format!(" · Nächster Boss: {}", run_state.boss_kind().display_name_de())
+    } else {
+        String::new()
+    };
 
     commands
         .spawn((
             RunRewardMenuRoot,
+            RunRewardSnapshot {
+                reroll_count: run_state.reroll_count,
+                shrine_used: run_state.shrine_used_this_stage,
+            },
             Node {
                 width: Val::Percent(100.0),
                 height: Val::Percent(100.0),
@@ -931,8 +1040,8 @@ fn spawn_run_reward_menu(mut commands: Commands, run_state: Res<RunStateRes>) {
                 Node {
                     flex_direction: FlexDirection::Column,
                     align_items: AlignItems::Center,
-                    padding: UiRect::all(Val::Px(30.0)),
-                    row_gap: Val::Px(16.0),
+                    padding: UiRect::all(Val::Px(28.0)),
+                    row_gap: Val::Px(14.0),
                     border: UiRect::all(Val::Px(2.0)),
                     ..default()
                 },
@@ -948,13 +1057,14 @@ fn spawn_run_reward_menu(mut commands: Commands, run_state: Res<RunStateRes>) {
                     },
                     TextColor(TEXT_GOLD),
                 ));
-                let reward_prompt = if run_state.0.current_mutator() == ChamberMutator::EliteGauntlet {
+                let reward_prompt = if run_state.current_mutator() == ChamberMutator::EliteGauntlet
+                {
                     format!(
-                        "Elite-Kammer {stage_num}/{total} geräumt (Seed #{seed}) – Seltene Rune garantiert + Bonus-Artefakt!"
+                        "Elite-Kammer {stage_num}/{total} geräumt (Seed #{seed}){boss_preview} – Seltene Rune garantiert + Bonus-Artefakt!"
                     )
                 } else {
                     format!(
-                        "Kammer {stage_num}/{total} geräumt (Seed #{seed}) – Wähle 1 Synergie (+25 LP & +25 Mana):"
+                        "Kammer {stage_num}/{total} geräumt (Seed #{seed}){boss_preview} – Wähle 1 Synergie (+25 LP & +25 Mana):"
                     )
                 };
                 panel.spawn((
@@ -974,18 +1084,26 @@ fn spawn_run_reward_menu(mut commands: Commands, run_state: Res<RunStateRes>) {
                         ..default()
                     })
                     .with_children(|row| {
-                        for (idx, relic) in run_state.0.pending_rewards.iter().enumerate() {
+                        for (idx, relic) in run_state.pending_rewards.iter().enumerate() {
                             let rarity_color = match relic.rarity {
                                 RelicRarity::Common => TEXT_MUTED,
                                 RelicRarity::Rare => BLUE_MANA_FILL,
                                 RelicRarity::Eldritch => OVERDRIVE_FILL,
+                            };
+                            let header_text = match relic.class_filter {
+                                Some(cls) => format!(
+                                    "{} · [{}]",
+                                    relic.rarity.display_name_de(),
+                                    cls.display_name_de()
+                                ),
+                                None => relic.rarity.display_name_de().to_string(),
                             };
                             row.spawn((
                                 UiButton,
                                 Hovered::default(),
                                 MenuAction::PickRunReward(idx),
                                 Node {
-                                    width: Val::Px(245.0),
+                                    width: Val::Px(250.0),
                                     min_height: Val::Px(140.0),
                                     flex_direction: FlexDirection::Column,
                                     justify_content: JustifyContent::FlexStart,
@@ -1000,9 +1118,9 @@ fn spawn_run_reward_menu(mut commands: Commands, run_state: Res<RunStateRes>) {
                             ))
                             .with_children(|card| {
                                 card.spawn((
-                                    Text::new(relic.rarity.display_name_de()),
+                                    Text::new(header_text),
                                     TextFont {
-                                        font_size: FontSize::Px(13.0),
+                                        font_size: FontSize::Px(12.5),
                                         ..default()
                                     },
                                     TextColor(rarity_color),
@@ -1026,6 +1144,293 @@ fn spawn_run_reward_menu(mut commands: Commands, run_state: Res<RunStateRes>) {
                             });
                         }
                     });
+
+                // Alchemy Shrine optional bargain strip
+                panel.spawn((
+                    Text::new(format!(
+                        "Alchemie-Schrein (LP {}/{} · Blau {} · Grün {})",
+                        combat.health, combat.max_health, combat.blue_mana, combat.green_mana
+                    )),
+                    TextFont {
+                        font_size: FontSize::Px(13.5),
+                        ..default()
+                    },
+                    TextColor(TEXT_GOLD),
+                ));
+
+                if run_state.shrine_used_this_stage {
+                    panel.spawn((
+                        Text::new("Alchemie-Schrein in dieser Kammer bereits genutzt."),
+                        TextFont {
+                            font_size: FontSize::Px(13.0),
+                            ..default()
+                        },
+                        TextColor(TEXT_MUTED),
+                    ));
+                } else {
+                    panel
+                        .spawn(Node {
+                            flex_direction: FlexDirection::Row,
+                            column_gap: Val::Px(12.0),
+                            ..default()
+                        })
+                        .with_children(|row| {
+                            let blood_label = if combat.health > 25 {
+                                "Blut-Altar (-20 LP -> +1 Artefakt & +35 Mana)"
+                            } else {
+                                "Blut-Altar (Zu wenig LP)"
+                            };
+                            let reroll_label = if combat.blue_mana >= 30 && combat.green_mana >= 30
+                            {
+                                "Runen-Schmiede (-30 Mana -> Neu würfeln)"
+                            } else {
+                                "Runen-Schmiede (30 Blau & Grün benötigt)"
+                            };
+                            spawn_sized_button(
+                                row,
+                                blood_label,
+                                MenuAction::UseShrine(ShrineOffer::BloodOffering),
+                                ButtonTextTag::None,
+                                375.0,
+                            );
+                            spawn_sized_button(
+                                row,
+                                reroll_label,
+                                MenuAction::UseShrine(ShrineOffer::RuneReroll),
+                                ButtonTextTag::None,
+                                375.0,
+                            );
+                        });
+                }
+            });
+        });
+}
+
+fn spawn_run_route_menu(mut commands: Commands, run_state: Res<RunStateRes>) {
+    let stage_num = run_state.0.current_stage + 1;
+    let total = run_state.0.total_stages();
+    let seed = run_state.0.seed().unwrap_or(0);
+    let boss_name = run_state.0.boss_kind().display_name_de();
+
+    commands
+        .spawn((
+            RunRouteMenuRoot,
+            Node {
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.04, 0.04, 0.08, 0.86)),
+        ))
+        .with_children(|root| {
+            root.spawn((
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    padding: UiRect::all(Val::Px(30.0)),
+                    row_gap: Val::Px(16.0),
+                    border: UiRect::all(Val::Px(2.0)),
+                    ..default()
+                },
+                BackgroundColor(PANEL_BG),
+                BorderColor::all(BORDER_HIGHLIGHT),
+            ))
+            .with_children(|panel| {
+                panel.spawn((
+                    Text::new("PFAD WÄHLEN"),
+                    TextFont {
+                        font_size: FontSize::Px(34.0),
+                        ..default()
+                    },
+                    TextColor(TEXT_GOLD),
+                ));
+                panel.spawn((
+                    Text::new(format!(
+                        "Kammer {stage_num}/{total} wählen (Seed #{seed}) · Endboss: {boss_name}"
+                    )),
+                    TextFont {
+                        font_size: FontSize::Px(15.0),
+                        ..default()
+                    },
+                    TextColor(TEXT_PARCHMENT),
+                ));
+
+                panel
+                    .spawn(Node {
+                        flex_direction: FlexDirection::Row,
+                        column_gap: Val::Px(16.0),
+                        margin: UiRect::vertical(Val::Px(6.0)),
+                        ..default()
+                    })
+                    .with_children(|row| {
+                        for (idx, spec) in run_state.0.pending_route_choices.iter().enumerate() {
+                            let mutator_color = match spec.mutator {
+                                ChamberMutator::Standard => TEXT_MUTED,
+                                ChamberMutator::EliteGauntlet => TEXT_GOLD,
+                                ChamberMutator::ArcaneLeyline => BLUE_MANA_FILL,
+                                ChamberMutator::BloodEclipse => OVERDRIVE_FILL,
+                            };
+                            row.spawn((
+                                UiButton,
+                                Hovered::default(),
+                                MenuAction::PickRoute(idx),
+                                Node {
+                                    width: Val::Px(320.0),
+                                    min_height: Val::Px(150.0),
+                                    flex_direction: FlexDirection::Column,
+                                    justify_content: JustifyContent::FlexStart,
+                                    align_items: AlignItems::FlexStart,
+                                    padding: UiRect::all(Val::Px(16.0)),
+                                    row_gap: Val::Px(8.0),
+                                    border: UiRect::all(Val::Px(2.0)),
+                                    ..default()
+                                },
+                                BackgroundColor(BTN_NORMAL),
+                                BorderColor::all(BTN_BORDER),
+                            ))
+                            .with_children(|card| {
+                                card.spawn((
+                                    Text::new(spec.mutator.display_name_de()),
+                                    TextFont {
+                                        font_size: FontSize::Px(13.0),
+                                        ..default()
+                                    },
+                                    TextColor(mutator_color),
+                                ));
+                                card.spawn((
+                                    Text::new(spec.title_de.clone()),
+                                    TextFont {
+                                        font_size: FontSize::Px(18.0),
+                                        ..default()
+                                    },
+                                    TextColor(TEXT_GOLD),
+                                ));
+                                card.spawn((
+                                    Text::new(spec.mutator.description_de()),
+                                    TextFont {
+                                        font_size: FontSize::Px(14.0),
+                                        ..default()
+                                    },
+                                    TextColor(TEXT_PARCHMENT),
+                                ));
+                                card.spawn((
+                                    Text::new(format!(
+                                        "Gegner-LP: {:.0}% · Schaden: {:.0}%",
+                                        spec.enemy_hp_scale * 100.0,
+                                        spec.enemy_damage_scale * 100.0
+                                    )),
+                                    TextFont {
+                                        font_size: FontSize::Px(12.5),
+                                        ..default()
+                                    },
+                                    TextColor(TEXT_MUTED),
+                                ));
+                            });
+                        }
+                    });
+            });
+        });
+}
+
+fn spawn_run_history_menu(mut commands: Commands, roguelite_stats: Res<RogueliteStatsRes>) {
+    let s = &roguelite_stats.0;
+    let best_suffix = s.fastest_victory_secs.map_or_else(String::new, |secs| {
+        format!(" · Bestzeit: {}", format_duration_mm_ss(secs))
+    });
+    let summary = format!(
+        "Siege: {}/{} · Aktuelle Serie: {} · Beste Serie: {}{best_suffix}",
+        s.victories, s.total_runs, s.current_streak, s.best_streak
+    );
+
+    commands
+        .spawn((
+            RunHistoryMenuRoot,
+            Node {
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            BackgroundColor(BG_DARK),
+        ))
+        .with_children(|root| {
+            root.spawn((
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    padding: UiRect::all(Val::Px(28.0)),
+                    row_gap: Val::Px(10.0),
+                    border: UiRect::all(Val::Px(2.0)),
+                    ..default()
+                },
+                BackgroundColor(PANEL_BG),
+                BorderColor::all(BTN_BORDER),
+            ))
+            .with_children(|panel| {
+                panel.spawn((
+                    Text::new("RUN-CHRONIK"),
+                    TextFont {
+                        font_size: FontSize::Px(32.0),
+                        ..default()
+                    },
+                    TextColor(TEXT_GOLD),
+                ));
+                panel.spawn((
+                    Text::new(summary),
+                    TextFont {
+                        font_size: FontSize::Px(15.0),
+                        ..default()
+                    },
+                    TextColor(TEXT_PARCHMENT),
+                ));
+
+                if s.recent_runs.is_empty() {
+                    panel.spawn((
+                        Text::new("Noch keine abgeschlossenen Roguelite-Runs."),
+                        TextFont {
+                            font_size: FontSize::Px(14.5),
+                            ..default()
+                        },
+                        TextColor(TEXT_MUTED),
+                    ));
+                } else {
+                    for entry in &s.recent_runs {
+                        let status = if entry.victory { "Sieg" } else { "Gefallen" };
+                        let line_color = if entry.victory {
+                            TEXT_GOLD
+                        } else {
+                            Color::srgb(0.90, 0.42, 0.38)
+                        };
+                        let line = format!(
+                            "#{} · {} · {} ({}/{}) · {} · {} Runen",
+                            entry.seed,
+                            entry.class.display_name_de(),
+                            status,
+                            entry.chambers_cleared,
+                            entry.total_chambers,
+                            format_duration_mm_ss(entry.duration_secs),
+                            entry.relic_count,
+                        );
+                        panel.spawn((
+                            Text::new(line),
+                            TextFont {
+                                font_size: FontSize::Px(13.5),
+                                ..default()
+                            },
+                            TextColor(line_color),
+                        ));
+                    }
+                }
+
+                spawn_menu_button(
+                    panel,
+                    "Zurück",
+                    MenuAction::BackToMainMenu,
+                    ButtonTextTag::None,
+                );
             });
         });
 }
@@ -1161,6 +1566,7 @@ fn format_progress_line(
     progress: &CampaignProgress,
     run_state: &RunState,
     relic_count: usize,
+    alive_enemies: usize,
 ) -> String {
     if run_state.active {
         let mutator = run_state.current_mutator();
@@ -1170,10 +1576,11 @@ fn format_progress_line(
             format!(" · {}", mutator.display_name_de())
         };
         format!(
-            "Run #{} · Kammer {}/{} · Runen: {}{mutator_suffix}",
+            "Run #{} · Kammer {}/{} · Gegner: {} · Runen: {}{mutator_suffix}",
             run_state.seed().unwrap_or(0),
             run_state.current_stage + 1,
             run_state.total_stages(),
+            alive_enemies,
             relic_count
         )
     } else {
@@ -1195,10 +1602,16 @@ fn spawn_playing_hud(
     run_state: Res<RunStateRes>,
     boss_hud: Res<BossHudState>,
     registry: Res<VisualRegistry>,
+    enemies_query: Query<&CombatTarget, With<EnemyAgent>>,
 ) {
     let room_title = format_room_header(active_room.as_deref(), &run_state.0);
-    let progress_line =
-        format_progress_line(&progress.0, &run_state.0, player_combat.0.modifiers.len());
+    let alive_enemies = enemies_query.iter().filter(|t| t.is_active()).count();
+    let progress_line = format_progress_line(
+        &progress.0,
+        &run_state.0,
+        player_combat.0.modifiers.len(),
+        alive_enemies,
+    );
     let mode_badge = format!("Modus: {} [F2]", visual_mode.display_name_de());
     let vm2d_vis = if *visual_mode == VisualMode::RetroSprites {
         Visibility::Inherited
@@ -1712,13 +2125,23 @@ fn spawn_menu_button(
     action: MenuAction,
     tag: ButtonTextTag,
 ) {
+    spawn_sized_button(parent, label, action, tag, 310.0);
+}
+
+fn spawn_sized_button(
+    parent: &mut ChildSpawnerCommands,
+    label: &str,
+    action: MenuAction,
+    tag: ButtonTextTag,
+    width_px: f32,
+) {
     parent
         .spawn((
             UiButton,
             Hovered::default(),
             action,
             Node {
-                width: Val::Px(310.0),
+                width: Val::Px(width_px),
                 height: Val::Px(42.0),
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
@@ -1732,7 +2155,7 @@ fn spawn_menu_button(
             let mut text_entity = btn.spawn((
                 Text::new(label),
                 TextFont {
-                    font_size: FontSize::Px(18.0),
+                    font_size: FontSize::Px(16.5),
                     ..default()
                 },
                 TextColor(TEXT_PARCHMENT),
@@ -1818,7 +2241,8 @@ fn on_menu_button_activate(
             flow.next_state.set(AppState::Playing);
         }
         MenuAction::StartRogueliteRun => {
-            flow.run_state.0 = RunState::start_new_run(flow.selected_seed.0);
+            flow.run_state.0 =
+                RunState::start_new_run_for_class(flow.selected_seed.0, fx.player_combat.0.class);
             fx.player_combat.0 = PlayerCombatState::new(fx.player_combat.0.class);
             clear_transient_fx(&mut fx);
             let first_room = flow
@@ -1832,6 +2256,12 @@ fn on_menu_button_activate(
         MenuAction::RollRunSeed => {
             let mut rng = SeededRng::new(flow.selected_seed.0.wrapping_add(0x517C_C1B7));
             flow.selected_seed.0 = 100_000 + (rng.next_u64() % 900_000);
+        }
+        MenuAction::UseDailySeed => {
+            flow.selected_seed.0 = current_daily_seed();
+        }
+        MenuAction::OpenRunHistory => {
+            flow.next_state.set(AppState::RunHistory);
         }
         MenuAction::PickRunReward(idx) => {
             if let Some(ClaimedReward {
@@ -1856,7 +2286,39 @@ fn on_menu_button_activate(
                 fx.sfx.write(PlaySfx::new(SfxId::WingSealPickup));
                 if let Some(room_id) = next_room {
                     flow.room_transition.0 = Some(room_id);
+                    flow.next_state.set(AppState::Playing);
+                } else if !flow.run_state.0.pending_route_choices.is_empty() {
+                    flow.next_state.set(AppState::RunRoute);
+                } else {
+                    flow.next_state.set(AppState::Playing);
                 }
+                return;
+            }
+        }
+        MenuAction::UseShrine(offer) => {
+            match flow.run_state.0.use_shrine(offer, &mut fx.player_combat.0) {
+                Ok(ShrineOutcome::SuppliesGranted { artifact, .. }) => {
+                    fx.feedback.set_notice(
+                        format!(
+                            "Blut-Altar: +1 {} & +35 Mana erhalten!",
+                            artifact.display_name_de()
+                        ),
+                        2.8,
+                    );
+                    fx.sfx.write(PlaySfx::new(SfxId::ArtifactHeal));
+                    return;
+                }
+                Ok(ShrineOutcome::RewardsRerolled { .. }) => {
+                    fx.sfx.write(PlaySfx::new(SfxId::OverdriveActivate));
+                    return;
+                }
+                Err(_) => {}
+            }
+        }
+        MenuAction::PickRoute(idx) => {
+            if let Some(room_id) = flow.run_state.0.select_next_route(idx) {
+                flow.room_transition.0 = Some(room_id);
+                fx.sfx.write(PlaySfx::new(SfxId::PortalEnter));
                 flow.next_state.set(AppState::Playing);
                 return;
             }
@@ -2020,7 +2482,7 @@ fn sync_seed_button_label(
     if !selected_seed.is_changed() {
         return;
     }
-    let label = format!("Run-Seed: #{} [Neu würfeln]", selected_seed.0);
+    let label = format!("Seed: #{} ↻", selected_seed.0);
     for mut text in &mut seed_btn_query {
         text.0 = label.clone();
     }
@@ -2305,13 +2767,29 @@ fn update_hud_progression_and_boss(
     run_state: Res<RunStateRes>,
     player_combat: Res<PlayerCombat>,
     boss_hud: Res<BossHudState>,
+    enemies_query: Query<&CombatTarget, With<EnemyAgent>>,
+    mut last_alive: Local<Option<usize>>,
     mut texts: BossAndSealTextSet<'_, '_>,
     mut boss_root: Query<&mut Visibility, With<BossBarRoot>>,
     mut boss_fill: Query<(&mut Node, &mut BackgroundColor), With<BossBarFill>>,
 ) {
-    if progress.is_changed() || run_state.is_changed() || player_combat.is_changed() {
-        let label =
-            format_progress_line(&progress.0, &run_state.0, player_combat.0.modifiers.len());
+    let alive_enemies = enemies_query.iter().filter(|t| t.is_active()).count();
+    let count_changed = *last_alive != Some(alive_enemies);
+    if count_changed {
+        *last_alive = Some(alive_enemies);
+    }
+
+    if progress.is_changed()
+        || run_state.is_changed()
+        || player_combat.is_changed()
+        || count_changed
+    {
+        let label = format_progress_line(
+            &progress.0,
+            &run_state.0,
+            player_combat.0.modifiers.len(),
+            alive_enemies,
+        );
         for mut text in &mut texts.p0() {
             text.0 = label.clone();
         }

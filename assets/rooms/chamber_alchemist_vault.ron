@@ -61,6 +61,7 @@
         (id: "vault_wisp_east", kind: GargoyleWisp, position: (4.0, 2.6, -2.0)),
         (id: "vault_golem_floor", kind: IronGolem, position: (0.0, 0.0, 1.0)),
         (id: "vault_golem_altar", kind: IronGolem, position: (0.0, 1.05, -9.8)),
+        (id: "vault_alchemist_north", kind: PlagueAlchemist, position: (-4.5, 1.05, -9.2)),
     ],
     seal_reward: None,
     portals: [

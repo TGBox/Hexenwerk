@@ -31,6 +31,8 @@ pub enum AppState {
     Playing,
     Paused,
     RunReward,
+    RunRoute,
+    RunHistory,
     Defeated,
     Victory,
 }

@@ -64,6 +64,7 @@
         (id: "library_wisp_west", kind: GargoyleWisp, position: (-3.2, 3.0, -1.0)),
         (id: "library_wisp_east", kind: GargoyleWisp, position: (3.2, 3.0, -1.0)),
         (id: "library_golem_nave", kind: IronGolem, position: (0.0, 0.0, 0.5)),
+        (id: "library_alchemist_gallery", kind: PlagueAlchemist, position: (4.8, 1.40, -10.8)),
     ],
     seal_reward: None,
     portals: [

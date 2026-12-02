@@ -78,6 +78,7 @@ enum ProjectileVisualKind {
     CultistBolt,
     WispEmber,
     BossOrb,
+    AcidFlask,
 }
 
 /// Central registry supplying materials, 2.5D sprite quads, and low-poly 3D prototypes.
@@ -119,6 +120,7 @@ struct LowPolyMaterials {
     eye_violet: Handle<StandardMaterial>,
     eye_ember: Handle<StandardMaterial>,
     eye_red: Handle<StandardMaterial>,
+    eye_emerald: Handle<StandardMaterial>,
 }
 
 struct LowPolyMeshes {
@@ -283,6 +285,7 @@ fn init_visual_registry(
         ProjectileVisualKind::CultistBolt,
         ProjectileVisualKind::WispEmber,
         ProjectileVisualKind::BossOrb,
+        ProjectileVisualKind::AcidFlask,
     ] {
         let tex = images.add(generate_projectile_sprite(kind));
         let emissive = match kind {
@@ -292,6 +295,7 @@ fn init_visual_registry(
             ProjectileVisualKind::CultistBolt => LinearRgba::rgb(1.4, 0.35, 2.2),
             ProjectileVisualKind::WispEmber => LinearRgba::rgb(2.2, 0.65, 0.20),
             ProjectileVisualKind::BossOrb => LinearRgba::rgb(2.4, 0.45, 0.35),
+            ProjectileVisualKind::AcidFlask => LinearRgba::rgb(0.45, 2.2, 0.55),
         };
         projectile_sprite_materials.insert(
             kind,
@@ -464,6 +468,12 @@ fn init_visual_registry(
         eye_red: materials.add(StandardMaterial {
             base_color: Color::srgb(1.0, 0.3, 0.25),
             emissive: LinearRgba::rgb(5.0, 0.6, 0.4),
+            unlit: true,
+            ..default()
+        }),
+        eye_emerald: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.45, 1.0, 0.55),
+            emissive: LinearRgba::rgb(1.4, 7.2, 2.0),
             unlit: true,
             ..default()
         }),
@@ -1021,6 +1031,18 @@ impl VisualRegistry {
                 Color::srgb(1.0, 0.28, 0.24),
                 0.52,
             ),
+            EnemyKind::PlagueAlchemist => (
+                ProjectileVisualKind::AcidFlask,
+                self.lowpoly_materials.green_crystal.clone(),
+                Color::srgb(0.28, 0.96, 0.44),
+                0.44,
+            ),
+            EnemyKind::ArchAlchemist => (
+                ProjectileVisualKind::AcidFlask,
+                self.lowpoly_materials.green_crystal.clone(),
+                Color::srgb(0.32, 1.0, 0.54),
+                0.54,
+            ),
             _ => (
                 ProjectileVisualKind::CultistBolt,
                 self.lowpoly_materials.enemy_violet.clone(),
@@ -1444,6 +1466,138 @@ impl VisualRegistry {
                     }
                 }
             }
+            EnemyKind::PlagueAlchemist => {
+                // Beaked plague coat with bronze back crucible and emerald goggles.
+                parts.push(self.creature_part(
+                    commands,
+                    &m.hood_cone,
+                    &mat.shadow_cloth,
+                    Transform::from_xyz(0.0, 0.92, 0.0).with_scale(Vec3::new(1.55, 2.45, 1.35)),
+                ));
+                parts.push(self.creature_part(
+                    commands,
+                    &m.cylinder_pedestal,
+                    &mat.dark_bronze,
+                    Transform::from_xyz(0.0, 1.25, -0.26).with_scale(Vec3::new(0.45, 0.85, 0.45)),
+                ));
+                parts.push(self.creature_part(
+                    commands,
+                    &m.crystal_shard,
+                    &mat.green_crystal,
+                    Transform::from_xyz(0.0, 1.65, -0.26).with_scale(Vec3::splat(0.55)),
+                ));
+                parts.push(self.creature_part(
+                    commands,
+                    &m.orb,
+                    &mat.bone,
+                    Transform::from_xyz(0.0, 1.76, 0.08).with_scale(Vec3::new(0.75, 0.9, 0.85)),
+                ));
+                parts.push(self.creature_limb(
+                    commands,
+                    &mat.pale_skin,
+                    Vec3::new(0.0, 1.75, 0.22),
+                    Vec3::new(0.0, 1.64, 0.44),
+                    0.07,
+                ));
+                for side in [-1.0_f32, 1.0] {
+                    parts.push(self.creature_part(
+                        commands,
+                        &m.eye,
+                        &mat.eye_emerald,
+                        Transform::from_xyz(side * 0.08, 1.80, 0.24),
+                    ));
+                    parts.push(self.creature_limb(
+                        commands,
+                        &mat.shadow_cloth,
+                        Vec3::new(side * 0.28, 1.45, 0.04),
+                        Vec3::new(side * 0.42, 0.95, 0.22),
+                        0.09,
+                    ));
+                    parts.push(self.creature_part(
+                        commands,
+                        &m.orb,
+                        &mat.green_crystal,
+                        Transform::from_xyz(side * 0.42, 0.88, 0.26).with_scale(Vec3::splat(0.38)),
+                    ));
+                }
+            }
+            EnemyKind::ArchAlchemist => {
+                // Towering alchemist sovereign with twin back pylons and 3 emerald eyes.
+                parts.push(self.creature_part(
+                    commands,
+                    &m.hood_cone,
+                    &mat.shadow_cloth,
+                    Transform::from_xyz(0.0, 1.25, 0.0).with_scale(Vec3::new(2.5, 3.2, 2.1)),
+                ));
+                parts.push(self.creature_part(
+                    commands,
+                    &m.orb,
+                    &mat.void_black,
+                    Transform::from_xyz(0.0, 1.92, 0.26).with_scale(Vec3::new(1.15, 1.2, 0.55)),
+                ));
+                parts.push(self.creature_part(
+                    commands,
+                    &m.crystal_shard,
+                    &mat.green_crystal,
+                    Transform::from_xyz(0.0, 1.92, 0.34).with_scale(Vec3::splat(0.7)),
+                ));
+                parts.push(self.creature_part(
+                    commands,
+                    &m.orb,
+                    &mat.bone,
+                    Transform::from_xyz(0.0, 2.65, 0.10).with_scale(Vec3::new(1.05, 1.45, 0.95)),
+                ));
+                parts.push(self.creature_limb(
+                    commands,
+                    &mat.bone,
+                    Vec3::new(0.0, 2.60, 0.28),
+                    Vec3::new(0.0, 2.42, 0.62),
+                    0.10,
+                ));
+                for (x, y) in [(-0.11, 2.74), (0.11, 2.74), (0.0, 2.88)] {
+                    parts.push(self.creature_part(
+                        commands,
+                        &m.eye,
+                        &mat.eye_emerald,
+                        Transform::from_xyz(x, y, 0.34),
+                    ));
+                }
+                for side in [-1.0_f32, 1.0] {
+                    parts.push(
+                        self.creature_part(
+                            commands,
+                            &m.cylinder_pedestal,
+                            &mat.dark_bronze,
+                            Transform::from_xyz(side * 0.46, 2.15, -0.25)
+                                .with_scale(Vec3::new(0.45, 1.35, 0.45)),
+                        ),
+                    );
+                    parts.push(self.creature_part(
+                        commands,
+                        &m.crystal_shard,
+                        &mat.green_crystal,
+                        Transform::from_xyz(side * 0.46, 2.82, -0.25).with_scale(Vec3::splat(0.75)),
+                    ));
+                    let shoulder = Vec3::new(side * 0.55, 2.15, 0.0);
+                    let hand = Vec3::new(side * 0.88, 0.95, 0.32);
+                    parts.push(self.creature_limb(
+                        commands,
+                        &mat.shadow_cloth,
+                        shoulder,
+                        hand,
+                        0.15,
+                    ));
+                    parts.push(
+                        self.creature_part(
+                            commands,
+                            &m.orb,
+                            &mat.green_crystal,
+                            Transform::from_xyz(hand.x, hand.y - 0.06, hand.z)
+                                .with_scale(Vec3::splat(0.48)),
+                        ),
+                    );
+                }
+            }
         }
 
         commands.entity(root).add_children(&parts);
@@ -1863,7 +2017,9 @@ pub(crate) fn enemy_sprite_size(kind: EnemyKind) -> Vec2 {
         EnemyKind::Acolyte => Vec2::new(1.1, 2.2),
         EnemyKind::GargoyleWisp => Vec2::new(1.5, 1.5),
         EnemyKind::IronGolem => Vec2::new(1.8, 2.7),
+        EnemyKind::PlagueAlchemist => Vec2::new(1.25, 2.2),
         EnemyKind::SanctuaryBoss => Vec2::new(2.45, 3.5),
+        EnemyKind::ArchAlchemist => Vec2::new(2.4, 3.4),
     }
 }
 
@@ -2318,7 +2474,9 @@ const fn enemy_sprite_pixels(kind: EnemyKind) -> (u32, u32) {
         EnemyKind::Acolyte => (26, 52),
         EnemyKind::GargoyleWisp => (44, 44),
         EnemyKind::IronGolem => (36, 54),
+        EnemyKind::PlagueAlchemist => (30, 52),
         EnemyKind::SanctuaryBoss => (42, 60),
+        EnemyKind::ArchAlchemist => (42, 60),
     }
 }
 
@@ -2330,7 +2488,9 @@ fn generate_enemy_sprite(kind: EnemyKind) -> (Image, Image) {
         EnemyKind::Acolyte => draw_acolyte(&mut c),
         EnemyKind::GargoyleWisp => draw_gargoyle_wisp(&mut c),
         EnemyKind::IronGolem => draw_iron_golem(&mut c),
+        EnemyKind::PlagueAlchemist => draw_plague_alchemist(&mut c),
         EnemyKind::SanctuaryBoss => draw_sanctuary_boss(&mut c),
+        EnemyKind::ArchAlchemist => draw_arch_alchemist(&mut c),
     }
     c.into_images()
 }
@@ -2634,6 +2794,76 @@ fn draw_sanctuary_boss(c: &mut Canvas) {
     c.outline([6, 3, 8]);
 }
 
+/// Beaked plague alchemist in heavy oiled coat with emerald goggles and belt vials.
+fn draw_plague_alchemist(c: &mut Canvas) {
+    let coat = [26, 34, 28];
+    let coat_hi = [44, 58, 46];
+    let leather = [68, 50, 36];
+    let mask = [152, 146, 128];
+
+    c.poly(
+        &[(8.0, 14.0), (22.0, 14.0), (26.0, 47.0), (4.0, 47.0)],
+        coat,
+    );
+    c.poly(
+        &[(12.0, 16.0), (18.0, 16.0), (19.0, 45.0), (11.0, 45.0)],
+        coat_hi,
+    );
+    c.line((8.0, 17.0), (4.0, 38.0), 3.0, 2.4, coat);
+    c.line((22.0, 17.0), (26.0, 38.0), 3.0, 2.4, coat);
+    c.line((7.0, 29.0), (23.0, 29.0), 2.0, 2.0, leather);
+    c.ellipse(15.0, 10.0, 6.5, 6.5, coat);
+    c.ellipse(15.0, 11.5, 4.5, 4.5, mask);
+    c.poly(&[(13.0, 12.0), (17.0, 12.0), (15.0, 17.5)], mask);
+    c.glow(12, 10, [110, 255, 130]);
+    c.glow(13, 10, [180, 255, 195]);
+    c.glow(17, 10, [180, 255, 195]);
+    c.glow(18, 10, [110, 255, 130]);
+    c.glow(15, 29, [95, 240, 120]);
+    c.glow(15, 30, [95, 240, 120]);
+    c.weather(71, 0.32, 0.42);
+    c.outline([5, 8, 6]);
+}
+
+/// Arch-Alchemist Vaelor: towering sovereign mantle, crucible pylons, and 3 toxic eyes.
+fn draw_arch_alchemist(c: &mut Canvas) {
+    let coat = [20, 28, 22];
+    let coat_hi = [38, 54, 42];
+    let bronze = [108, 86, 48];
+    let bone = [184, 178, 152];
+
+    c.poly(
+        &[(9.0, 20.0), (33.0, 20.0), (40.0, 57.0), (2.0, 57.0)],
+        coat,
+    );
+    c.poly(
+        &[(16.0, 23.0), (26.0, 23.0), (28.0, 54.0), (14.0, 54.0)],
+        coat_hi,
+    );
+    c.line((10.0, 22.0), (4.0, 54.0), 2.0, 1.5, bronze);
+    c.line((32.0, 22.0), (38.0, 54.0), 2.0, 1.5, bronze);
+    // Twin shoulder crucible pylons
+    c.poly(
+        &[(6.0, 13.0), (11.0, 13.0), (12.0, 23.0), (6.0, 23.0)],
+        bronze,
+    );
+    c.poly(
+        &[(31.0, 13.0), (36.0, 13.0), (36.0, 23.0), (30.0, 23.0)],
+        bronze,
+    );
+    // Chest core
+    c.ellipse(21.0, 31.5, 6.0, 5.5, [6, 10, 8]);
+    c.glow_ellipse(21.0, 31.5, 2.4, 2.4, [65, 235, 115]);
+    // Crowned plague skull
+    c.ellipse(21.0, 12.5, 6.8, 8.0, bone);
+    c.poly(&[(18.0, 15.0), (24.0, 15.0), (21.0, 22.0)], bone);
+    for (ex, ey) in [(18, 11), (24, 11), (21, 8)] {
+        c.glow(ex, ey, [120, 255, 145]);
+    }
+    c.weather(89, 0.30, 0.38);
+    c.outline([4, 8, 5]);
+}
+
 fn generate_projectile_sprite(kind: ProjectileVisualKind) -> Image {
     let size = 16_u32;
     let mut data = vec![0_u8; (size * size * 4) as usize];
@@ -2667,6 +2897,11 @@ fn generate_projectile_sprite(kind: ProjectileVisualKind) -> Image {
             [195, 28, 46, 245],
             [255, 135, 42, 255],
             [255, 242, 165, 255],
+        ),
+        ProjectileVisualKind::AcidFlask => (
+            [24, 145, 58, 240],
+            [85, 235, 115, 255],
+            [215, 255, 220, 255],
         ),
     };
 

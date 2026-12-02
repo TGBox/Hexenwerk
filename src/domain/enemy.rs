@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Enemy archetypes implemented in Hexenwerk (standard roster + Sanctuary Boss).
+/// Enemy archetypes implemented in Hexenwerk (standard roster, Roster 2.0, and bosses).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum EnemyKind {
     /// Ranged cultist firing arcane bolts.
@@ -11,20 +11,34 @@ pub enum EnemyKind {
     GargoyleWisp,
     /// Heavily armored melee construct.
     IronGolem,
+    /// Ranged alchemist hurling volatile splash acid flasks.
+    PlagueAlchemist,
     /// Multi-phase Sanctuary Boss encountered in the Boss Altar.
     SanctuaryBoss,
+    /// Alternate Stage 2 Roguelite Boss hurling corrosive splash volleys.
+    ArchAlchemist,
 }
 
 impl EnemyKind {
-    /// Standard wing enemy roster (excluding the boss).
+    /// Standard MVP wing enemy roster (excluding Roguelite additions and bosses).
     pub const STANDARD: [Self; 3] = [Self::Acolyte, Self::GargoyleWisp, Self::IronGolem];
 
-    /// Canonical list of all enemy archetypes including the Sanctuary Boss.
-    pub const ALL: [Self; 4] = [
+    /// Expanded Stage 2 Roguelite standard enemy roster.
+    pub const ROGUELITE_STANDARD: [Self; 4] = [
         Self::Acolyte,
         Self::GargoyleWisp,
         Self::IronGolem,
+        Self::PlagueAlchemist,
+    ];
+
+    /// Canonical list of all enemy archetypes including bosses.
+    pub const ALL: [Self; 6] = [
+        Self::Acolyte,
+        Self::GargoyleWisp,
+        Self::IronGolem,
+        Self::PlagueAlchemist,
         Self::SanctuaryBoss,
+        Self::ArchAlchemist,
     ];
 
     /// Stable snake_case asset key for sprite override lookup.
@@ -34,7 +48,9 @@ impl EnemyKind {
             Self::Acolyte => "acolyte",
             Self::GargoyleWisp => "gargoyle_wisp",
             Self::IronGolem => "iron_golem",
+            Self::PlagueAlchemist => "plague_alchemist",
             Self::SanctuaryBoss => "sanctuary_boss",
+            Self::ArchAlchemist => "arch_alchemist",
         }
     }
 
@@ -45,14 +61,16 @@ impl EnemyKind {
             Self::Acolyte => "Akolyth",
             Self::GargoyleWisp => "Gargoyle-Irrlicht",
             Self::IronGolem => "Eisengolem",
+            Self::PlagueAlchemist => "Pest-Alchemist",
             Self::SanctuaryBoss => "Sanktuarium-Wächter",
+            Self::ArchAlchemist => "Erz-Alchemist Vaelor",
         }
     }
 
     /// Returns true if this archetype uses multi-phase boss mechanics.
     #[must_use]
     pub const fn is_boss(self) -> bool {
-        matches!(self, Self::SanctuaryBoss)
+        matches!(self, Self::SanctuaryBoss | Self::ArchAlchemist)
     }
 }
 
@@ -91,6 +109,15 @@ pub enum EnemyAttackKind {
         /// Collision radius in meters.
         radius: f32,
     },
+    /// Aimed corrosive projectile detonating in an area splash on impact.
+    SplashProjectile {
+        /// Travel speed in m/s.
+        speed: f32,
+        /// Collision radius in meters.
+        radius: f32,
+        /// Area splash radius on impact in meters.
+        splash_radius: f32,
+    },
     /// Multi-projectile boss fan volley scaling across boss phases.
     BossVolley {
         /// Travel speed in m/s.
@@ -103,6 +130,8 @@ pub enum EnemyAttackKind {
         count_phase2: u8,
         /// Horizontal angular spacing between orbs in degrees.
         spread_deg: f32,
+        /// Optional area splash radius on impact (`0.0` for direct hits only).
+        splash_radius: f32,
     },
 }
 
@@ -197,6 +226,26 @@ pub const fn enemy_spec(kind: EnemyKind) -> EnemySpec {
             recover_secs: 0.55,
             attack: EnemyAttackKind::Melee { range: 2.55 },
         },
+        EnemyKind::PlagueAlchemist => EnemySpec {
+            kind,
+            max_health: 105,
+            radius: 0.50,
+            height: 2.05,
+            move_speed: 3.1,
+            is_flying: false,
+            sight_range: 19.0,
+            attack_range: 13.0,
+            stop_dist: 7.0,
+            damage: 14,
+            cooldown_secs: 2.15,
+            windup_secs: 0.42,
+            recover_secs: 0.50,
+            attack: EnemyAttackKind::SplashProjectile {
+                speed: 13.0,
+                radius: 0.22,
+                splash_radius: 2.3,
+            },
+        },
         EnemyKind::SanctuaryBoss => EnemySpec {
             kind,
             max_health: 520,
@@ -217,6 +266,30 @@ pub const fn enemy_spec(kind: EnemyKind) -> EnemySpec {
                 count_phase1: 3,
                 count_phase2: 5,
                 spread_deg: 11.0,
+                splash_radius: 0.0,
+            },
+        },
+        EnemyKind::ArchAlchemist => EnemySpec {
+            kind,
+            max_health: 500,
+            radius: 0.80,
+            height: 2.85,
+            move_speed: 3.45,
+            is_flying: false,
+            sight_range: 28.0,
+            attack_range: 19.0,
+            stop_dist: 8.5,
+            damage: 15,
+            cooldown_secs: 1.55,
+            windup_secs: 0.42,
+            recover_secs: 0.42,
+            attack: EnemyAttackKind::BossVolley {
+                speed: 15.0,
+                radius: 0.24,
+                count_phase1: 3,
+                count_phase2: 5,
+                spread_deg: 14.0,
+                splash_radius: 1.8,
             },
         },
     }
@@ -606,5 +679,45 @@ mod tests {
         assert!(volley.perform_attack);
         assert!(p2.attack_cooldown < spec.cooldown_secs);
         assert_eq!(p2.strafe_sign, -1.0);
+    }
+
+    #[test]
+    fn roster_two_alchemists_expose_splash_specs_and_boss_phase_two() {
+        let plague = enemy_spec(EnemyKind::PlagueAlchemist);
+        assert!(!EnemyKind::PlagueAlchemist.is_boss());
+        assert!(matches!(
+            plague.attack,
+            EnemyAttackKind::SplashProjectile { splash_radius, .. } if splash_radius > 2.0
+        ));
+
+        let arch = enemy_spec(EnemyKind::ArchAlchemist);
+        assert!(EnemyKind::ArchAlchemist.is_boss());
+        assert!(matches!(
+            arch.attack,
+            EnemyAttackKind::BossVolley {
+                count_phase1: 3,
+                count_phase2: 5,
+                splash_radius,
+                ..
+            } if splash_radius > 1.0
+        ));
+
+        let mut brain = EnemyBrain::new(EnemyKind::ArchAlchemist, 1.0);
+        assert!(brain.set_boss_phase(BossPhase::Phase2));
+        brain.attack_cooldown = 0.0;
+        let _ = brain.step(EnemyStepInput {
+            self_pos: [0.0, 0.0, 0.0],
+            player_pos: [0.0, 0.0, -12.0],
+            has_line_of_sight: true,
+            dt: 0.016,
+        });
+        let volley = brain.step(EnemyStepInput {
+            self_pos: [0.0, 0.0, 0.0],
+            player_pos: [0.0, 0.0, -12.0],
+            has_line_of_sight: true,
+            dt: arch.windup_secs + 0.01,
+        });
+        assert!(volley.perform_attack);
+        assert_eq!(brain.strafe_sign, -1.0);
     }
 }

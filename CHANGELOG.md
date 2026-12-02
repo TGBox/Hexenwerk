@@ -1,8 +1,13 @@
 # Changelog
 
+## SemVer v0.7.0
+
+- 2026-12-02 (1020411): feat: r3 + roster 2.0 - boss fights, alchemy shrine, roguelite routes, class relicts
+
 ## SemVer v0.6.0
 
-- 2026-12-02 (0402d53): feat: add stage 2 of the implementation run, add new roguelite arenas, add 15 relicts plus chamber modifiers with synergies and curses, update HUD
+- 2026-12-02 (6e2f03b): Merge pull request #7 from TGBox/r2
+- 2026-12-02 (d61ed0f): feat: add stage 2 of the implementation run, add new roguelite arenas, add 15 relicts plus chamber modifiers with synergies and curses, update HUD
 
 ## SemVer v0.4.0
 

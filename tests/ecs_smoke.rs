@@ -11,6 +11,7 @@ use bevy::input::InputPlugin;
 use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 
+use hexenwerk::domain::combat::PlayerClass;
 use hexenwerk::domain::persistence::{
     campaign_save_path, roguelite_stats_path, settings_file_path, try_load_roguelite_stats,
 };
@@ -68,9 +69,11 @@ fn headless_app_steps_through_all_states_and_transitions_without_ecs_conflicts()
 
     for target_state in [
         AppState::Settings,
+        AppState::RunHistory,
         AppState::Playing,
         AppState::Paused,
         AppState::RunReward,
+        AppState::RunRoute,
         AppState::Playing,
         AppState::Defeated,
         AppState::Victory,
@@ -110,15 +113,18 @@ fn roguelite_run_starts_transitions_and_applies_reward_modifier() {
     let mut app = build_headless_app(&temp_dir);
     app.update();
 
-    let mut run = RunState::start_new_run(4242);
+    let mut run = RunState::start_new_run_for_class(4242, PlayerClass::RuneWitch);
     run.roll_reward_choices();
     let Some(ClaimedReward {
         relic,
-        next_room: Some(next_room),
+        next_room: None,
         ..
     }) = run.claim_reward(0)
     else {
-        panic!("roguelite reward claim should produce a relic and next room");
+        panic!("roguelite reward claim should produce a relic and pending branch choices");
+    };
+    let Some(next_room) = run.select_next_route(0) else {
+        panic!("selecting branch 0 should yield the next room id");
     };
 
     app.world_mut().resource_mut::<RunStateRes>().0 = run;

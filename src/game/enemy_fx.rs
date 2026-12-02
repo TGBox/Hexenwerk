@@ -131,7 +131,9 @@ fn eye_light_profile(kind: EnemyKind) -> (Color, f32, f32) {
         EnemyKind::Acolyte => (Color::srgb(0.78, 0.55, 1.0), 4_500.0, 0.88),
         EnemyKind::GargoyleWisp => (Color::srgb(1.0, 0.45, 0.12), 9_000.0, 0.65),
         EnemyKind::IronGolem => (Color::srgb(1.0, 0.16, 0.08), 6_000.0, 0.80),
+        EnemyKind::PlagueAlchemist => (Color::srgb(0.26, 0.96, 0.42), 5_500.0, 0.84),
         EnemyKind::SanctuaryBoss => (Color::srgb(1.0, 0.22, 0.30), 14_000.0, 0.95),
+        EnemyKind::ArchAlchemist => (Color::srgb(0.24, 1.0, 0.50), 14_000.0, 0.93),
     }
 }
 
@@ -141,7 +143,9 @@ fn eye_flare_color(kind: EnemyKind) -> Color {
         EnemyKind::Acolyte => Color::srgb(0.95, 0.75, 1.0),
         EnemyKind::GargoyleWisp => Color::srgb(1.0, 0.82, 0.45),
         EnemyKind::IronGolem => Color::srgb(1.0, 0.40, 0.18),
+        EnemyKind::PlagueAlchemist => Color::srgb(0.58, 1.0, 0.70),
         EnemyKind::SanctuaryBoss => Color::srgb(1.0, 0.55, 0.62),
+        EnemyKind::ArchAlchemist => Color::srgb(0.65, 1.0, 0.78),
     }
 }
 
@@ -315,7 +319,17 @@ const fn motion_style(kind: EnemyKind) -> MotionStyle {
             breathe: 0.012,
             windup_swell: 0.08,
         },
-        EnemyKind::SanctuaryBoss => MotionStyle {
+        EnemyKind::PlagueAlchemist => MotionStyle {
+            bob: 0.04,
+            sway: 0.10,
+            stride_per_meter: 1.0,
+            hover: 0.0,
+            twitch_every: 2.2,
+            twitch_kick: 6.5,
+            breathe: 0.022,
+            windup_swell: 0.12,
+        },
+        EnemyKind::SanctuaryBoss | EnemyKind::ArchAlchemist => MotionStyle {
             bob: 0.05,
             sway: 0.05,
             stride_per_meter: 0.55,

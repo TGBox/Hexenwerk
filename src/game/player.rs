@@ -35,6 +35,8 @@ impl Plugin for PlayerPlugin {
             .add_systems(OnEnter(AppState::Settings), unlock_cursor)
             .add_systems(OnEnter(AppState::Paused), unlock_cursor)
             .add_systems(OnEnter(AppState::RunReward), unlock_cursor)
+            .add_systems(OnEnter(AppState::RunRoute), unlock_cursor)
+            .add_systems(OnEnter(AppState::RunHistory), unlock_cursor)
             .add_systems(OnEnter(AppState::Defeated), unlock_cursor)
             .add_systems(OnEnter(AppState::Victory), unlock_cursor)
             .add_systems(
@@ -196,7 +198,12 @@ fn handle_pause_input(
         AppState::Playing => next_state.set(AppState::Paused),
         AppState::Paused => next_state.set(AppState::Playing),
         AppState::Settings => next_state.set(settings_return.0),
-        AppState::MainMenu | AppState::Defeated | AppState::Victory | AppState::RunReward => {}
+        AppState::RunHistory => next_state.set(AppState::MainMenu),
+        AppState::MainMenu
+        | AppState::Defeated
+        | AppState::Victory
+        | AppState::RunReward
+        | AppState::RunRoute => {}
     }
 }
 
