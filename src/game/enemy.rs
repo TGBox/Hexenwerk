@@ -72,6 +72,8 @@ pub struct EnemyProjectile {
     pub radius: f32,
     /// Damage applied to the player on impact.
     pub damage: i32,
+    /// Area splash radius on impact (`0.0` for direct hits only).
+    pub splash_radius: f32,
     /// Remaining lifetime in seconds.
     pub remaining_secs: f32,
 }
@@ -128,38 +130,55 @@ fn step_enemies(
             let phase = boss_phase_for_hp(target.health.current, target.health.max);
             if agent.brain.set_boss_phase(phase) && phase == BossPhase::Phase2 {
                 feedback.add_trauma(0.45);
-                feedback.set_notice(
-                    "PHASE II: Der Sanktuarium-Wächter entfesselt seinen Zorn!",
-                    3.2,
-                );
+                let phase_notice = if spec.kind == EnemyKind::ArchAlchemist {
+                    "PHASE II: Erz-Alchemist Vaelor bricht die Großen Phiolen!"
+                } else {
+                    "PHASE II: Der Sanktuarium-Wächter entfesselt seinen Zorn!"
+                };
+                feedback.set_notice(phase_notice, 3.2);
                 sfx.write(PlaySfx::new(SfxId::BossPhaseTwo));
                 spawn_enemy_impact_sparks(&mut commands, &registry, tf.translation + Vec3::Y * 1.5);
 
-                let wisp_spec = enemy_spec(EnemyKind::GargoyleWisp);
-                let summon_pos = [
-                    tf.translation + Vec3::new(3.2, 1.4, 1.5),
-                    tf.translation + Vec3::new(-3.2, 1.4, 1.5),
-                    tf.translation + Vec3::new(0.0, 1.6, 2.2),
-                ]
-                .into_iter()
-                .find(|p| {
-                    !room.collision.sphere_overlaps_solid(
-                        [p.x, p.y + wisp_spec.height * 0.5, p.z],
-                        wisp_spec.radius,
+                let (minion_kind, minion_offsets) = if spec.kind == EnemyKind::ArchAlchemist {
+                    (
+                        EnemyKind::PlagueAlchemist,
+                        [
+                            tf.translation + Vec3::new(3.0, 0.0, 1.4),
+                            tf.translation + Vec3::new(-3.0, 0.0, 1.4),
+                            tf.translation + Vec3::new(0.0, 0.0, 2.2),
+                        ],
                     )
-                })
-                .unwrap_or(tf.translation + Vec3::new(0.0, 1.8, 0.0));
+                } else {
+                    (
+                        EnemyKind::GargoyleWisp,
+                        [
+                            tf.translation + Vec3::new(3.2, 1.4, 1.5),
+                            tf.translation + Vec3::new(-3.2, 1.4, 1.5),
+                            tf.translation + Vec3::new(0.0, 1.6, 2.2),
+                        ],
+                    )
+                };
+                let minion_spec = enemy_spec(minion_kind);
+                let summon_pos = minion_offsets
+                    .into_iter()
+                    .find(|p| {
+                        !room.collision.sphere_overlaps_solid(
+                            [p.x, p.y + minion_spec.height * 0.5, p.z],
+                            minion_spec.radius,
+                        )
+                    })
+                    .unwrap_or(tf.translation + Vec3::new(0.0, 0.2, 1.2));
 
                 let minion_def = EnemySpawnDef {
-                    id: "boss_phase2_wisp".to_string(),
-                    kind: EnemyKind::GargoyleWisp,
+                    id: "boss_phase2_minion".to_string(),
+                    kind: minion_kind,
                     position: summon_pos.to_array(),
                 };
                 let minion = registry.spawn_dual_enemy(&mut commands, &minion_def, *visual_mode);
-                let mut minion_agent = EnemyAgent::new(EnemyKind::GargoyleWisp, 1.0);
+                let mut minion_agent = EnemyAgent::new(minion_kind, 1.0);
                 minion_agent.brain.alert();
                 commands.entity(minion).insert((
-                    CombatTarget::new_enemy(EnemyKind::GargoyleWisp, summon_pos),
+                    CombatTarget::new_enemy(minion_kind, summon_pos),
                     minion_agent,
                 ));
             }
@@ -273,6 +292,29 @@ fn step_enemies(
                         velocity: dir * speed,
                         radius,
                         damage: scaled_damage,
+                        splash_radius: 0.0,
+                        remaining_secs: 4.0,
+                    });
+                }
+                EnemyAttackKind::SplashProjectile {
+                    speed,
+                    radius,
+                    splash_radius,
+                } => {
+                    let dir = to_player.normalize_or_zero();
+                    let spawn_offset = (spec.radius + 0.25).min((dist_eyes - 0.15).max(0.0));
+                    let spawn_pos = enemy_eye + dir * spawn_offset;
+                    let proj = registry.spawn_enemy_projectile_visual(
+                        &mut commands,
+                        spec.kind,
+                        spawn_pos,
+                        *visual_mode,
+                    );
+                    commands.entity(proj).insert(EnemyProjectile {
+                        velocity: dir * speed,
+                        radius,
+                        damage: scaled_damage,
+                        splash_radius,
                         remaining_secs: 4.0,
                     });
                 }
@@ -282,6 +324,7 @@ fn step_enemies(
                     count_phase1,
                     count_phase2,
                     spread_deg,
+                    splash_radius,
                 } => {
                     let count = if agent.brain.boss_phase == BossPhase::Phase2 {
                         count_phase2
@@ -306,6 +349,7 @@ fn step_enemies(
                             velocity: Vec3::from_array(d) * speed,
                             radius,
                             damage: scaled_damage,
+                            splash_radius,
                             remaining_secs: 4.5,
                         });
                     }
@@ -365,27 +409,51 @@ fn step_enemy_projectiles(
             segment_hits_cylinder(start.to_array(), end.to_array(), proj.radius, player_cyl)
                 .filter(|&t| t <= max_t);
 
-        if let Some(hit_t) = player_hit {
-            let impact = start + delta.normalize_or_zero() * hit_t;
-            let outcome = player_combat.0.take_damage(proj.damage);
-            feedback.register_player_damage(0.28);
-            sfx.write(PlaySfx::new(SfxId::PlayerHurt));
-            spawn_enemy_impact_sparks(&mut commands, &registry, impact);
-            commands.entity(entity).despawn();
-            let boss_already_cleared = room.definition.id == "boss_altar"
-                && (if run_state.0.active {
-                    !boss_hud.active
+        if player_hit.is_some() || wall_hit.is_some() {
+            let impact_t = match (player_hit, wall_hit) {
+                (Some(t), _) => t,
+                (None, Some(w)) => w.min(step_len),
+                (None, None) => step_len,
+            };
+            let impact = start + delta.normalize_or_zero() * impact_t;
+            let applied_dmg = if player_hit.is_some() {
+                Some(proj.damage)
+            } else if proj.splash_radius > 0.0 {
+                let player_center = player_tf.translation + Vec3::Y * 0.9;
+                let dist = player_center.distance(impact);
+                let reach = proj.splash_radius + player_cyl.radius;
+                if dist <= reach {
+                    let scale = (1.0 - dist / reach.max(0.1)).clamp(0.55, 1.0);
+                    Some(((proj.damage as f32) * scale).round().max(1.0) as i32)
                 } else {
-                    progress.0.boss_defeated
-                });
-            if outcome.dead && !boss_already_cleared {
-                next_state.set(AppState::Defeated);
-                return;
+                    None
+                }
+            } else {
+                None
+            };
+
+            if proj.splash_radius > 0.0 {
+                spawn_acid_impact_sparks(&mut commands, &registry, impact);
+            } else {
+                spawn_enemy_impact_sparks(&mut commands, &registry, impact);
             }
-        } else if let Some(w_dist) = wall_hit {
-            let impact = start + delta.normalize_or_zero() * w_dist.min(step_len);
-            spawn_enemy_impact_sparks(&mut commands, &registry, impact);
             commands.entity(entity).despawn();
+
+            if let Some(dmg) = applied_dmg {
+                let outcome = player_combat.0.take_damage(dmg);
+                feedback.register_player_damage(0.28);
+                sfx.write(PlaySfx::new(SfxId::PlayerHurt));
+                let boss_already_cleared = room.definition.id == "boss_altar"
+                    && (if run_state.0.active {
+                        !boss_hud.active
+                    } else {
+                        progress.0.boss_defeated
+                    });
+                if outcome.dead && !boss_already_cleared {
+                    next_state.set(AppState::Defeated);
+                    return;
+                }
+            }
         } else {
             tf.translation = end;
         }
@@ -400,6 +468,18 @@ fn spawn_enemy_impact_sparks(commands: &mut Commands, registry: &VisualRegistry,
             velocity: Vec3::new(angle.cos() * 2.5, 2.0, angle.sin() * 2.5),
             remaining_secs: 0.25,
             total_secs: 0.25,
+        });
+    }
+}
+
+fn spawn_acid_impact_sparks(commands: &mut Commands, registry: &VisualRegistry, position: Vec3) {
+    for i in 0..8 {
+        let angle = (i as f32 / 8.0) * std::f32::consts::TAU;
+        let spark = registry.spawn_spark_cube(commands, position, WeaponId::SerpentStaff);
+        commands.entity(spark).insert(SparkParticle {
+            velocity: Vec3::new(angle.cos() * 3.1, 2.2, angle.sin() * 3.1),
+            remaining_secs: 0.30,
+            total_secs: 0.30,
         });
     }
 }

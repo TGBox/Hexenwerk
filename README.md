@@ -2,8 +2,8 @@
 
 Eine eigenständige Rust-Adaption im Geiste von *Heretic* und *Hexen* – umgesetzt mit **Bevy 0.20**, modularen `RON`-Räumen und einem jederzeit umschaltbaren **Dual-Visual-Modus** (*2.5D-Sprites* ↔ *Low-Poly-3D*).
 
-> **Aktueller Stand: Stufe 2 – Meilenstein R2 (Erweiterter Roguelite-Modus, Kammer-Mutatoren & Runen-Synergien)**
-> Deterministische **Seeded-Roguelite-Runs** über einen 5-Kammern-Pool (*Katakomben*, *Glockenturm*, *Alchemie-Gewölbe*, *Runen-Bibliothek*, *Krypta-Brücke* + *Boss-Altar*) mit **Kammer-Mutatoren** (*Elite-Prüfung*, *Arkane Leylinie*, *Blut-Finsternis*), 15 wählbaren **Runen-/Alchemie-Relikten** inkl. Lebensraub, Mana-Siphon, Frost-Procs, Kettenblitz und Fluch-Pakten (`CombatModifiers`) sowie persistenter Run-Bilanz (`roguelite_stats.ron`), parallel zur 4-Raum-Kampagne aus Stufe 1, **Dual-Visual-Modus** (`F2`), Kreatur-SFX & -Präsenz, Retro-SFX inklusive `.ogg`/`.wav`-Overrides und Einstellungsmenü ([Modding-Leitfaden](docs/modding-and-assets.md)).
+> **Aktueller Stand: Stufe 2 – Meilenstein R3 & Roster 2.0 (Routenwahl, Schrein & Neue Gegner)**
+> Deterministische **Seeded-Roguelite-Runs** mit **Tages-Seed**, **verzweigter Pfadwahl** nach jeder Kammer (`AppState::RunRoute`) über alle 5 Arenen, **Alchemie-Schrein** (*Blut-Altar* & *Runen-Schmiede*), **19 Relikten** (inkl. 4 klassenspezifischer Runen), **Run-Chronik** im Hauptmenü, **Roster 2.0** (*Pest-Alchemist* & zweiter Roguelite-Boss *Erz-Alchemist Vaelor* mit Ätz-Phiolen und 8 neuen Kreatur-SFX) sowie der vollständigen 4-Raum-Kampagne aus Stufe 1 ([Modding-Leitfaden](docs/modding-and-assets.md)).
 
 ## Voraussetzungen
 
@@ -16,7 +16,7 @@ Eine eigenständige Rust-Adaption im Geiste von *Heretic* und *Hexen* – umgese
 cargo run
 ```
 
-## Steuerung (Stufe 2 – R2)
+## Steuerung (Stufe 2 – R3)
 
 - `WASD` / Pfeiltasten: Bewegen
 - `Maus`: Umsehen

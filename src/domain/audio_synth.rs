@@ -44,6 +44,14 @@ pub enum SfxId {
     BossWindup,
     BossLurk,
     BossDeath,
+    AlchemistAlert,
+    AlchemistWindup,
+    AlchemistLurk,
+    AlchemistDeath,
+    ArchAlchemistAlert,
+    ArchAlchemistWindup,
+    ArchAlchemistLurk,
+    ArchAlchemistDeath,
 }
 
 /// Creature vocalization moments shared by every enemy archetype.
@@ -61,7 +69,7 @@ pub enum EnemyCue {
 
 impl SfxId {
     /// Complete ordered list of every synthesized gameplay and UI sound effect.
-    pub const ALL: [Self; 34] = [
+    pub const ALL: [Self; 42] = [
         Self::MeleeSwing,
         Self::SpellCastBlue,
         Self::SpellCastGreen,
@@ -96,6 +104,14 @@ impl SfxId {
         Self::BossWindup,
         Self::BossLurk,
         Self::BossDeath,
+        Self::AlchemistAlert,
+        Self::AlchemistWindup,
+        Self::AlchemistLurk,
+        Self::AlchemistDeath,
+        Self::ArchAlchemistAlert,
+        Self::ArchAlchemistWindup,
+        Self::ArchAlchemistLurk,
+        Self::ArchAlchemistDeath,
     ];
 
     /// Maps an enemy archetype and vocalization moment to its creature sound.
@@ -114,10 +130,18 @@ impl SfxId {
             (EnemyKind::IronGolem, EnemyCue::Windup) => Self::GolemWindup,
             (EnemyKind::IronGolem, EnemyCue::Lurk) => Self::GolemLurk,
             (EnemyKind::IronGolem, EnemyCue::Death) => Self::GolemDeath,
+            (EnemyKind::PlagueAlchemist, EnemyCue::Alert) => Self::AlchemistAlert,
+            (EnemyKind::PlagueAlchemist, EnemyCue::Windup) => Self::AlchemistWindup,
+            (EnemyKind::PlagueAlchemist, EnemyCue::Lurk) => Self::AlchemistLurk,
+            (EnemyKind::PlagueAlchemist, EnemyCue::Death) => Self::AlchemistDeath,
             (EnemyKind::SanctuaryBoss, EnemyCue::Alert) => Self::BossAlert,
             (EnemyKind::SanctuaryBoss, EnemyCue::Windup) => Self::BossWindup,
             (EnemyKind::SanctuaryBoss, EnemyCue::Lurk) => Self::BossLurk,
             (EnemyKind::SanctuaryBoss, EnemyCue::Death) => Self::BossDeath,
+            (EnemyKind::ArchAlchemist, EnemyCue::Alert) => Self::ArchAlchemistAlert,
+            (EnemyKind::ArchAlchemist, EnemyCue::Windup) => Self::ArchAlchemistWindup,
+            (EnemyKind::ArchAlchemist, EnemyCue::Lurk) => Self::ArchAlchemistLurk,
+            (EnemyKind::ArchAlchemist, EnemyCue::Death) => Self::ArchAlchemistDeath,
         }
     }
 
@@ -142,6 +166,14 @@ impl SfxId {
                 | Self::BossWindup
                 | Self::BossLurk
                 | Self::BossDeath
+                | Self::AlchemistAlert
+                | Self::AlchemistWindup
+                | Self::AlchemistLurk
+                | Self::AlchemistDeath
+                | Self::ArchAlchemistAlert
+                | Self::ArchAlchemistWindup
+                | Self::ArchAlchemistLurk
+                | Self::ArchAlchemistDeath
         )
     }
 
@@ -183,6 +215,14 @@ impl SfxId {
             Self::BossWindup => "boss_windup",
             Self::BossLurk => "boss_lurk",
             Self::BossDeath => "boss_death",
+            Self::AlchemistAlert => "alchemist_alert",
+            Self::AlchemistWindup => "alchemist_windup",
+            Self::AlchemistLurk => "alchemist_lurk",
+            Self::AlchemistDeath => "alchemist_death",
+            Self::ArchAlchemistAlert => "arch_alchemist_alert",
+            Self::ArchAlchemistWindup => "arch_alchemist_windup",
+            Self::ArchAlchemistLurk => "arch_alchemist_lurk",
+            Self::ArchAlchemistDeath => "arch_alchemist_death",
         }
     }
 
@@ -201,16 +241,30 @@ impl SfxId {
             | Self::PortalEnter
             | Self::BossPhaseTwo
             | Self::VictoryFanfare => 0.80,
-            Self::AcolyteLurk | Self::WispLurk | Self::GolemLurk | Self::BossLurk => 0.60,
-            Self::AcolyteWindup | Self::WispWindup | Self::GolemWindup | Self::BossWindup => 0.74,
+            Self::AcolyteLurk
+            | Self::WispLurk
+            | Self::GolemLurk
+            | Self::BossLurk
+            | Self::AlchemistLurk
+            | Self::ArchAlchemistLurk => 0.60,
+            Self::AcolyteWindup
+            | Self::WispWindup
+            | Self::GolemWindup
+            | Self::BossWindup
+            | Self::AlchemistWindup
+            | Self::ArchAlchemistWindup => 0.74,
             Self::AcolyteAlert
             | Self::WispAlert
             | Self::GolemAlert
             | Self::BossAlert
+            | Self::AlchemistAlert
+            | Self::ArchAlchemistAlert
             | Self::AcolyteDeath
             | Self::WispDeath
             | Self::GolemDeath
-            | Self::BossDeath => 0.88,
+            | Self::BossDeath
+            | Self::AlchemistDeath
+            | Self::ArchAlchemistDeath => 0.88,
         }
     }
 
@@ -645,6 +699,46 @@ fn synthesize_creature(id: SfxId) -> Vec<f32> {
             synthesize_wail(2.3, 310.0, 55.0, 97),
             &synthesize_metal_crash(2.3, 101),
             0.5,
+        ),
+        SfxId::AlchemistAlert => mix_into(
+            synthesize_whisper(0.95, 10.5, &[610.0, 1_120.0, 1_780.0, 480.0], 103),
+            &synthesize_crackle(0.95, false, 107),
+            0.45,
+        ),
+        SfxId::AlchemistWindup => mix_into(
+            synthesize_inhale(0.42, 540.0, 2_250.0, 109),
+            &synthesize_crackle(0.42, true, 113),
+            0.4,
+        ),
+        SfxId::AlchemistLurk => mix_into(
+            synthesize_crackle(0.85, false, 127),
+            &synthesize_whisper(0.85, 8.0, &[880.0, 1_450.0], 131),
+            0.55,
+        ),
+        SfxId::AlchemistDeath => mix_into(
+            synthesize_wail(1.15, 510.0, 145.0, 137),
+            &synthesize_crackle(1.15, true, 139),
+            0.55,
+        ),
+        SfxId::ArchAlchemistAlert => mix_into(
+            synthesize_growl(1.65, 68.0, 52.0, 0.50, false, 149),
+            &synthesize_drone(1.65, 58.0, 151),
+            0.55,
+        ),
+        SfxId::ArchAlchemistWindup => mix_into(
+            synthesize_growl(0.48, 62.0, 130.0, 0.45, false, 157),
+            &synthesize_crackle(0.48, true, 163),
+            0.65,
+        ),
+        SfxId::ArchAlchemistLurk => mix_into(
+            synthesize_drone(1.35, 54.0, 167),
+            &synthesize_crackle(1.35, false, 173),
+            0.45,
+        ),
+        SfxId::ArchAlchemistDeath => mix_into(
+            synthesize_wail(2.05, 360.0, 72.0, 179),
+            &synthesize_metal_crash(2.05, 181),
+            0.6,
         ),
         _ => Vec::new(),
     }

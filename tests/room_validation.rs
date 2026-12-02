@@ -339,7 +339,7 @@ fn assert_roguelite_chamber_valid(
     assert_eq!(room.id, room_id);
     assert!(room.seal_reward.is_none());
     assert_eq!(room.enemies.len(), expected_enemies);
-    for kind in EnemyKind::STANDARD {
+    for kind in EnemyKind::ROGUELITE_STANDARD {
         assert!(
             room.enemies.iter().any(|e| e.kind == kind),
             "{room_id} must spawn enemy archetype {kind:?}"
@@ -369,9 +369,9 @@ fn assert_roguelite_chamber_valid(
 
 #[test]
 fn stage2_roguelite_chambers_validate_and_stairs_work() {
-    assert_roguelite_chamber_valid("chamber_alchemist_vault", 6, [0.0, 0.0, -3.8], 120, 1.05);
-    assert_roguelite_chamber_valid("chamber_rune_library", 6, [0.0, 0.0, -4.2], 150, 1.40);
-    assert_roguelite_chamber_valid("chamber_crypt_bridge", 6, [0.0, 0.0, 10.2], 120, 1.05);
+    assert_roguelite_chamber_valid("chamber_alchemist_vault", 7, [0.0, 0.0, -3.8], 120, 1.05);
+    assert_roguelite_chamber_valid("chamber_rune_library", 7, [0.0, 0.0, -4.2], 150, 1.40);
+    assert_roguelite_chamber_valid("chamber_crypt_bridge", 7, [0.0, 0.0, 10.2], 120, 1.05);
 }
 
 #[test]
@@ -387,11 +387,19 @@ fn roguelite_blueprints_validate_across_all_pool_rooms_and_boss() {
         .expect("boss_altar.ron should load");
     rooms.insert("boss_altar".to_string(), boss);
 
-    for seed in [1_u64, 42, 1337, 4242, 99_999] {
+    let mut seen_bosses = std::collections::HashSet::new();
+    for seed in 1_u64..40 {
         let bp = RunBlueprint::generate(seed, 3);
         assert!(
             bp.validate_rooms(&rooms),
             "blueprint for seed {seed} must reference valid rooms with Stage 2 connectors"
         );
+        assert_eq!(bp.branch_options[1].len(), 2);
+        assert_eq!(bp.branch_options[2].len(), 2);
+        if let Some(boss_kind) = bp.stages.last().and_then(|s| s.boss_override) {
+            seen_bosses.insert(boss_kind);
+        }
     }
+    assert!(seen_bosses.contains(&EnemyKind::SanctuaryBoss));
+    assert!(seen_bosses.contains(&EnemyKind::ArchAlchemist));
 }

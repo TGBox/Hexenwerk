@@ -1,10 +1,12 @@
 //! Pure deterministic Stage 2 Roguelite run planner, seeded RNG, and relic reward tables.
 
 use std::collections::HashMap;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use crate::domain::combat::ArtifactKind;
+use crate::domain::combat::{ArtifactKind, ManaPoolKind, PlayerClass, PlayerCombatState};
+use crate::domain::enemy::EnemyKind;
 use crate::domain::level::RoomDefinition;
 use crate::domain::modifiers::{ModifierDef, ModifierEffect};
 
@@ -199,6 +201,8 @@ pub struct RelicEntry {
     pub modifier: ModifierDef,
     /// Drop rarity determining roll weight and HUD color.
     pub rarity: RelicRarity,
+    /// Optional hero class restriction (`None` means available to all classes).
+    pub class_filter: Option<PlayerClass>,
     /// Concise German tactical description shown on reward cards.
     pub description_de: &'static str,
 }
@@ -214,6 +218,7 @@ pub fn relic_catalog() -> Vec<RelicEntry> {
                 effects: vec![ModifierEffect::WeaponDamageMultiplier(1.22)],
             },
             rarity: RelicRarity::Common,
+            class_filter: None,
             description_de: "+22 % Waffenschaden",
         },
         RelicEntry {
@@ -223,6 +228,7 @@ pub fn relic_catalog() -> Vec<RelicEntry> {
                 effects: vec![ModifierEffect::FireCooldownMultiplier(0.82)],
             },
             rarity: RelicRarity::Common,
+            class_filter: None,
             description_de: "-18 % Abklingzeit (schnelleres Feuern)",
         },
         RelicEntry {
@@ -232,6 +238,7 @@ pub fn relic_catalog() -> Vec<RelicEntry> {
                 effects: vec![ModifierEffect::ManaCostMultiplier(0.78)],
             },
             rarity: RelicRarity::Common,
+            class_filter: None,
             description_de: "-22 % Manakosten für Zauber",
         },
         RelicEntry {
@@ -241,6 +248,7 @@ pub fn relic_catalog() -> Vec<RelicEntry> {
                 effects: vec![ModifierEffect::ArtifactPotencyMultiplier(1.30)],
             },
             rarity: RelicRarity::Common,
+            class_filter: None,
             description_de: "+30 % Stärke für alle Artefakte",
         },
         RelicEntry {
@@ -250,6 +258,7 @@ pub fn relic_catalog() -> Vec<RelicEntry> {
                 effects: vec![ModifierEffect::OverdriveChargeMultiplier(1.35)],
             },
             rarity: RelicRarity::Common,
+            class_filter: None,
             description_de: "+35 % schnellere Overdrive-Ladung",
         },
         RelicEntry {
@@ -262,6 +271,7 @@ pub fn relic_catalog() -> Vec<RelicEntry> {
                 ],
             },
             rarity: RelicRarity::Rare,
+            class_filter: None,
             description_de: "+1 Extra-Projektil, -10 % Einzelschaden",
         },
         RelicEntry {
@@ -274,6 +284,7 @@ pub fn relic_catalog() -> Vec<RelicEntry> {
                 ],
             },
             rarity: RelicRarity::Rare,
+            class_filter: None,
             description_de: "+18 % Waffenschaden, -12 % Abklingzeit",
         },
         RelicEntry {
@@ -286,6 +297,7 @@ pub fn relic_catalog() -> Vec<RelicEntry> {
                 ],
             },
             rarity: RelicRarity::Rare,
+            class_filter: None,
             description_de: "+40 % Artefakt-Stärke, +25 % Overdrive-Ladung",
         },
         RelicEntry {
@@ -299,6 +311,7 @@ pub fn relic_catalog() -> Vec<RelicEntry> {
                 ],
             },
             rarity: RelicRarity::Eldritch,
+            class_filter: None,
             description_de: "+35 % Schaden, +1 Projektil, -15 % Manakosten",
         },
         RelicEntry {
@@ -311,6 +324,7 @@ pub fn relic_catalog() -> Vec<RelicEntry> {
                 ],
             },
             rarity: RelicRarity::Rare,
+            class_filter: None,
             description_de: "+8 LP pro Kill, +10 % Waffenschaden",
         },
         RelicEntry {
@@ -323,6 +337,7 @@ pub fn relic_catalog() -> Vec<RelicEntry> {
                 ],
             },
             rarity: RelicRarity::Rare,
+            class_filter: None,
             description_de: "+12 Blau-/Grün-Mana pro Kill, -12 % Manakosten",
         },
         RelicEntry {
@@ -335,6 +350,7 @@ pub fn relic_catalog() -> Vec<RelicEntry> {
                 ],
             },
             rarity: RelicRarity::Rare,
+            class_filter: None,
             description_de: "Waffentreffer verlangsamen Gegner (2,2 s), +20 % Artefakte",
         },
         RelicEntry {
@@ -347,6 +363,7 @@ pub fn relic_catalog() -> Vec<RelicEntry> {
                 ],
             },
             rarity: RelicRarity::Rare,
+            class_filter: None,
             description_de: "-18 % erlittener Schaden, +25 % Artefakt-Stärke",
         },
         RelicEntry {
@@ -359,6 +376,7 @@ pub fn relic_catalog() -> Vec<RelicEntry> {
                 ],
             },
             rarity: RelicRarity::Eldritch,
+            class_filter: None,
             description_de: "Treffer springen als Kettenblitz (45 %) über, +25 % Overdrive",
         },
         RelicEntry {
@@ -372,7 +390,62 @@ pub fn relic_catalog() -> Vec<RelicEntry> {
                 ],
             },
             rarity: RelicRarity::Eldritch,
+            class_filter: None,
             description_de: "FLUCH: +55 % Schaden & +10 LP/Kill, aber +25 % erlittener Schaden",
+        },
+        RelicEntry {
+            modifier: ModifierDef {
+                id: "sanctified_maul".to_string(),
+                label_de: "Geweihter Eisenschlägel".to_string(),
+                effects: vec![
+                    ModifierEffect::WeaponDamageMultiplier(1.30),
+                    ModifierEffect::IncomingDamageMultiplier(0.88),
+                ],
+            },
+            rarity: RelicRarity::Rare,
+            class_filter: Some(PlayerClass::IronPriest),
+            description_de: "+30 % Waffenschaden, -12 % erlittener Schaden",
+        },
+        RelicEntry {
+            modifier: ModifierDef {
+                id: "martyr_aegis".to_string(),
+                label_de: "Märtyrer-Aegis".to_string(),
+                effects: vec![
+                    ModifierEffect::ArtifactPotencyMultiplier(1.45),
+                    ModifierEffect::LifeStealOnKill(12),
+                    ModifierEffect::OverdriveChargeMultiplier(1.20),
+                ],
+            },
+            rarity: RelicRarity::Eldritch,
+            class_filter: Some(PlayerClass::IronPriest),
+            description_de: "+45 % Artefakte, +12 LP/Kill, +20 % Overdrive-Ladung",
+        },
+        RelicEntry {
+            modifier: ModifierDef {
+                id: "astral_conduit".to_string(),
+                label_de: "Astral-Leiter".to_string(),
+                effects: vec![
+                    ModifierEffect::ManaOnKill(16),
+                    ModifierEffect::FireCooldownMultiplier(0.85),
+                ],
+            },
+            rarity: RelicRarity::Rare,
+            class_filter: Some(PlayerClass::RuneWitch),
+            description_de: "+16 Blau-/Grün-Mana pro Kill, -15 % Abklingzeit",
+        },
+        RelicEntry {
+            modifier: ModifierDef {
+                id: "tempest_codex".to_string(),
+                label_de: "Sturm-Kodex".to_string(),
+                effects: vec![
+                    ModifierEffect::ChainLightningPct(0.50),
+                    ModifierEffect::ExtraProjectiles(1),
+                    ModifierEffect::ManaCostMultiplier(0.82),
+                ],
+            },
+            rarity: RelicRarity::Eldritch,
+            class_filter: Some(PlayerClass::RuneWitch),
+            description_de: "50 % Kettenblitz, +1 Projektil, -18 % Manakosten",
         },
     ]
 }
@@ -394,21 +467,52 @@ pub struct RunStageSpec {
     pub enemy_damage_scale: f32,
     /// Whether clearing this chamber completes the Roguelite run (`boss_altar`).
     pub is_boss_stage: bool,
+    /// Optional boss archetype override applied when loading the final Boss Altar.
+    pub boss_override: Option<EnemyKind>,
 }
 
-/// Deterministic sequence of combat chambers and final boss arena built from a seed.
+/// Deterministic sequence of combat chambers (with branching route options) and final boss arena.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RunBlueprint {
-    /// Run seed driving chamber sequence and reward rolls.
+    /// Run seed driving chamber sequence, boss selection, and reward rolls.
     pub seed: u64,
-    /// Ordered chambers culminating in the final boss stage.
+    /// Active chosen chamber sequence culminating in the final boss stage.
     pub stages: Vec<RunStageSpec>,
+    /// Selectable candidate chamber specs per stage (`>= 2` triggers `AppState::RunRoute`).
+    pub branch_options: Vec<Vec<RunStageSpec>>,
 }
 
 fn shuffle_pool<'a>(pool: &mut [(&'a str, &'a str)], rng: &mut SeededRng) {
     for i in (1..pool.len()).rev() {
         let j = rng.next_usize(i + 1);
         pool.swap(i, j);
+    }
+}
+
+fn build_combat_stage_spec(
+    stage_index: usize,
+    room_id: &str,
+    room_name: &str,
+    mutator: ChamberMutator,
+) -> RunStageSpec {
+    let title_de = if mutator == ChamberMutator::Standard {
+        format!("Kammer {}: {room_name}", stage_index + 1)
+    } else {
+        format!(
+            "Kammer {}: {room_name} [{}]",
+            stage_index + 1,
+            mutator.display_name_de()
+        )
+    };
+    RunStageSpec {
+        stage_index,
+        room_id: room_id.to_string(),
+        title_de,
+        mutator,
+        enemy_hp_scale: (1.0 + 0.15 * (stage_index as f32)) * mutator.hp_multiplier(),
+        enemy_damage_scale: mutator.damage_multiplier(),
+        is_boss_stage: false,
+        boss_override: None,
     }
 }
 
@@ -422,89 +526,178 @@ impl RunBlueprint {
         shuffle_pool(&mut pool, &mut rng);
 
         let mut stages = Vec::with_capacity(chamber_count + 1);
-        let mut pool_cursor = 0_usize;
-        let mut last_room_id: Option<&str> = None;
-        let mut prev_non_standard_mutator: Option<ChamberMutator> = None;
+        let mut branch_options = Vec::with_capacity(chamber_count + 1);
 
-        let mutator_options = [
-            ChamberMutator::Standard,
-            ChamberMutator::EliteGauntlet,
-            ChamberMutator::ArcaneLeyline,
-            ChamberMutator::BloodEclipse,
-        ];
-        let mutator_weights = [25_u32, 30, 25, 20];
+        if chamber_count <= 3 {
+            // Stage 0: opening Standard chamber.
+            let (room0, name0) = pool[0];
+            let s0 = build_combat_stage_spec(0, room0, name0, ChamberMutator::Standard);
+            stages.push(s0.clone());
+            branch_options.push(vec![s0]);
 
-        for idx in 0..chamber_count {
-            if pool_cursor >= pool.len() {
-                shuffle_pool(&mut pool, &mut rng);
-                if Some(pool[0].0) == last_room_id && pool.len() > 1 {
-                    pool.swap(0, 1);
-                }
-                pool_cursor = 0;
+            let mut pool_idx = 1_usize;
+            for idx in 1..chamber_count {
+                let (r_a, n_a) = pool[pool_idx];
+                let (r_b, n_b) = pool[pool_idx + 1];
+                pool_idx += 2;
+
+                let (mut_a, mut_b) = if idx == 1 {
+                    let a = if rng.next_usize(2) == 0 {
+                        ChamberMutator::Standard
+                    } else {
+                        ChamberMutator::ArcaneLeyline
+                    };
+                    let b = if rng.next_usize(2) == 0 {
+                        ChamberMutator::EliteGauntlet
+                    } else {
+                        ChamberMutator::BloodEclipse
+                    };
+                    (a, b)
+                } else {
+                    let a = if rng.next_usize(2) == 0 {
+                        ChamberMutator::ArcaneLeyline
+                    } else {
+                        ChamberMutator::Standard
+                    };
+                    let b = if rng.next_usize(2) == 0 {
+                        ChamberMutator::BloodEclipse
+                    } else {
+                        ChamberMutator::EliteGauntlet
+                    };
+                    (a, b)
+                };
+
+                let opt_a = build_combat_stage_spec(idx, r_a, n_a, mut_a);
+                let opt_b = build_combat_stage_spec(idx, r_b, n_b, mut_b);
+                stages.push(opt_a.clone());
+                branch_options.push(vec![opt_a, opt_b]);
             }
-            let (room_id, room_name) = pool[pool_cursor];
-            pool_cursor += 1;
-            last_room_id = Some(room_id);
+        } else {
+            let mut pool_cursor = 0_usize;
+            let mut last_room_id: Option<&str> = None;
+            let mut prev_non_standard_mutator: Option<ChamberMutator> = None;
+            let mutator_options = [
+                ChamberMutator::Standard,
+                ChamberMutator::EliteGauntlet,
+                ChamberMutator::ArcaneLeyline,
+                ChamberMutator::BloodEclipse,
+            ];
+            let mutator_weights = [25_u32, 30, 25, 20];
 
-            let mutator = if idx == 0 {
-                ChamberMutator::Standard
-            } else {
-                let mut picked =
-                    mutator_options[rng.weighted_pick_index(&mutator_weights).unwrap_or(0)];
-                if picked != ChamberMutator::Standard && Some(picked) == prev_non_standard_mutator {
-                    picked =
+            for idx in 0..chamber_count {
+                if pool_cursor >= pool.len() {
+                    shuffle_pool(&mut pool, &mut rng);
+                    if Some(pool[0].0) == last_room_id && pool.len() > 1 {
+                        pool.swap(0, 1);
+                    }
+                    pool_cursor = 0;
+                }
+                let (room_id, room_name) = pool[pool_cursor];
+                pool_cursor += 1;
+                last_room_id = Some(room_id);
+
+                let mutator = if idx == 0 {
+                    ChamberMutator::Standard
+                } else {
+                    let mut picked =
                         mutator_options[rng.weighted_pick_index(&mutator_weights).unwrap_or(0)];
-                }
-                if picked != ChamberMutator::Standard {
-                    prev_non_standard_mutator = Some(picked);
-                }
-                picked
-            };
+                    if picked != ChamberMutator::Standard
+                        && Some(picked) == prev_non_standard_mutator
+                    {
+                        picked =
+                            mutator_options[rng.weighted_pick_index(&mutator_weights).unwrap_or(0)];
+                    }
+                    if picked != ChamberMutator::Standard {
+                        prev_non_standard_mutator = Some(picked);
+                    }
+                    picked
+                };
 
-            let title_de = if mutator == ChamberMutator::Standard {
-                format!("Kammer {}: {room_name}", idx + 1)
-            } else {
-                format!(
-                    "Kammer {}: {room_name} [{}]",
-                    idx + 1,
-                    mutator.display_name_de()
-                )
-            };
-
-            stages.push(RunStageSpec {
-                stage_index: idx,
-                room_id: room_id.to_string(),
-                title_de,
-                mutator,
-                enemy_hp_scale: (1.0 + 0.15 * (idx as f32)) * mutator.hp_multiplier(),
-                enemy_damage_scale: mutator.damage_multiplier(),
-                is_boss_stage: false,
-            });
+                let spec = build_combat_stage_spec(idx, room_id, room_name, mutator);
+                stages.push(spec.clone());
+                branch_options.push(vec![spec]);
+            }
         }
 
-        stages.push(RunStageSpec {
+        let boss_kind = if rng.next_usize(2) == 0 {
+            EnemyKind::SanctuaryBoss
+        } else {
+            EnemyKind::ArchAlchemist
+        };
+        let boss_stage = RunStageSpec {
             stage_index: chamber_count,
             room_id: "boss_altar".to_string(),
-            title_de: "Endkammer: Boss-Altar".to_string(),
+            title_de: format!("Endkammer: {}", boss_kind.display_name_de()),
             mutator: ChamberMutator::Standard,
             enemy_hp_scale: 1.15,
             enemy_damage_scale: 1.0,
             is_boss_stage: true,
-        });
+            boss_override: Some(boss_kind),
+        };
+        stages.push(boss_stage.clone());
+        branch_options.push(vec![boss_stage]);
 
-        Self { seed, stages }
+        Self {
+            seed,
+            stages,
+            branch_options,
+        }
     }
 
-    /// Returns true if every stage references a loaded room defining Stage 2 doorway connectors.
+    /// Returns true if every stage and branch option references a loaded room with Stage 2 connectors.
     #[must_use]
     pub fn validate_rooms(&self, rooms: &HashMap<String, RoomDefinition>) -> bool {
-        !self.stages.is_empty()
+        let stages_ok = !self.stages.is_empty()
             && self.stages.iter().all(|stage| {
                 rooms
                     .get(&stage.room_id)
                     .is_some_and(|r| !r.connectors.is_empty())
-            })
+            });
+        let branches_ok = self.branch_options.iter().flatten().all(|stage| {
+            rooms
+                .get(&stage.room_id)
+                .is_some_and(|r| !r.connectors.is_empty())
+        });
+        stages_ok && branches_ok
     }
+}
+
+/// Computes a deterministic daily Roguelite seed in `100_000..1_000_000` for `days_since_epoch`.
+#[must_use]
+pub fn daily_seed_for_day(days_since_epoch: u64) -> u64 {
+    let mut rng = SeededRng::new(days_since_epoch ^ 0x4845_5845);
+    100_000 + (rng.next_u64() % 900_000)
+}
+
+/// Returns today's deterministic daily Roguelite seed based on UTC epoch days.
+#[must_use]
+pub fn current_daily_seed() -> u64 {
+    let days = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() / 86_400);
+    daily_seed_for_day(days)
+}
+
+/// Bargain offered at the post-chamber Alchemy Shrine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShrineOffer {
+    /// Sacrifice 20 HP for +1 bonus artifact and +35 Blue/Green mana.
+    BloodOffering,
+    /// Spend 30 Blue and 30 Green mana to reroll the current 3 relic choices.
+    RuneReroll,
+}
+
+/// Result produced when activating an Alchemy Shrine offer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShrineOutcome {
+    /// Health sacrificed for an artifact charge and mana infusion.
+    SuppliesGranted {
+        hp_cost: i32,
+        artifact: ArtifactKind,
+        mana_gain: i32,
+    },
+    /// Mana spent to roll 3 fresh relic options.
+    RewardsRerolled { mana_cost: i32 },
 }
 
 /// Outcome returned when claiming a post-chamber Roguelite reward.
@@ -512,7 +705,7 @@ impl RunBlueprint {
 pub struct ClaimedReward {
     /// Selected rune/alchemy relic applied to `PlayerCombatState.modifiers`.
     pub relic: RelicEntry,
-    /// Next chamber room identifier, if any remains in the run.
+    /// Next chamber room identifier when no branch selection is pending.
     pub next_room: Option<String>,
     /// Bonus portable artifact granted by an `EliteGauntlet` chamber clear.
     pub bonus_artifact: Option<ArtifactKind>,
@@ -523,18 +716,26 @@ pub struct ClaimedReward {
 pub struct RunState {
     /// Whether a Roguelite run is currently in progress.
     pub active: bool,
+    /// Active hero class governing class-exclusive relic filtering.
+    pub class: PlayerClass,
     /// Generated chamber sequence for the current run.
     pub blueprint: Option<RunBlueprint>,
     /// Zero-based index into `blueprint.stages`.
     pub current_stage: usize,
     /// Up to 3 relic choices rolled after clearing the current combat chamber.
     pub pending_rewards: Vec<RelicEntry>,
+    /// Two route options presented between combat chambers before entering the next room.
+    pub pending_route_choices: Vec<RunStageSpec>,
     /// Relic IDs already claimed in this run to prioritize fresh synergies.
     pub picked_relic_ids: Vec<String>,
     /// True once all enemies in the current chamber fell and countdown before reward screen started.
     pub stage_cleared: bool,
     /// Countdown timer in seconds before opening the post-chamber reward screen.
     pub awaiting_reward_delay: f32,
+    /// Whether the Alchemy Shrine has already been used on the current reward screen.
+    pub shrine_used_this_stage: bool,
+    /// Number of shrine rerolls performed in this run (salts reward RNG).
+    pub reroll_count: u32,
     /// Total active combat time accumulated across the run in seconds.
     pub elapsed_secs: f32,
     /// Guard ensuring victory/defeat is recorded into `RogueliteStats` at most once per run.
@@ -542,17 +743,27 @@ pub struct RunState {
 }
 
 impl RunState {
-    /// Initializes an active 4-chamber (3 wing chambers + Boss Altar) Roguelite run from `seed`.
+    /// Initializes an active 4-chamber Roguelite run from `seed` for `IronPriest`.
     #[must_use]
     pub fn start_new_run(seed: u64) -> Self {
+        Self::start_new_run_for_class(seed, PlayerClass::IronPriest)
+    }
+
+    /// Initializes an active 4-chamber (3 wing chambers + Boss Altar) Roguelite run for `class`.
+    #[must_use]
+    pub fn start_new_run_for_class(seed: u64, class: PlayerClass) -> Self {
         Self {
             active: true,
+            class,
             blueprint: Some(RunBlueprint::generate(seed, 3)),
             current_stage: 0,
             pending_rewards: Vec::new(),
+            pending_route_choices: Vec::new(),
             picked_relic_ids: Vec::new(),
             stage_cleared: false,
             awaiting_reward_delay: 0.0,
+            shrine_used_this_stage: false,
+            reroll_count: 0,
             elapsed_secs: 0.0,
             outcome_recorded: false,
         }
@@ -579,6 +790,16 @@ impl RunState {
             .map_or(ChamberMutator::Standard, |spec| spec.mutator)
     }
 
+    /// Returns the final boss archetype scheduled for this run (`SanctuaryBoss` fallback).
+    #[must_use]
+    pub fn boss_kind(&self) -> EnemyKind {
+        self.blueprint
+            .as_ref()
+            .and_then(|bp| bp.stages.last())
+            .and_then(|s| s.boss_override)
+            .unwrap_or(EnemyKind::SanctuaryBoss)
+    }
+
     /// Total number of chambers in the active run (`0` when inactive).
     #[must_use]
     pub fn total_stages(&self) -> usize {
@@ -594,17 +815,21 @@ impl RunState {
     /// Deterministically rolls up to 3 distinct rune/alchemy choices for the cleared chamber.
     pub fn roll_reward_choices(&mut self) {
         let base_seed = self.seed().unwrap_or(1337);
-        let mix = (self.current_stage as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-        let mut rng = SeededRng::new(base_seed ^ mix);
+        let stage_mix = (self.current_stage as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let reroll_mix = u64::from(self.reroll_count).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        let mut rng = SeededRng::new(base_seed ^ stage_mix ^ reroll_mix);
 
-        let catalog = relic_catalog();
-        let mut pool: Vec<RelicEntry> = catalog
+        let class_catalog: Vec<RelicEntry> = relic_catalog()
+            .into_iter()
+            .filter(|entry| entry.class_filter.is_none() || entry.class_filter == Some(self.class))
+            .collect();
+        let mut pool: Vec<RelicEntry> = class_catalog
             .iter()
             .filter(|entry| !self.picked_relic_ids.contains(&entry.modifier.id))
             .cloned()
             .collect();
         if pool.len() < 3 {
-            pool = catalog;
+            pool = class_catalog;
         }
 
         let mut chosen = Vec::with_capacity(3);
@@ -633,7 +858,60 @@ impl RunState {
         self.pending_rewards = chosen;
     }
 
+    /// Executes an Alchemy Shrine bargain once per cleared chamber.
+    pub fn use_shrine(
+        &mut self,
+        offer: ShrineOffer,
+        combat: &mut PlayerCombatState,
+    ) -> Result<ShrineOutcome, &'static str> {
+        if self.shrine_used_this_stage {
+            return Err("Schrein in dieser Kammer bereits genutzt.");
+        }
+        match offer {
+            ShrineOffer::BloodOffering => {
+                const HP_COST: i32 = 20;
+                const MANA_GAIN: i32 = 35;
+                if combat.health <= HP_COST + 5 {
+                    return Err("Zu wenig Lebenspunkte für das Blutopfer.");
+                }
+                combat.health -= HP_COST;
+                let candidates = [
+                    ArtifactKind::QuartzFlask,
+                    ArtifactKind::AegisSeal,
+                    ArtifactKind::FrostUrn,
+                ];
+                let idx = (self.current_stage + (self.seed().unwrap_or(0) as usize)) % 3;
+                let artifact = candidates[idx];
+                combat.artifacts.add(artifact, 1);
+                combat.add_mana(ManaPoolKind::Blue, MANA_GAIN);
+                combat.add_mana(ManaPoolKind::Green, MANA_GAIN);
+                self.shrine_used_this_stage = true;
+                Ok(ShrineOutcome::SuppliesGranted {
+                    hp_cost: HP_COST,
+                    artifact,
+                    mana_gain: MANA_GAIN,
+                })
+            }
+            ShrineOffer::RuneReroll => {
+                const MANA_COST: i32 = 30;
+                if combat.blue_mana < MANA_COST || combat.green_mana < MANA_COST {
+                    return Err("Nicht genug Blau- und Grün-Mana (je 30 benötigt).");
+                }
+                combat.blue_mana -= MANA_COST;
+                combat.green_mana -= MANA_COST;
+                self.reroll_count = self.reroll_count.saturating_add(1);
+                self.roll_reward_choices();
+                self.shrine_used_this_stage = true;
+                Ok(ShrineOutcome::RewardsRerolled {
+                    mana_cost: MANA_COST,
+                })
+            }
+        }
+    }
+
     /// Claims reward `index`, advances to the next stage, and returns a `ClaimedReward`.
+    /// When the next stage offers 2+ route branches, `pending_route_choices` is populated and
+    /// `next_room` is `None` until `select_next_route` is called.
     pub fn claim_reward(&mut self, index: usize) -> Option<ClaimedReward> {
         if index >= self.pending_rewards.len() {
             return None;
@@ -656,14 +934,42 @@ impl RunState {
         self.pending_rewards.clear();
         self.stage_cleared = false;
         self.awaiting_reward_delay = 0.0;
+        self.shrine_used_this_stage = false;
         self.current_stage = self.current_stage.saturating_add(1);
 
-        let next_room = self.current_spec().map(|s| s.room_id.clone());
+        let options = self
+            .blueprint
+            .as_ref()
+            .and_then(|bp| bp.branch_options.get(self.current_stage))
+            .cloned()
+            .unwrap_or_default();
+
+        let next_room = if options.len() >= 2 {
+            self.pending_route_choices = options;
+            None
+        } else {
+            self.pending_route_choices.clear();
+            self.current_spec().map(|s| s.room_id.clone())
+        };
+
         Some(ClaimedReward {
             relic,
             next_room,
             bonus_artifact,
         })
+    }
+
+    /// Locks in branch `choice_index` for `current_stage` and returns the selected `room_id`.
+    pub fn select_next_route(&mut self, choice_index: usize) -> Option<String> {
+        if choice_index >= self.pending_route_choices.len() {
+            return None;
+        }
+        let chosen = self.pending_route_choices[choice_index].clone();
+        let bp = self.blueprint.as_mut()?;
+        let slot = bp.stages.get_mut(self.current_stage)?;
+        *slot = chosen.clone();
+        self.pending_route_choices.clear();
+        Some(chosen.room_id)
     }
 
     /// Resets Roguelite state back to inactive Hub Campaign mode.
@@ -682,17 +988,23 @@ mod tests {
         let bp_b = RunBlueprint::generate(4242, 3);
         assert_eq!(bp_a, bp_b);
         assert_eq!(bp_a.stages.len(), 4);
+        assert_eq!(bp_a.branch_options.len(), 4);
+        assert_eq!(bp_a.branch_options[0].len(), 1);
+        assert_eq!(bp_a.branch_options[1].len(), 2);
+        assert_eq!(bp_a.branch_options[2].len(), 2);
+        assert_eq!(bp_a.branch_options[3].len(), 1);
         assert!(bp_a.stages[0..3].iter().all(|s| !s.is_boss_stage));
         assert_eq!(bp_a.stages[0].mutator, ChamberMutator::Standard);
 
-        let combat_rooms: std::collections::HashSet<&str> = bp_a.stages[0..3]
+        let all_branch_rooms: std::collections::HashSet<&str> = bp_a.branch_options[0..3]
             .iter()
+            .flatten()
             .map(|s| s.room_id.as_str())
             .collect();
         assert_eq!(
-            combat_rooms.len(),
-            3,
-            "3-chamber run must pick 3 distinct arenas from the 5-room pool"
+            all_branch_rooms.len(),
+            5,
+            "3-chamber branching run must use all 5 distinct arenas across paths"
         );
 
         let bp_five = RunBlueprint::generate(7777, 5);
@@ -711,12 +1023,19 @@ mod tests {
         };
         assert_eq!(last.room_id, "boss_altar");
         assert!(last.is_boss_stage);
+        assert!(last.boss_override.is_some());
         assert!(bp_a.stages[2].enemy_hp_scale > bp_a.stages[0].enemy_hp_scale);
+
+        let bosses: std::collections::HashSet<EnemyKind> = (1..40_u64)
+            .filter_map(|seed| RunBlueprint::generate(seed, 3).stages.last()?.boss_override)
+            .collect();
+        assert!(bosses.contains(&EnemyKind::SanctuaryBoss));
+        assert!(bosses.contains(&EnemyKind::ArchAlchemist));
     }
 
     #[test]
-    fn reward_roll_returns_three_distinct_relics_and_advances_stage() {
-        let mut state = RunState::start_new_run(999);
+    fn reward_roll_advances_into_branch_selection_and_applies_route() {
+        let mut state = RunState::start_new_run_for_class(999, PlayerClass::RuneWitch);
         assert_eq!(state.total_stages(), 4);
         assert!(!state.is_final_stage());
 
@@ -732,10 +1051,20 @@ mod tests {
         let Some(claimed) = state.claim_reward(1) else {
             panic!("claiming reward index 1 should succeed");
         };
-        assert!(claimed.next_room.is_some());
-        assert_eq!(claimed.bonus_artifact, None);
+        assert_eq!(claimed.next_room, None);
+        assert_eq!(state.pending_route_choices.len(), 2);
         assert_eq!(state.current_stage, 1);
-        assert!(state.pending_rewards.is_empty());
+
+        let chosen_id = state.pending_route_choices[1].room_id.clone();
+        let Some(routed_room) = state.select_next_route(1) else {
+            panic!("selecting branch 1 should return next room");
+        };
+        assert_eq!(routed_room, chosen_id);
+        assert!(state.pending_route_choices.is_empty());
+        assert_eq!(
+            state.current_spec().map(|s| s.room_id.as_str()),
+            Some(chosen_id.as_str())
+        );
         assert_eq!(state.picked_relic_ids, vec![claimed.relic.modifier.id]);
     }
 
@@ -762,12 +1091,68 @@ mod tests {
     }
 
     #[test]
-    fn relic_catalog_has_fifteen_unique_entries() {
+    fn relic_catalog_has_nineteen_unique_entries_and_filters_by_class() {
         let catalog = relic_catalog();
-        assert_eq!(catalog.len(), 15);
+        assert_eq!(catalog.len(), 19);
         let ids: std::collections::HashSet<&str> =
             catalog.iter().map(|r| r.modifier.id.as_str()).collect();
-        assert_eq!(ids.len(), 15);
+        assert_eq!(ids.len(), 19);
+
+        let mut witch_state = RunState::start_new_run_for_class(555, PlayerClass::RuneWitch);
+        for stage in 0..3 {
+            witch_state.current_stage = stage;
+            witch_state.roll_reward_choices();
+            assert!(witch_state
+                .pending_rewards
+                .iter()
+                .all(|r| r.class_filter != Some(PlayerClass::IronPriest)));
+        }
+    }
+
+    #[test]
+    fn alchemy_shrine_enforces_costs_rerolls_and_single_use_per_stage() {
+        let mut state = RunState::start_new_run_for_class(888, PlayerClass::IronPriest);
+        state.roll_reward_choices();
+        let initial_ids: Vec<String> = state
+            .pending_rewards
+            .iter()
+            .map(|r| r.modifier.id.clone())
+            .collect();
+
+        let mut combat = PlayerCombatState::new(PlayerClass::IronPriest);
+        let Ok(reroll) = state.use_shrine(ShrineOffer::RuneReroll, &mut combat) else {
+            panic!("rune reroll should succeed with starting mana");
+        };
+        assert_eq!(reroll, ShrineOutcome::RewardsRerolled { mana_cost: 30 });
+        assert_eq!(combat.blue_mana, 50);
+        assert_eq!(combat.green_mana, 30);
+        let rerolled_ids: Vec<String> = state
+            .pending_rewards
+            .iter()
+            .map(|r| r.modifier.id.clone())
+            .collect();
+        assert_ne!(initial_ids, rerolled_ids);
+
+        assert!(state
+            .use_shrine(ShrineOffer::BloodOffering, &mut combat)
+            .is_err());
+
+        assert!(state.claim_reward(0).is_some());
+        assert!(!state.shrine_used_this_stage);
+        assert!(state
+            .use_shrine(ShrineOffer::BloodOffering, &mut combat)
+            .is_ok());
+        assert_eq!(combat.health, 100);
+    }
+
+    #[test]
+    fn daily_seed_is_deterministic_per_day_and_in_range() {
+        let a = daily_seed_for_day(20_790);
+        let b = daily_seed_for_day(20_790);
+        let c = daily_seed_for_day(20_791);
+        assert_eq!(a, b);
+        assert_ne!(a, c);
+        assert!((100_000..1_000_000).contains(&a));
     }
 
     #[test]

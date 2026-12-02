@@ -6,7 +6,8 @@ use bevy::prelude::*;
 
 use crate::domain::collision::CollisionWorld;
 use crate::domain::combat::{HealthPool, ManaPoolKind};
-use crate::domain::level::{PropSpawnDef, PropVisualKind, RoomDefinition};
+use crate::domain::enemy::EnemyKind;
+use crate::domain::level::{EnemySpawnDef, PropSpawnDef, PropVisualKind, RoomDefinition};
 use crate::domain::progression::CampaignProgress;
 use crate::domain::roguelite::{ChamberMutator, RunState};
 use crate::game::combat::{CombatTarget, ManaPickup, WingSealPickup};
@@ -127,6 +128,14 @@ fn process_room_transition(
             fog_b *= 0.65;
             fog_density *= 1.35;
         }
+        if run_state.0.active
+            && run_state.0.is_final_stage()
+            && run_state.0.boss_kind() == EnemyKind::ArchAlchemist
+        {
+            fog_r *= 0.72;
+            fog_g = (fog_g + 0.06).min(1.0);
+            fog_b *= 0.78;
+        }
         fog.color = Color::srgb(fog_r, fog_g, fog_b);
         fog.falloff = FogFalloff::Exponential {
             density: fog_density,
@@ -185,11 +194,22 @@ fn spawn_room_contents(
     }
     *boss_hud = BossHudState::default();
 
-    ambient.color = Color::srgb(
-        definition.ambient_color[0],
-        definition.ambient_color[1],
-        definition.ambient_color[2],
-    );
+    ambient.color = if run_state.active
+        && run_state.is_final_stage()
+        && run_state.boss_kind() == EnemyKind::ArchAlchemist
+    {
+        Color::srgb(
+            definition.ambient_color[0] * 0.75,
+            (definition.ambient_color[1] + 0.10).min(1.0),
+            definition.ambient_color[2] * 0.85,
+        )
+    } else {
+        Color::srgb(
+            definition.ambient_color[0],
+            definition.ambient_color[1],
+            definition.ambient_color[2],
+        )
+    };
     ambient.brightness = definition.ambient_brightness;
 
     for solid in &definition.solids {
@@ -257,12 +277,27 @@ fn spawn_room_contents(
     } else {
         1.0
     };
+    let boss_override = if run_state.active {
+        run_state.current_spec().and_then(|s| s.boss_override)
+    } else {
+        None
+    };
 
     for (idx, enemy_def) in definition.enemies.iter().enumerate() {
-        let entity = registry.spawn_dual_enemy(commands, enemy_def, visual_mode);
-        let pos = Vec3::from_array(enemy_def.position);
+        let effective_kind = if enemy_def.kind.is_boss() {
+            boss_override.unwrap_or(enemy_def.kind)
+        } else {
+            enemy_def.kind
+        };
+        let effective_def = EnemySpawnDef {
+            id: enemy_def.id.clone(),
+            kind: effective_kind,
+            position: enemy_def.position,
+        };
+        let entity = registry.spawn_dual_enemy(commands, &effective_def, visual_mode);
+        let pos = Vec3::from_array(effective_def.position);
         let strafe_sign = if idx.is_multiple_of(2) { 1.0 } else { -1.0 };
-        let mut target = CombatTarget::new_enemy(enemy_def.kind, pos);
+        let mut target = CombatTarget::new_enemy(effective_kind, pos);
         if (hp_scale - 1.0).abs() > 1e-3 {
             let scaled_hp = ((target.health.max as f32) * hp_scale).round().max(1.0) as i32;
             target.health = HealthPool::new(scaled_hp);
@@ -270,11 +305,11 @@ fn spawn_room_contents(
         let max_hp = target.health.max;
         commands
             .entity(entity)
-            .insert((target, EnemyAgent::new(enemy_def.kind, strafe_sign)));
-        if enemy_def.kind.is_boss() {
+            .insert((target, EnemyAgent::new(effective_kind, strafe_sign)));
+        if effective_kind.is_boss() {
             *boss_hud = BossHudState {
                 active: true,
-                name_de: enemy_def.kind.display_name_de(),
+                name_de: effective_kind.display_name_de(),
                 current_hp: max_hp,
                 max_hp,
                 phase_two: false,
