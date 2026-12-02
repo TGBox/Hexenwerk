@@ -1,8 +1,13 @@
 # Changelog
 
+## SemVer v0.8.0
+
+- 2026-12-02 (cbf4571): feat: new milestone r4 with new player class shadow hunter, endless mode and different other adjustments
+
 ## SemVer v0.7.0
 
-- 2026-12-02 (1020411): feat: r3 + roster 2.0 - boss fights, alchemy shrine, roguelite routes, class relicts
+- 2026-12-02 (31270c5): Merge pull request #8 from TGBox/r3
+- 2026-12-02 (fb1ab30): feat: r3 + roster 2.0 - boss fights, alchemy shrine, roguelite routes, class relicts
 
 ## SemVer v0.6.0
 

@@ -447,6 +447,33 @@ pub fn relic_catalog() -> Vec<RelicEntry> {
             class_filter: Some(PlayerClass::RuneWitch),
             description_de: "50 % Kettenblitz, +1 Projektil, -18 % Manakosten",
         },
+        RelicEntry {
+            modifier: ModifierDef {
+                id: "umbral_quiver".to_string(),
+                label_de: "Schatten-Köcher".to_string(),
+                effects: vec![
+                    ModifierEffect::ExtraProjectiles(1),
+                    ModifierEffect::FireCooldownMultiplier(0.86),
+                ],
+            },
+            rarity: RelicRarity::Rare,
+            class_filter: Some(PlayerClass::ShadowHunter),
+            description_de: "+1 Projektil, -14 % Abklingzeit",
+        },
+        RelicEntry {
+            modifier: ModifierDef {
+                id: "reaper_oath".to_string(),
+                label_de: "Schnitter-Eid".to_string(),
+                effects: vec![
+                    ModifierEffect::WeaponDamageMultiplier(1.38),
+                    ModifierEffect::LifeStealOnKill(10),
+                    ModifierEffect::FrostProcSecs(2.0),
+                ],
+            },
+            rarity: RelicRarity::Eldritch,
+            class_filter: Some(PlayerClass::ShadowHunter),
+            description_de: "+38 % Schaden, +10 LP/Kill, Waffentreffer verlangsamen (2,0 s)",
+        },
     ]
 }
 
@@ -476,6 +503,8 @@ pub struct RunStageSpec {
 pub struct RunBlueprint {
     /// Run seed driving chamber sequence, boss selection, and reward rolls.
     pub seed: u64,
+    /// One-based Endless descent loop depth (`1` for initial run).
+    pub loop_depth: u32,
     /// Active chosen chamber sequence culminating in the final boss stage.
     pub stages: Vec<RunStageSpec>,
     /// Selectable candidate chamber specs per stage (`>= 2` triggers `AppState::RunRoute`).
@@ -494,12 +523,21 @@ fn build_combat_stage_spec(
     room_id: &str,
     room_name: &str,
     mutator: ChamberMutator,
+    loop_depth: u32,
 ) -> RunStageSpec {
+    let depth = loop_depth.max(1);
+    let loop_hp = 1.0 + 0.35 * ((depth - 1) as f32);
+    let loop_dmg = 1.0 + 0.18 * ((depth - 1) as f32);
+    let loop_prefix = if depth > 1 {
+        format!("Schleife {depth} · ")
+    } else {
+        String::new()
+    };
     let title_de = if mutator == ChamberMutator::Standard {
-        format!("Kammer {}: {room_name}", stage_index + 1)
+        format!("{loop_prefix}Kammer {}: {room_name}", stage_index + 1)
     } else {
         format!(
-            "Kammer {}: {room_name} [{}]",
+            "{loop_prefix}Kammer {}: {room_name} [{}]",
             stage_index + 1,
             mutator.display_name_de()
         )
@@ -509,18 +547,30 @@ fn build_combat_stage_spec(
         room_id: room_id.to_string(),
         title_de,
         mutator,
-        enemy_hp_scale: (1.0 + 0.15 * (stage_index as f32)) * mutator.hp_multiplier(),
-        enemy_damage_scale: mutator.damage_multiplier(),
+        enemy_hp_scale: (1.0 + 0.15 * (stage_index as f32)) * mutator.hp_multiplier() * loop_hp,
+        enemy_damage_scale: mutator.damage_multiplier() * loop_dmg,
         is_boss_stage: false,
         boss_override: None,
     }
 }
 
 impl RunBlueprint {
-    /// Generates a deterministic Roguelite blueprint with `combat_chambers` wing encounters plus the Boss Altar.
+    /// Generates a Loop 1 Roguelite blueprint with `combat_chambers` wing encounters plus Boss Altar.
     #[must_use]
     pub fn generate(seed: u64, combat_chambers: usize) -> Self {
-        let mut rng = SeededRng::new(seed);
+        Self::generate_for_loop(seed, combat_chambers, 1)
+    }
+
+    /// Generates a deterministic Roguelite blueprint scaled for Endless `loop_depth` (`1` = Loop 1).
+    #[must_use]
+    pub fn generate_for_loop(seed: u64, combat_chambers: usize, loop_depth: u32) -> Self {
+        let depth = loop_depth.max(1);
+        let rng_seed = if depth > 1 {
+            seed ^ u64::from(depth).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        } else {
+            seed
+        };
+        let mut rng = SeededRng::new(rng_seed);
         let chamber_count = combat_chambers.max(1);
         let mut pool = ROGUELITE_CHAMBER_POOL;
         shuffle_pool(&mut pool, &mut rng);
@@ -528,10 +578,20 @@ impl RunBlueprint {
         let mut stages = Vec::with_capacity(chamber_count + 1);
         let mut branch_options = Vec::with_capacity(chamber_count + 1);
 
+        let deeper_mutators = [
+            ChamberMutator::ArcaneLeyline,
+            ChamberMutator::EliteGauntlet,
+            ChamberMutator::BloodEclipse,
+        ];
+
         if chamber_count <= 3 {
-            // Stage 0: opening Standard chamber.
             let (room0, name0) = pool[0];
-            let s0 = build_combat_stage_spec(0, room0, name0, ChamberMutator::Standard);
+            let s0_mutator = if depth > 1 {
+                deeper_mutators[rng.next_usize(deeper_mutators.len())]
+            } else {
+                ChamberMutator::Standard
+            };
+            let s0 = build_combat_stage_spec(0, room0, name0, s0_mutator, depth);
             stages.push(s0.clone());
             branch_options.push(vec![s0]);
 
@@ -567,8 +627,8 @@ impl RunBlueprint {
                     (a, b)
                 };
 
-                let opt_a = build_combat_stage_spec(idx, r_a, n_a, mut_a);
-                let opt_b = build_combat_stage_spec(idx, r_b, n_b, mut_b);
+                let opt_a = build_combat_stage_spec(idx, r_a, n_a, mut_a, depth);
+                let opt_b = build_combat_stage_spec(idx, r_b, n_b, mut_b, depth);
                 stages.push(opt_a.clone());
                 branch_options.push(vec![opt_a, opt_b]);
             }
@@ -596,7 +656,7 @@ impl RunBlueprint {
                 pool_cursor += 1;
                 last_room_id = Some(room_id);
 
-                let mutator = if idx == 0 {
+                let mutator = if idx == 0 && depth == 1 {
                     ChamberMutator::Standard
                 } else {
                     let mut picked =
@@ -613,7 +673,7 @@ impl RunBlueprint {
                     picked
                 };
 
-                let spec = build_combat_stage_spec(idx, room_id, room_name, mutator);
+                let spec = build_combat_stage_spec(idx, room_id, room_name, mutator, depth);
                 stages.push(spec.clone());
                 branch_options.push(vec![spec]);
             }
@@ -624,13 +684,23 @@ impl RunBlueprint {
         } else {
             EnemyKind::ArchAlchemist
         };
+        let loop_hp = 1.0 + 0.35 * ((depth - 1) as f32);
+        let loop_dmg = 1.0 + 0.18 * ((depth - 1) as f32);
+        let boss_title = if depth > 1 {
+            format!(
+                "Schleife {depth} · Endkammer: {}",
+                boss_kind.display_name_de()
+            )
+        } else {
+            format!("Endkammer: {}", boss_kind.display_name_de())
+        };
         let boss_stage = RunStageSpec {
             stage_index: chamber_count,
             room_id: "boss_altar".to_string(),
-            title_de: format!("Endkammer: {}", boss_kind.display_name_de()),
+            title_de: boss_title,
             mutator: ChamberMutator::Standard,
-            enemy_hp_scale: 1.15,
-            enemy_damage_scale: 1.0,
+            enemy_hp_scale: 1.15 * loop_hp,
+            enemy_damage_scale: loop_dmg,
             is_boss_stage: true,
             boss_override: Some(boss_kind),
         };
@@ -639,6 +709,7 @@ impl RunBlueprint {
 
         Self {
             seed,
+            loop_depth: depth,
             stages,
             branch_options,
         }
@@ -718,6 +789,8 @@ pub struct RunState {
     pub active: bool,
     /// Active hero class governing class-exclusive relic filtering.
     pub class: PlayerClass,
+    /// One-based Endless descent loop depth (`1` for initial run).
+    pub loop_depth: u32,
     /// Generated chamber sequence for the current run.
     pub blueprint: Option<RunBlueprint>,
     /// Zero-based index into `blueprint.stages`.
@@ -755,7 +828,8 @@ impl RunState {
         Self {
             active: true,
             class,
-            blueprint: Some(RunBlueprint::generate(seed, 3)),
+            loop_depth: 1,
+            blueprint: Some(RunBlueprint::generate_for_loop(seed, 3, 1)),
             current_stage: 0,
             pending_rewards: Vec::new(),
             pending_route_choices: Vec::new(),
@@ -817,7 +891,8 @@ impl RunState {
         let base_seed = self.seed().unwrap_or(1337);
         let stage_mix = (self.current_stage as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15);
         let reroll_mix = u64::from(self.reroll_count).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        let mut rng = SeededRng::new(base_seed ^ stage_mix ^ reroll_mix);
+        let loop_mix = u64::from(self.loop_depth.max(1)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        let mut rng = SeededRng::new(base_seed ^ stage_mix ^ reroll_mix ^ loop_mix);
 
         let class_catalog: Vec<RelicEntry> = relic_catalog()
             .into_iter()
@@ -972,6 +1047,42 @@ impl RunState {
         Some(chosen.room_id)
     }
 
+    /// Total chambers cleared across completed Endless loops plus the current loop.
+    #[must_use]
+    pub fn total_chambers_cleared(&self, won_current_boss: bool) -> usize {
+        let stages_per_loop = self.total_stages();
+        let prior = (self.loop_depth.max(1).saturating_sub(1) as usize) * stages_per_loop;
+        prior
+            + if won_current_boss {
+                stages_per_loop
+            } else {
+                self.current_stage
+            }
+    }
+
+    /// Total scheduled chambers across all loops entered so far.
+    #[must_use]
+    pub fn total_chambers_across_loops(&self) -> usize {
+        (self.loop_depth.max(1) as usize) * self.total_stages()
+    }
+
+    /// Advances an active victorious Roguelite run into the next Endless loop, returning its opening room.
+    pub fn descend_to_next_loop(&mut self) -> Option<String> {
+        if !self.active {
+            return None;
+        }
+        let seed = self.seed()?;
+        self.loop_depth = self.loop_depth.max(1).saturating_add(1);
+        self.blueprint = Some(RunBlueprint::generate_for_loop(seed, 3, self.loop_depth));
+        self.current_stage = 0;
+        self.pending_rewards.clear();
+        self.pending_route_choices.clear();
+        self.stage_cleared = false;
+        self.awaiting_reward_delay = 0.0;
+        self.shrine_used_this_stage = false;
+        self.current_spec().map(|s| s.room_id.clone())
+    }
+
     /// Resets Roguelite state back to inactive Hub Campaign mode.
     pub fn abort(&mut self) {
         *self = Self::default();
@@ -1091,22 +1202,68 @@ mod tests {
     }
 
     #[test]
-    fn relic_catalog_has_nineteen_unique_entries_and_filters_by_class() {
+    fn relic_catalog_has_twenty_one_unique_entries_and_filters_by_class() {
         let catalog = relic_catalog();
-        assert_eq!(catalog.len(), 19);
+        assert_eq!(catalog.len(), 21);
         let ids: std::collections::HashSet<&str> =
             catalog.iter().map(|r| r.modifier.id.as_str()).collect();
-        assert_eq!(ids.len(), 19);
+        assert_eq!(ids.len(), 21);
 
         let mut witch_state = RunState::start_new_run_for_class(555, PlayerClass::RuneWitch);
         for stage in 0..3 {
             witch_state.current_stage = stage;
             witch_state.roll_reward_choices();
-            assert!(witch_state
-                .pending_rewards
-                .iter()
-                .all(|r| r.class_filter != Some(PlayerClass::IronPriest)));
+            assert!(witch_state.pending_rewards.iter().all(|r| {
+                r.class_filter != Some(PlayerClass::IronPriest)
+                    && r.class_filter != Some(PlayerClass::ShadowHunter)
+            }));
         }
+
+        let mut hunter_state = RunState::start_new_run_for_class(777, PlayerClass::ShadowHunter);
+        for stage in 0..3 {
+            hunter_state.current_stage = stage;
+            hunter_state.roll_reward_choices();
+            assert!(hunter_state.pending_rewards.iter().all(|r| {
+                r.class_filter != Some(PlayerClass::IronPriest)
+                    && r.class_filter != Some(PlayerClass::RuneWitch)
+            }));
+        }
+    }
+
+    #[test]
+    fn endless_loop_descent_scales_chambers_and_preserves_relics() {
+        let mut state = RunState::start_new_run_for_class(4242, PlayerClass::ShadowHunter);
+        state.picked_relic_ids.push("umbral_quiver".to_string());
+        state.outcome_recorded = true;
+        assert_eq!(state.loop_depth, 1);
+        assert_eq!(state.total_chambers_cleared(true), 4);
+
+        let loop1_hp = state
+            .blueprint
+            .as_ref()
+            .map_or(0.0, |b| b.stages[0].enemy_hp_scale);
+        let Some(next_room) = state.descend_to_next_loop() else {
+            panic!("descend_to_next_loop should succeed for active run");
+        };
+        assert!(!next_room.is_empty());
+        assert_eq!(state.loop_depth, 2);
+        assert_eq!(state.current_stage, 0);
+        assert!(state.outcome_recorded);
+        assert_eq!(state.picked_relic_ids, vec!["umbral_quiver".to_string()]);
+        assert_eq!(state.total_chambers_across_loops(), 8);
+        assert_eq!(state.total_chambers_cleared(false), 4);
+        assert_eq!(state.total_chambers_cleared(true), 8);
+
+        let loop2_hp = state
+            .blueprint
+            .as_ref()
+            .map_or(0.0, |b| b.stages[0].enemy_hp_scale);
+        let loop2_dmg = state
+            .blueprint
+            .as_ref()
+            .map_or(0.0, |b| b.stages[0].enemy_damage_scale);
+        assert!(loop2_hp > loop1_hp);
+        assert!(loop2_dmg > 1.0);
     }
 
     #[test]

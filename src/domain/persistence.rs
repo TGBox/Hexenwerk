@@ -201,6 +201,10 @@ impl CampaignSave {
     }
 }
 
+const fn default_entry_loop_depth() -> u8 {
+    1
+}
+
 /// Summary record of a completed or fallen Stage 2 Roguelite run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunHistoryEntry {
@@ -218,6 +222,9 @@ pub struct RunHistoryEntry {
     pub duration_secs: u32,
     /// Number of rune/alchemy relics collected during the run.
     pub relic_count: u8,
+    /// Deepest Endless loop reached during this run (`1` for initial run).
+    #[serde(default = "default_entry_loop_depth")]
+    pub loop_depth: u8,
 }
 
 /// Persistent aggregate Roguelite statistics and bounded run history.
@@ -241,6 +248,9 @@ pub struct RogueliteStats {
     /// Shortest victorious run duration in seconds, if any victory exists.
     #[serde(default)]
     pub fastest_victory_secs: Option<u32>,
+    /// Deepest Endless loop conquered (`0` if no victory yet).
+    #[serde(default)]
+    pub deepest_loop: u32,
     /// Most recent runs ordered newest-first (capped to `MAX_RUN_HISTORY`).
     #[serde(default)]
     pub recent_runs: Vec<RunHistoryEntry>,
@@ -255,6 +265,7 @@ impl Default for RogueliteStats {
             current_streak: 0,
             best_streak: 0,
             fastest_victory_secs: None,
+            deepest_loop: 0,
             recent_runs: Vec::new(),
         }
     }
@@ -266,6 +277,9 @@ impl RogueliteStats {
     pub fn sanitized(mut self) -> Self {
         self.schema_version = SAVE_SCHEMA_VERSION;
         self.best_streak = self.best_streak.max(self.current_streak);
+        if self.victories > 0 {
+            self.deepest_loop = self.deepest_loop.max(1);
+        }
         self.recent_runs.truncate(MAX_RUN_HISTORY);
         self
     }
@@ -277,6 +291,7 @@ impl RogueliteStats {
             self.victories = self.victories.saturating_add(1);
             self.current_streak = self.current_streak.saturating_add(1);
             self.best_streak = self.best_streak.max(self.current_streak);
+            self.deepest_loop = self.deepest_loop.max(u32::from(entry.loop_depth.max(1)));
             self.fastest_victory_secs = Some(
                 self.fastest_victory_secs
                     .map_or(entry.duration_secs, |best| best.min(entry.duration_secs)),
@@ -286,6 +301,30 @@ impl RogueliteStats {
         }
         self.recent_runs.insert(0, entry);
         self.recent_runs.truncate(MAX_RUN_HISTORY);
+    }
+
+    /// Updates the most recent victorious run entry after descending into Endless Loop 2+.
+    pub fn update_endless_progress(
+        &mut self,
+        loop_depth: u32,
+        chambers_cleared: u8,
+        total_chambers: u8,
+        duration_secs: u32,
+        relic_count: u8,
+        won_loop: bool,
+    ) {
+        if won_loop {
+            self.deepest_loop = self.deepest_loop.max(loop_depth.max(1));
+        }
+        if let Some(latest) = self.recent_runs.first_mut() {
+            latest.loop_depth = latest
+                .loop_depth
+                .max(loop_depth.min(u32::from(u8::MAX)) as u8);
+            latest.chambers_cleared = chambers_cleared;
+            latest.total_chambers = total_chambers;
+            latest.duration_secs = duration_secs;
+            latest.relic_count = relic_count;
+        }
     }
 }
 
@@ -628,6 +667,7 @@ mod tests {
             total_chambers: 4,
             duration_secs: 240,
             relic_count: 3,
+            loop_depth: 1,
         });
         stats.record_run(RunHistoryEntry {
             seed: 101,
@@ -637,41 +677,61 @@ mod tests {
             total_chambers: 4,
             duration_secs: 185,
             relic_count: 3,
+            loop_depth: 1,
         });
         assert_eq!(stats.total_runs, 2);
         assert_eq!(stats.victories, 2);
         assert_eq!(stats.current_streak, 2);
         assert_eq!(stats.best_streak, 2);
+        assert_eq!(stats.deepest_loop, 1);
         assert_eq!(stats.fastest_victory_secs, Some(185));
+
+        stats.update_endless_progress(2, 8, 8, 310, 6, true);
+        assert_eq!(stats.deepest_loop, 2);
+        assert_eq!(stats.total_runs, 2);
+        assert_eq!(stats.recent_runs[0].loop_depth, 2);
+        assert_eq!(stats.recent_runs[0].chambers_cleared, 8);
         assert!(save_roguelite_stats(&path, &stats).is_ok());
 
         // Recording a defeat resets current_streak while preserving best_streak, then cap history.
         for idx in 0..12_u64 {
             stats.record_run(RunHistoryEntry {
                 seed: 200 + idx,
-                class: PlayerClass::IronPriest,
+                class: PlayerClass::ShadowHunter,
                 victory: false,
                 chambers_cleared: 1,
                 total_chambers: 4,
                 duration_secs: 60,
                 relic_count: 1,
+                loop_depth: 1,
             });
         }
         assert_eq!(stats.total_runs, 14);
         assert_eq!(stats.victories, 2);
         assert_eq!(stats.current_streak, 0);
         assert_eq!(stats.best_streak, 2);
+        assert_eq!(stats.deepest_loop, 2);
         assert_eq!(stats.recent_runs.len(), MAX_RUN_HISTORY);
         assert_eq!(stats.recent_runs[0].seed, 211);
         assert!(save_roguelite_stats(&path, &stats).is_ok());
 
-        // Corrupt primary and ensure `.bak` (2 victories) recovers cleanly.
+        // Corrupt primary and ensure `.bak` (2 victories, deepest_loop 2) recovers cleanly.
         assert!(fs::write(&path, "not_valid_ron(((").is_ok());
         let Ok(recovered) = try_load_roguelite_stats(&path) else {
             panic!("roguelite stats backup recovery should succeed");
         };
         assert_eq!(recovered.victories, 2);
+        assert_eq!(recovered.deepest_loop, 2);
         assert_eq!(recovered.fastest_victory_secs, Some(185));
+
+        // Legacy pre-R4 stats without `deepest_loop` or `loop_depth` must deserialize cleanly.
+        let legacy_ron = "(schema_version: 1, total_runs: 1, victories: 1, current_streak: 1, best_streak: 1, fastest_victory_secs: Some(210), recent_runs: [(seed: 7, class: IronPriest, victory: true, chambers_cleared: 4, total_chambers: 4, duration_secs: 210, relic_count: 3)])";
+        assert!(fs::write(&path, legacy_ron).is_ok());
+        let Ok(legacy) = try_load_roguelite_stats(&path) else {
+            panic!("legacy roguelite stats should deserialize cleanly");
+        };
+        assert_eq!(legacy.deepest_loop, 1);
+        assert_eq!(legacy.recent_runs[0].loop_depth, 1);
 
         let _ = fs::remove_dir_all(dir);
     }
