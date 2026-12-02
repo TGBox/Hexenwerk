@@ -250,6 +250,7 @@ enum MenuAction {
     RollRunSeed,
     UseDailySeed,
     OpenRunHistory,
+    DescendDeeper,
     PickRunReward(usize),
     UseShrine(ShrineOffer),
     PickRoute(usize),
@@ -351,7 +352,7 @@ fn spawn_main_menu(
                     TextColor(TEXT_GOLD),
                 ));
                 panel.spawn((
-                    Text::new("Stufe 2 – Roguelite-Runs, Routenwahl & Roster 2.0"),
+                    Text::new("Stufe 2 – 3 Klassen, Endlos-Abstieg & Roster 2.0"),
                     TextFont {
                         font_size: FontSize::Px(16.0),
                         ..default()
@@ -382,8 +383,13 @@ fn spawn_main_menu(
                     let best_suffix = s.fastest_victory_secs.map_or_else(String::new, |secs| {
                         format!(" · Bestzeit: {}", format_duration_mm_ss(secs))
                     });
+                    let loop_suffix = if s.deepest_loop > 1 {
+                        format!(" · Max-Schleife: {}", s.deepest_loop)
+                    } else {
+                        String::new()
+                    };
                     let stats_line = format!(
-                        "Roguelite-Bilanz: {}/{} Siege · Serie: {} (Best: {}){best_suffix}",
+                        "Roguelite-Bilanz: {}/{} Siege · Serie: {} (Best: {}){best_suffix}{loop_suffix}",
                         s.victories, s.total_runs, s.current_streak, s.best_streak
                     );
                     panel.spawn((
@@ -400,13 +406,14 @@ fn spawn_main_menu(
                 panel
                     .spawn(Node {
                         flex_direction: FlexDirection::Row,
-                        column_gap: Val::Px(14.0),
+                        column_gap: Val::Px(12.0),
                         margin: UiRect::vertical(Val::Px(6.0)),
                         ..default()
                     })
                     .with_children(|row| {
-                        spawn_class_card(row, PlayerClass::IronPriest, active_class);
-                        spawn_class_card(row, PlayerClass::RuneWitch, active_class);
+                        for class in PlayerClass::ALL {
+                            spawn_class_card(row, class, active_class);
+                        }
                     });
 
                 spawn_menu_button(
@@ -726,7 +733,7 @@ fn spawn_class_card(
             ClassCard(class),
             MenuAction::SelectClass(class),
             Node {
-                width: Val::Px(265.0),
+                width: Val::Px(220.0),
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::FlexStart,
                 padding: UiRect::all(Val::Px(12.0)),
@@ -882,8 +889,13 @@ fn spawn_defeated_menu(
 ) {
     let subtitle = if run_state.0.active {
         let elapsed = format_duration_mm_ss(run_state.0.elapsed_secs.round().max(0.0) as u32);
+        let loop_prefix = if run_state.0.loop_depth > 1 {
+            format!("Schleife {}, ", run_state.0.loop_depth)
+        } else {
+            String::new()
+        };
         format!(
-            "Dein Roguelite-Run (Seed #{}) endete in Kammer {}/{} ({elapsed}).",
+            "Dein Roguelite-Run (Seed #{}) endete in {loop_prefix}Kammer {}/{} ({elapsed}).",
             run_state.0.seed().unwrap_or(0),
             run_state.0.current_stage + 1,
             run_state.0.total_stages()
@@ -1005,16 +1017,15 @@ fn rebuild_run_reward_on_shrine(
     build_run_reward_ui(&mut commands, &run_state.0, &player_combat.0);
 }
 
-fn build_run_reward_ui(
-    commands: &mut Commands,
-    run_state: &RunState,
-    combat: &PlayerCombatState,
-) {
+fn build_run_reward_ui(commands: &mut Commands, run_state: &RunState, combat: &PlayerCombatState) {
     let stage_num = run_state.current_stage + 1;
     let total = run_state.total_stages();
     let seed = run_state.seed().unwrap_or(0);
     let boss_preview = if stage_num + 1 == total {
-        format!(" · Nächster Boss: {}", run_state.boss_kind().display_name_de())
+        format!(
+            " · Nächster Boss: {}",
+            run_state.boss_kind().display_name_de()
+        )
     } else {
         String::new()
     };
@@ -1339,8 +1350,13 @@ fn spawn_run_history_menu(mut commands: Commands, roguelite_stats: Res<Roguelite
     let best_suffix = s.fastest_victory_secs.map_or_else(String::new, |secs| {
         format!(" · Bestzeit: {}", format_duration_mm_ss(secs))
     });
+    let loop_suffix = if s.deepest_loop > 1 {
+        format!(" · Max-Schleife: {}", s.deepest_loop)
+    } else {
+        String::new()
+    };
     let summary = format!(
-        "Siege: {}/{} · Aktuelle Serie: {} · Beste Serie: {}{best_suffix}",
+        "Siege: {}/{} · Aktuelle Serie: {} · Beste Serie: {}{best_suffix}{loop_suffix}",
         s.victories, s.total_runs, s.current_streak, s.best_streak
     );
 
@@ -1404,15 +1420,20 @@ fn spawn_run_history_menu(mut commands: Commands, roguelite_stats: Res<Roguelite
                         } else {
                             Color::srgb(0.90, 0.42, 0.38)
                         };
+                        let loop_prefix = if entry.loop_depth > 1 {
+                            format!("S{} · ", entry.loop_depth)
+                        } else {
+                            String::new()
+                        };
                         let line = format!(
-                            "#{} · {} · {} ({}/{}) · {} · {} Runen",
-                            entry.seed,
+                            "#{seed} · {loop_prefix}{} · {} ({}/{}) · {} · {} Runen",
                             entry.class.display_name_de(),
                             status,
                             entry.chambers_cleared,
                             entry.total_chambers,
                             format_duration_mm_ss(entry.duration_secs),
                             entry.relic_count,
+                            seed = entry.seed,
                         );
                         panel.spawn((
                             Text::new(line),
@@ -1443,14 +1464,23 @@ fn spawn_victory_menu(
 ) {
     let is_roguelite = run_state.0.active;
     let title = if is_roguelite {
-        "ROGUELITE-RUN BEZWUNGEN"
+        if run_state.0.loop_depth > 1 {
+            format!("SCHLEIFE {} BEZWUNGEN", run_state.0.loop_depth)
+        } else {
+            "ROGUELITE-RUN BEZWUNGEN".to_string()
+        }
     } else {
-        "TRIUMPH IM SANKTUARIUM"
+        "TRIUMPH IM SANKTUARIUM".to_string()
     };
     let subtitle = if is_roguelite {
         let elapsed = format_duration_mm_ss(run_state.0.elapsed_secs.round().max(0.0) as u32);
+        let loop_tag = if run_state.0.loop_depth > 1 {
+            format!("Schleife {} · ", run_state.0.loop_depth)
+        } else {
+            String::new()
+        };
         format!(
-            "{} – Seed #{} · {}/{} Kammern · {} · {} aktive Runen.",
+            "{} – {loop_tag}Seed #{} · {}/{} Kammern · {} · {} aktive Runen.",
             player_combat.0.class.display_name_de(),
             run_state.0.seed().unwrap_or(0),
             run_state.0.total_stages(),
@@ -1520,6 +1550,13 @@ fn spawn_victory_menu(
                     ));
                 }
                 if is_roguelite {
+                    let next_loop = run_state.0.loop_depth.max(1) + 1;
+                    spawn_menu_button(
+                        panel,
+                        &format!("Tiefer absteigen (Schleife {next_loop})"),
+                        MenuAction::DescendDeeper,
+                        ButtonTextTag::None,
+                    );
                     spawn_menu_button(
                         panel,
                         "Neuer Roguelite-Run",
@@ -1575,8 +1612,13 @@ fn format_progress_line(
         } else {
             format!(" · {}", mutator.display_name_de())
         };
+        let loop_prefix = if run_state.loop_depth > 1 {
+            format!("Schleife {} · ", run_state.loop_depth)
+        } else {
+            String::new()
+        };
         format!(
-            "Run #{} · Kammer {}/{} · Gegner: {} · Runen: {}{mutator_suffix}",
+            "{loop_prefix}Run #{} · Kammer {}/{} · Gegner: {} · Runen: {}{mutator_suffix}",
             run_state.seed().unwrap_or(0),
             run_state.current_stage + 1,
             run_state.total_stages(),
@@ -2252,6 +2294,27 @@ fn on_menu_button_activate(
                 .map_or_else(|| "wing_catacombs".to_string(), |s| s.room_id.clone());
             flow.room_transition.0 = Some(first_room);
             flow.next_state.set(AppState::Playing);
+        }
+        MenuAction::DescendDeeper => {
+            if let Some(first_room) = flow.run_state.0.descend_to_next_loop() {
+                fx.player_combat.0.heal(40);
+                fx.player_combat.0.add_mana(ManaPoolKind::Blue, 40);
+                fx.player_combat.0.add_mana(ManaPoolKind::Green, 40);
+                fx.player_combat
+                    .0
+                    .artifacts
+                    .add(ArtifactKind::QuartzFlask, 1);
+                clear_transient_fx(&mut fx);
+                let depth = flow.run_state.0.loop_depth;
+                fx.feedback.set_notice(
+                    format!("Schleife {depth} begonnen: Gegner werden zäher & tödlicher!"),
+                    3.2,
+                );
+                fx.sfx.write(PlaySfx::new(SfxId::PortalEnter));
+                flow.room_transition.0 = Some(first_room);
+                flow.next_state.set(AppState::Playing);
+                return;
+            }
         }
         MenuAction::RollRunSeed => {
             let mut rng = SeededRng::new(flow.selected_seed.0.wrapping_add(0x517C_C1B7));

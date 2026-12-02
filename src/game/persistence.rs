@@ -219,26 +219,43 @@ fn record_roguelite_outcome(
     player_combat: &PlayerCombat,
     roguelite_stats: &mut RogueliteStatsRes,
 ) {
-    if !run_state.0.active || run_state.0.outcome_recorded {
+    if !run_state.0.active {
         return;
     }
-    run_state.0.outcome_recorded = true;
-    let total_chambers = run_state.0.total_stages().min(u8::MAX as usize) as u8;
-    let chambers_cleared = if victory {
-        total_chambers
+    let loop_depth = run_state.0.loop_depth.max(1);
+    let chambers_cleared = run_state
+        .0
+        .total_chambers_cleared(victory)
+        .min(u8::MAX as usize) as u8;
+    let total_chambers = run_state
+        .0
+        .total_chambers_across_loops()
+        .min(u8::MAX as usize) as u8;
+    let duration_secs = run_state.0.elapsed_secs.round().max(1.0) as u32;
+    let relic_count = player_combat.0.modifiers.len().min(u8::MAX as usize) as u8;
+    if !run_state.0.outcome_recorded {
+        run_state.0.outcome_recorded = true;
+        let entry = RunHistoryEntry {
+            seed: run_state.0.seed().unwrap_or(0),
+            class: player_combat.0.class,
+            victory,
+            chambers_cleared,
+            total_chambers,
+            duration_secs,
+            relic_count,
+            loop_depth: loop_depth.min(u32::from(u8::MAX)) as u8,
+        };
+        roguelite_stats.0.record_run(entry);
     } else {
-        run_state.0.current_stage.min(u8::MAX as usize) as u8
-    };
-    let entry = RunHistoryEntry {
-        seed: run_state.0.seed().unwrap_or(0),
-        class: player_combat.0.class,
-        victory,
-        chambers_cleared,
-        total_chambers,
-        duration_secs: run_state.0.elapsed_secs.round().max(1.0) as u32,
-        relic_count: player_combat.0.modifiers.len().min(u8::MAX as usize) as u8,
-    };
-    roguelite_stats.0.record_run(entry);
+        roguelite_stats.0.update_endless_progress(
+            loop_depth,
+            chambers_cleared,
+            total_chambers,
+            duration_secs,
+            relic_count,
+            victory,
+        );
+    }
 }
 
 fn record_roguelite_victory(

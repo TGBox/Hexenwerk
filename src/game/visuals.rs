@@ -79,6 +79,8 @@ enum ProjectileVisualKind {
     WispEmber,
     BossOrb,
     AcidFlask,
+    ShadowBolt,
+    HexSpore,
 }
 
 /// Central registry supplying materials, 2.5D sprite quads, and low-poly 3D prototypes.
@@ -286,6 +288,8 @@ fn init_visual_registry(
         ProjectileVisualKind::WispEmber,
         ProjectileVisualKind::BossOrb,
         ProjectileVisualKind::AcidFlask,
+        ProjectileVisualKind::ShadowBolt,
+        ProjectileVisualKind::HexSpore,
     ] {
         let tex = images.add(generate_projectile_sprite(kind));
         let emissive = match kind {
@@ -296,6 +300,8 @@ fn init_visual_registry(
             ProjectileVisualKind::WispEmber => LinearRgba::rgb(2.2, 0.65, 0.20),
             ProjectileVisualKind::BossOrb => LinearRgba::rgb(2.4, 0.45, 0.35),
             ProjectileVisualKind::AcidFlask => LinearRgba::rgb(0.45, 2.2, 0.55),
+            ProjectileVisualKind::ShadowBolt => LinearRgba::rgb(1.7, 0.35, 2.3),
+            ProjectileVisualKind::HexSpore => LinearRgba::rgb(0.85, 2.1, 0.65),
         };
         projectile_sprite_materials.insert(
             kind,
@@ -831,6 +837,106 @@ impl VisualRegistry {
                         .id(),
                 );
             }
+            WeaponId::NightSickle => {
+                children.push(
+                    commands
+                        .spawn((
+                            Mesh3d(self.lowpoly_meshes.mace_shaft.clone()),
+                            MeshMaterial3d(self.lowpoly_materials.dark_wood.clone()),
+                            Transform::from_xyz(0.0, 0.08, 0.0),
+                        ))
+                        .id(),
+                );
+                children.push(
+                    commands
+                        .spawn((
+                            Mesh3d(self.lowpoly_meshes.blade_prism.clone()),
+                            MeshMaterial3d(self.lowpoly_materials.steel.clone()),
+                            Transform::from_xyz(-0.07, 0.38, -0.04)
+                                .with_rotation(Quat::from_rotation_z(0.68))
+                                .with_scale(Vec3::new(0.85, 0.95, 0.8)),
+                        ))
+                        .id(),
+                );
+                children.push(
+                    commands
+                        .spawn((
+                            Mesh3d(self.lowpoly_meshes.crystal_shard.clone()),
+                            MeshMaterial3d(self.lowpoly_materials.enemy_violet.clone()),
+                            Transform::from_xyz(-0.16, 0.46, -0.06)
+                                .with_rotation(Quat::from_rotation_z(1.05))
+                                .with_scale(Vec3::new(0.18, 0.48, 0.18)),
+                        ))
+                        .id(),
+                );
+            }
+            WeaponId::DuskCrossbow => {
+                children.push(
+                    commands
+                        .spawn((
+                            Mesh3d(self.lowpoly_meshes.mace_shaft.clone()),
+                            MeshMaterial3d(self.lowpoly_materials.dark_wood.clone()),
+                            Transform::from_xyz(0.0, 0.14, -0.05)
+                                .with_rotation(Quat::from_rotation_x(1.35))
+                                .with_scale(Vec3::new(1.15, 0.88, 1.15)),
+                        ))
+                        .id(),
+                );
+                children.push(
+                    commands
+                        .spawn((
+                            Mesh3d(self.lowpoly_meshes.blade_prism.clone()),
+                            MeshMaterial3d(self.lowpoly_materials.dark_bronze.clone()),
+                            Transform::from_xyz(0.0, 0.22, -0.24)
+                                .with_rotation(Quat::from_rotation_z(1.57))
+                                .with_scale(Vec3::new(0.7, 1.35, 0.65)),
+                        ))
+                        .id(),
+                );
+                children.push(
+                    commands
+                        .spawn((
+                            Mesh3d(self.lowpoly_meshes.crystal_shard.clone()),
+                            MeshMaterial3d(self.lowpoly_materials.enemy_violet.clone()),
+                            Transform::from_xyz(0.0, 0.24, -0.28)
+                                .with_rotation(Quat::from_rotation_x(-1.35))
+                                .with_scale(Vec3::new(0.14, 0.36, 0.14)),
+                        ))
+                        .id(),
+                );
+            }
+            WeaponId::HexCenser => {
+                children.push(
+                    commands
+                        .spawn((
+                            Mesh3d(self.lowpoly_meshes.mace_shaft.clone()),
+                            MeshMaterial3d(self.lowpoly_materials.dark_bronze.clone()),
+                            Transform::from_xyz(0.0, 0.08, 0.0)
+                                .with_scale(Vec3::new(0.85, 0.85, 0.85)),
+                        ))
+                        .id(),
+                );
+                children.push(
+                    commands
+                        .spawn((
+                            Mesh3d(self.lowpoly_meshes.bowl.clone()),
+                            MeshMaterial3d(self.lowpoly_materials.dark_bronze.clone()),
+                            Transform::from_xyz(0.0, 0.30, -0.10)
+                                .with_scale(Vec3::new(0.22, 0.38, 0.22)),
+                        ))
+                        .id(),
+                );
+                children.push(
+                    commands
+                        .spawn((
+                            Mesh3d(self.lowpoly_meshes.crystal_shard.clone()),
+                            MeshMaterial3d(self.lowpoly_materials.green_crystal.clone()),
+                            Transform::from_xyz(0.0, 0.37, -0.10)
+                                .with_scale(Vec3::new(0.20, 0.34, 0.20)),
+                        ))
+                        .id(),
+                );
+            }
         }
 
         commands.entity(parent).add_children(&children);
@@ -857,6 +963,18 @@ impl VisualRegistry {
                 self.lowpoly_materials.frost_crystal.clone(),
                 Color::srgb(0.45, 0.85, 1.0),
                 0.34,
+            ),
+            WeaponId::NightSickle | WeaponId::DuskCrossbow => (
+                ProjectileVisualKind::ShadowBolt,
+                self.lowpoly_materials.enemy_violet.clone(),
+                Color::srgb(0.75, 0.30, 1.0),
+                0.36,
+            ),
+            WeaponId::HexCenser => (
+                ProjectileVisualKind::HexSpore,
+                self.lowpoly_materials.green_crystal.clone(),
+                Color::srgb(0.45, 0.96, 0.42),
+                0.42,
             ),
             _ => (
                 ProjectileVisualKind::SerpentBolt,
@@ -950,6 +1068,10 @@ impl VisualRegistry {
             WeaponId::StormGrimoire => self.lowpoly_materials.lightning_glow.clone(),
             WeaponId::CrystalDagger => self.lowpoly_materials.rune_glow.clone(),
             WeaponId::IronMace => self.lowpoly_materials.spark_gold.clone(),
+            WeaponId::NightSickle | WeaponId::DuskCrossbow => {
+                self.lowpoly_materials.enemy_violet.clone()
+            }
+            WeaponId::HexCenser => self.lowpoly_materials.green_crystal.clone(),
         };
 
         commands
@@ -2903,6 +3025,16 @@ fn generate_projectile_sprite(kind: ProjectileVisualKind) -> Image {
             [85, 235, 115, 255],
             [215, 255, 220, 255],
         ),
+        ProjectileVisualKind::ShadowBolt => (
+            [115, 24, 165, 235],
+            [188, 72, 245, 255],
+            [245, 195, 255, 255],
+        ),
+        ProjectileVisualKind::HexSpore => (
+            [64, 152, 42, 235],
+            [135, 235, 88, 255],
+            [225, 255, 185, 255],
+        ),
     };
 
     for y in 2..=13_i32 {
@@ -3008,6 +3140,51 @@ fn generate_weapon_hud_sprite(weapon: WeaponId) -> Image {
             fill_rect(&mut data, size, 29, 8, 35, 29, [130, 255, 170, 255]);
             fill_rect(&mut data, size, 18, 36, 28, 39, [48, 195, 102, 255]);
             fill_rect(&mut data, size, 36, 42, 46, 45, [48, 195, 102, 255]);
+        }
+        WeaponId::NightSickle => {
+            // Dark handle with curved steel-violet crescent sickle blade
+            fill_rect(&mut data, size, 30, 32, 34, 63, [86, 56, 34, 255]);
+            fill_rect(&mut data, size, 28, 28, 36, 33, [152, 132, 82, 255]);
+            for y in 10..=28 {
+                let x_off = ((y - 19) * (y - 19)) / 10;
+                let left = (18 + x_off).min(30);
+                fill_rect(
+                    &mut data,
+                    size,
+                    left,
+                    y,
+                    left + 5,
+                    y + 1,
+                    [160, 168, 188, 255],
+                );
+                fill_rect(
+                    &mut data,
+                    size,
+                    left,
+                    y,
+                    left + 2,
+                    y + 1,
+                    [195, 110, 248, 255],
+                );
+            }
+        }
+        WeaponId::DuskCrossbow => {
+            // Gothic crossbow stock, bronze bow arms, and glowing violet quarrel
+            fill_rect(&mut data, size, 29, 26, 35, 63, [76, 48, 30, 255]);
+            fill_rect(&mut data, size, 11, 24, 53, 29, [142, 112, 58, 255]);
+            fill_rect(&mut data, size, 11, 27, 16, 34, [168, 134, 72, 255]);
+            fill_rect(&mut data, size, 48, 27, 53, 34, [168, 134, 72, 255]);
+            fill_rect(&mut data, size, 31, 13, 33, 38, [168, 84, 235, 255]);
+            fill_rect(&mut data, size, 29, 9, 35, 16, [235, 185, 255, 255]);
+        }
+        WeaponId::HexCenser => {
+            // Swinging bronze censer emitting toxic emerald & violet wisps
+            fill_rect(&mut data, size, 30, 44, 34, 63, [118, 90, 44, 255]);
+            fill_rect(&mut data, size, 23, 25, 41, 43, [148, 112, 54, 255]);
+            fill_rect(&mut data, size, 26, 29, 38, 39, [88, 225, 108, 255]);
+            fill_rect(&mut data, size, 29, 13, 35, 24, [145, 255, 165, 255]);
+            fill_rect(&mut data, size, 21, 16, 26, 22, [175, 90, 230, 255]);
+            fill_rect(&mut data, size, 38, 15, 43, 21, [175, 90, 230, 255]);
         }
     }
 

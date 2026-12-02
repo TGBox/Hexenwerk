@@ -45,6 +45,9 @@ Hexenwerk erzeugt alle Texturen, 2.5D-Sprites, Low-Poly-Materialien und Retro-So
   - `crystal_dagger_hud.png` (`CrystalDagger`)
   - `frost_shard_staff_hud.png` (`FrostShardStaff`)
   - `storm_grimoire_hud.png` (`StormGrimoire`)
+  - `night_sickle_hud.png` (`NightSickle`)
+  - `dusk_crossbow_hud.png` (`DuskCrossbow`)
+  - `hex_censer_hud.png` (`HexCenser`)
 
 ### Sound-Overrides (`assets/overrides/sfx/<key>.{ogg,wav}`)
 
@@ -120,8 +123,8 @@ cargo test --test room_validation
 
 ## 3. Stufe 2 (Roguelite-Routenwahl, Schrein, Roster 2.0 & Synergien)
 
-- **Verzweigter 5-Kammern-Pool (`src/domain/roguelite.rs`):** `RunBlueprint::generate` mischt deterministisch aus `wing_catacombs`, `wing_belfry`, `chamber_alchemist_vault`, `chamber_rune_library` und `chamber_crypt_bridge`, bietet ab Kammer 2 jeweils 2 Pfade (`AppState::RunRoute`) mit unterschiedlichem Raum & Mutator und wählt per Seed zwischen *Sanktuarium-Wächter* und *Erz-Alchemist Vaelor* als Endboss.
-- **Alchemie-Schrein & klassenspezifische Runen:** Pro geräumter Kammer erlaubt der Schrein genau einmal *Blut-Altar* (`-20 LP -> +1 Artefakt & +35 Mana`) oder *Runen-Schmiede* (`-30 Blau-/Grün-Mana -> Neu würfeln`); 4 der 19 Relikte sind exklusiv für *Eisenpriester* bzw. *Runenhexe*.
+- **Verzweigter 5-Kammern-Pool & Endlos-Abstieg (`src/domain/roguelite.rs`):** `RunBlueprint::generate_for_loop` mischt deterministisch aus `wing_catacombs`, `wing_belfry`, `chamber_alchemist_vault`, `chamber_rune_library` und `chamber_crypt_bridge`, bietet ab Kammer 2 jeweils 2 Pfade (`AppState::RunRoute`) mit unterschiedlichem Raum & Mutator und wählt per Seed zwischen *Sanktuarium-Wächter* und *Erz-Alchemist Vaelor* als Endboss. Nach einem Boss-Sieg erlaubt *Tiefer absteigen* den Übergang in Schleife 2+ (`RunState::descend_to_next_loop`) mit erhaltenen Runen sowie skalierenden Gegner-LP/Schaden.
+- **Alchemie-Schrein & klassenspezifische Runen:** Pro geräumter Kammer erlaubt der Schrein genau einmal *Blut-Altar* (`-20 LP -> +1 Artefakt & +35 Mana`) oder *Runen-Schmiede* (`-30 Blau-/Grün-Mana -> Neu würfeln`); 6 der 21 Relikte sind exklusiv für *Eisenpriester*, *Runenhexe* bzw. *Schattenjäger*.
 - **Kammer-Mutatoren (`ChamberMutator`):** Ab Kammer 2 können *Elite-Prüfung* (`+25 %` Gegner-LP, garantierte seltene+ Rune & Bonus-Artefakt), *Arkane Leylinie* (doppeltes Mana aus Kristallen, `+15 %` Gegnerschaden) oder *Blut-Finsternis* (`+30 %` Overdrive-Ladung, `+20 %` Gegnerschaden, dichterer roter Nebel) aktiv werden.
 - **Konnektor-Stitching (`src/domain/level.rs`):** Jeder `RoomConnector` besitzt Richtung (`CardinalDirection`), Position und lichte Öffnung (`width`, `height`). `RoomConnector::is_compatible_with`, `RoomConnector::stitch_offset_to` und `RoomDefinition::find_compatible_connectors` prüfen automatisch Gegenrichtungen (`North ↔ South`, `East ↔ West`), Toleranzen und exakte Welt-Offsets zwischen Raummodulen.
 - **Modifikatoren-Hooks (`src/domain/modifiers.rs` & `PlayerCombatState.modifiers`):** Datengetriebene `ModifierDef`-Stapel (`WeaponDamageMultiplier`, `FireCooldownMultiplier`, `ManaCostMultiplier`, `ArtifactPotencyMultiplier`, `OverdriveChargeMultiplier`, `ExtraProjectiles`, `LifeStealOnKill`, `ManaOnKill`, `FrostProcSecs`, `ChainLightningPct`, `IncomingDamageMultiplier`) skalieren Waffen, Artefakte, On-Hit/On-Kill-Synergien und erlittenen Schaden ohne Eingriff in die Kern-Simulation; bei leerem Modifikator-Stack bleiben alle MVP-Werte unverändert.

@@ -12,15 +12,21 @@ pub enum PlayerClass {
     IronPriest,
     /// Agile spellcaster wielding frost shards and storm lightning.
     RuneWitch,
+    /// Swift precision hunter wielding shadow bolts, sickle cleaves, and hex spores.
+    ShadowHunter,
 }
 
 impl PlayerClass {
+    /// Canonical list of all playable hero classes.
+    pub const ALL: [Self; 3] = [Self::IronPriest, Self::RuneWitch, Self::ShadowHunter];
+
     /// Returns the localized German class name.
     #[must_use]
     pub const fn display_name_de(self) -> &'static str {
         match self {
             Self::IronPriest => "Eisenpriester",
             Self::RuneWitch => "Runenhexe",
+            Self::ShadowHunter => "Schattenjäger",
         }
     }
 
@@ -30,6 +36,7 @@ impl PlayerClass {
         match self {
             Self::IronPriest => "Wuchtiger Nahkampf & Bann-Magie",
             Self::RuneWitch => "Schnelle Kristall-Salven & Elementar-Zauber",
+            Self::ShadowHunter => "Präzise Schattenbolzen, Sichel-Hiebe & Fluch-Salven",
         }
     }
 
@@ -47,6 +54,11 @@ impl PlayerClass {
                 WeaponId::FrostShardStaff,
                 WeaponId::StormGrimoire,
             ],
+            Self::ShadowHunter => [
+                WeaponId::NightSickle,
+                WeaponId::DuskCrossbow,
+                WeaponId::HexCenser,
+            ],
         }
     }
 
@@ -56,6 +68,7 @@ impl PlayerClass {
         match self {
             Self::IronPriest => 120,
             Self::RuneWitch => 95,
+            Self::ShadowHunter => 105,
         }
     }
 
@@ -65,14 +78,16 @@ impl PlayerClass {
         match self {
             Self::IronPriest => 7.2,
             Self::RuneWitch => 8.2,
+            Self::ShadowHunter => 8.6,
         }
     }
 
-    /// Switches to the opposing hero class.
+    /// Cycles to the next hero class.
     pub fn toggle(&mut self) {
         *self = match self {
             Self::IronPriest => Self::RuneWitch,
-            Self::RuneWitch => Self::IronPriest,
+            Self::RuneWitch => Self::ShadowHunter,
+            Self::ShadowHunter => Self::IronPriest,
         };
     }
 }
@@ -97,7 +112,7 @@ impl ManaPoolKind {
     }
 }
 
-/// Unique identifier for each of the 6 MVP weapons.
+/// Unique identifier for each of the 9 class weapons.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WeaponId {
     IronMace,
@@ -106,17 +121,23 @@ pub enum WeaponId {
     CrystalDagger,
     FrostShardStaff,
     StormGrimoire,
+    NightSickle,
+    DuskCrossbow,
+    HexCenser,
 }
 
 impl WeaponId {
-    /// Returns all six weapon identifiers in canonical order.
-    pub const ALL: [Self; 6] = [
+    /// Returns all nine weapon identifiers in canonical order.
+    pub const ALL: [Self; 9] = [
         Self::IronMace,
         Self::SerpentStaff,
         Self::BaneTorch,
         Self::CrystalDagger,
         Self::FrostShardStaff,
         Self::StormGrimoire,
+        Self::NightSickle,
+        Self::DuskCrossbow,
+        Self::HexCenser,
     ];
 
     /// Stable snake_case asset key used for texture override paths.
@@ -129,13 +150,19 @@ impl WeaponId {
             Self::CrystalDagger => "crystal_dagger",
             Self::FrostShardStaff => "frost_shard_staff",
             Self::StormGrimoire => "storm_grimoire",
+            Self::NightSickle => "night_sickle",
+            Self::DuskCrossbow => "dusk_crossbow",
+            Self::HexCenser => "hex_censer",
         }
     }
 
     /// Returns whether this weapon primarily swings as a close-quarters melee weapon.
     #[must_use]
     pub const fn is_melee(self) -> bool {
-        matches!(self, Self::IronMace | Self::CrystalDagger)
+        matches!(
+            self,
+            Self::IronMace | Self::CrystalDagger | Self::NightSickle
+        )
     }
 }
 
@@ -379,6 +406,104 @@ pub const fn weapon_spec_for_mode(id: WeaponId, overdrive: bool) -> WeaponSpec {
             cooldown_secs: 0.34,
             recoil_trauma: 0.38,
             delivery: DeliveryKind::Hitscan { range: 44.0 },
+        },
+        (WeaponId::NightSickle, false) => WeaponSpec {
+            id,
+            name_de: "Nachtsichel",
+            slot: 1,
+            mana_cost: None,
+            damage: 26,
+            cooldown_secs: 0.34,
+            recoil_trauma: 0.14,
+            delivery: DeliveryKind::Melee {
+                range: 2.9,
+                hit_radius: 0.42,
+            },
+        },
+        (WeaponId::NightSickle, true) => WeaponSpec {
+            id,
+            name_de: "Nachtsichel (Überladen)",
+            slot: 1,
+            mana_cost: None,
+            damage: 22,
+            cooldown_secs: 0.24,
+            recoil_trauma: 0.16,
+            delivery: DeliveryKind::Projectile {
+                speed: 29.0,
+                radius: 0.14,
+                count: 3,
+                spread_deg: 9.0,
+                splash_radius: 0.0,
+                max_lifetime: 1.5,
+            },
+        },
+        (WeaponId::DuskCrossbow, false) => WeaponSpec {
+            id,
+            name_de: "Dämmer-Armbrust",
+            slot: 2,
+            mana_cost: Some((ManaPoolKind::Blue, 7)),
+            damage: 42,
+            cooldown_secs: 0.56,
+            recoil_trauma: 0.16,
+            delivery: DeliveryKind::Projectile {
+                speed: 44.0,
+                radius: 0.12,
+                count: 1,
+                spread_deg: 0.0,
+                splash_radius: 0.0,
+                max_lifetime: 2.2,
+            },
+        },
+        (WeaponId::DuskCrossbow, true) => WeaponSpec {
+            id,
+            name_de: "Dämmer-Armbrust (Überladen)",
+            slot: 2,
+            mana_cost: Some((ManaPoolKind::Blue, 5)),
+            damage: 38,
+            cooldown_secs: 0.34,
+            recoil_trauma: 0.18,
+            delivery: DeliveryKind::Projectile {
+                speed: 52.0,
+                radius: 0.13,
+                count: 2,
+                spread_deg: 3.5,
+                splash_radius: 0.0,
+                max_lifetime: 2.4,
+            },
+        },
+        (WeaponId::HexCenser, false) => WeaponSpec {
+            id,
+            name_de: "Fluch-Weihrauchfass",
+            slot: 3,
+            mana_cost: Some((ManaPoolKind::Green, 11)),
+            damage: 19,
+            cooldown_secs: 0.72,
+            recoil_trauma: 0.24,
+            delivery: DeliveryKind::Projectile {
+                speed: 25.0,
+                radius: 0.18,
+                count: 4,
+                spread_deg: 11.0,
+                splash_radius: 1.4,
+                max_lifetime: 1.6,
+            },
+        },
+        (WeaponId::HexCenser, true) => WeaponSpec {
+            id,
+            name_de: "Fluch-Weihrauchfass (Überladen)",
+            slot: 3,
+            mana_cost: Some((ManaPoolKind::Green, 8)),
+            damage: 22,
+            cooldown_secs: 0.48,
+            recoil_trauma: 0.26,
+            delivery: DeliveryKind::Projectile {
+                speed: 28.0,
+                radius: 0.20,
+                count: 6,
+                spread_deg: 13.0,
+                splash_radius: 1.8,
+                max_lifetime: 1.8,
+            },
         },
     }
 }
@@ -1164,12 +1289,24 @@ mod tests {
             PlayerClass::IronPriest.weapons(),
             PlayerClass::RuneWitch.weapons()
         );
-        assert!(PlayerClass::IronPriest.max_health() > PlayerClass::RuneWitch.max_health());
+        assert_ne!(
+            PlayerClass::RuneWitch.weapons(),
+            PlayerClass::ShadowHunter.weapons()
+        );
+        assert_ne!(
+            PlayerClass::IronPriest.weapons(),
+            PlayerClass::ShadowHunter.weapons()
+        );
+        assert!(PlayerClass::IronPriest.max_health() > PlayerClass::ShadowHunter.max_health());
+        assert!(PlayerClass::ShadowHunter.max_health() > PlayerClass::RuneWitch.max_health());
+        assert!(PlayerClass::ShadowHunter.move_speed() > PlayerClass::RuneWitch.move_speed());
         assert!(PlayerClass::RuneWitch.move_speed() > PlayerClass::IronPriest.move_speed());
 
         let mut class = PlayerClass::IronPriest;
         class.toggle();
         assert_eq!(class, PlayerClass::RuneWitch);
+        class.toggle();
+        assert_eq!(class, PlayerClass::ShadowHunter);
         class.toggle();
         assert_eq!(class, PlayerClass::IronPriest);
     }

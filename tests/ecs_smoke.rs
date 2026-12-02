@@ -11,7 +11,7 @@ use bevy::input::InputPlugin;
 use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 
-use hexenwerk::domain::combat::PlayerClass;
+use hexenwerk::domain::combat::{PlayerClass, PlayerCombatState};
 use hexenwerk::domain::persistence::{
     campaign_save_path, roguelite_stats_path, settings_file_path, try_load_roguelite_stats,
 };
@@ -162,6 +162,87 @@ fn roguelite_run_starts_transitions_and_applies_reward_modifier() {
     let persisted =
         try_load_roguelite_stats(&stats_path).expect("roguelite_stats.ron should persist on disk");
     assert_eq!(persisted.victories, 1);
+
+    let _ = fs::remove_dir_all(temp_dir);
+}
+
+#[test]
+fn endless_loop_and_shadow_hunter_run_smoothly_in_headless_ecs() {
+    let temp_dir = unique_smoke_dir("endless_shadow");
+    let mut app = build_headless_app(&temp_dir);
+    app.update();
+
+    let run = RunState::start_new_run_for_class(7777, PlayerClass::ShadowHunter);
+    let first_room = run
+        .current_spec()
+        .expect("loop 1 should have an initial chamber")
+        .room_id
+        .clone();
+    app.world_mut().resource_mut::<RunStateRes>().0 = run;
+    app.world_mut().resource_mut::<PlayerCombat>().0 =
+        PlayerCombatState::new(PlayerClass::ShadowHunter);
+    app.world_mut().resource_mut::<RoomTransitionRequest>().0 = Some(first_room);
+    app.world_mut()
+        .resource_mut::<NextState<AppState>>()
+        .set(AppState::Playing);
+    app.update();
+    app.update();
+
+    // Loop 1 Victory
+    app.world_mut()
+        .resource_mut::<NextState<AppState>>()
+        .set(AppState::Victory);
+    app.update();
+    app.update();
+
+    {
+        let stats_res = &app.world().resource::<RogueliteStatsRes>().0;
+        assert_eq!(stats_res.total_runs, 1);
+        assert_eq!(stats_res.victories, 1);
+        assert_eq!(stats_res.deepest_loop, 1);
+    }
+
+    // Descend into Loop 2
+    let loop2_room = app
+        .world_mut()
+        .resource_mut::<RunStateRes>()
+        .0
+        .descend_to_next_loop()
+        .expect("descend_to_next_loop should return Loop 2 starting room");
+    assert_eq!(app.world().resource::<RunStateRes>().0.loop_depth, 2);
+
+    app.world_mut().resource_mut::<RoomTransitionRequest>().0 = Some(loop2_room.clone());
+    app.world_mut()
+        .resource_mut::<NextState<AppState>>()
+        .set(AppState::Playing);
+    app.update();
+    app.update();
+
+    assert_eq!(
+        app.world()
+            .get_resource::<ActiveRoom>()
+            .map(|r| r.definition.id.as_str()),
+        Some(loop2_room.as_str())
+    );
+
+    // Loop 2 Victory updates deepest_loop without double-counting victories
+    app.world_mut()
+        .resource_mut::<NextState<AppState>>()
+        .set(AppState::Victory);
+    app.update();
+    app.update();
+
+    let stats_res = &app.world().resource::<RogueliteStatsRes>().0;
+    assert_eq!(stats_res.total_runs, 1);
+    assert_eq!(stats_res.victories, 1);
+    assert_eq!(stats_res.deepest_loop, 2);
+
+    let stats_path = roguelite_stats_path(&temp_dir);
+    let persisted =
+        try_load_roguelite_stats(&stats_path).expect("roguelite_stats.ron should persist on disk");
+    assert_eq!(persisted.total_runs, 1);
+    assert_eq!(persisted.victories, 1);
+    assert_eq!(persisted.deepest_loop, 2);
 
     let _ = fs::remove_dir_all(temp_dir);
 }
