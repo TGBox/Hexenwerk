@@ -22,10 +22,11 @@ use crate::game::state::{
 };
 
 use super::{
-    display_mode_label, ClassButtonText, ClassCard, DisplayModeButtonText, FovValueText,
-    MasterVolumeValueText, MenuAction, ModeBadgeText, ModeButtonText, MusicVolumeValueText,
-    ReducedShakeButtonText, SeedButtonText, SensitivityValueText, SfxVolumeValueText,
-    BORDER_HIGHLIGHT, BORDER_MUTED, BTN_HOVER, BTN_NORMAL, BTN_PRESSED, CARD_SELECTED_BG,
+    display_mode_label, ButtonStyle, ClassButtonText, ClassCard, DisplayModeButtonText,
+    FovValueText, MasterVolumeValueText, MenuAction, ModeBadgeText, ModeButtonText,
+    MusicVolumeValueText, ReducedShakeButtonText, SeedButtonText, SensitivityValueText,
+    SfxVolumeValueText, BORDER_HIGHLIGHT, BORDER_MUTED, BTN_DANGER, BTN_DANGER_HOVER, BTN_HOVER,
+    BTN_NORMAL, BTN_PRESSED, BTN_PRIMARY, BTN_PRIMARY_HOVER, CARD_SELECTED_BG,
 };
 
 #[derive(bevy::ecs::system::SystemParam)]
@@ -304,18 +305,28 @@ pub(super) fn on_menu_button_activate(
 pub(super) type ButtonVisualQuery<'w, 's> = Query<
     'w,
     's,
-    (&'static Hovered, Has<Pressed>, &'static mut BackgroundColor),
+    (
+        &'static Hovered,
+        Has<Pressed>,
+        Option<&'static ButtonStyle>,
+        &'static mut BackgroundColor,
+    ),
     (With<UiButton>, With<MenuAction>, Without<ClassCard>),
 >;
 
 pub(super) fn update_button_visuals(mut query: ButtonVisualQuery<'_, '_>) {
-    for (hovered, pressed, mut bg) in &mut query {
+    for (hovered, pressed, style, mut bg) in &mut query {
+        let (normal, hover) = match style.copied().unwrap_or_default() {
+            ButtonStyle::Primary => (BTN_PRIMARY, BTN_PRIMARY_HOVER),
+            ButtonStyle::Danger => (BTN_DANGER, BTN_DANGER_HOVER),
+            ButtonStyle::Standard => (BTN_NORMAL, BTN_HOVER),
+        };
         *bg = if pressed {
             BackgroundColor(BTN_PRESSED)
         } else if hovered.get() {
-            BackgroundColor(BTN_HOVER)
+            BackgroundColor(hover)
         } else {
-            BackgroundColor(BTN_NORMAL)
+            BackgroundColor(normal)
         };
     }
 }
@@ -369,7 +380,7 @@ pub(super) fn sync_mode_labels(
         text.0 = format!("Modus: {} [F2]", visual_mode.display_name_de());
     }
     for mut text in &mut button_query {
-        text.0 = format!("Grafikmodus: {}", visual_mode.display_name_de());
+        text.0 = format!("Grafik: {}", visual_mode.display_name_de());
     }
 }
 

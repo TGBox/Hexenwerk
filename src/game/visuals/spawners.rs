@@ -10,8 +10,8 @@ use crate::domain::level::{EnemySpawnDef, MaterialTag, PropSpawnDef, PropVisualK
 use crate::game::state::{RoomScoped, VisualMode};
 
 use super::{
-    enemy_sprite_size, mode_visibilities, prop_sprite_size, Billboard, DualVisual, Viewmodel3d,
-    Viewmodel3dWeapon,
+    enemy_sprite_size, mode_visibilities, prop_sprite_size, Billboard, DualVisual, SpinProp,
+    Viewmodel3d, Viewmodel3dWeapon,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -70,19 +70,13 @@ pub(super) struct LowPolyMaterials {
 }
 
 pub(super) struct LowPolyMeshes {
-    pub(super) cylinder_pedestal: Handle<Mesh>,
-    pub(super) bowl: Handle<Mesh>,
-    pub(super) flame_crystal: Handle<Mesh>,
-    pub(super) pillar_tall: Handle<Mesh>,
     pub(super) hood_cone: Handle<Mesh>,
     pub(super) orb: Handle<Mesh>,
     pub(super) crystal_shard: Handle<Mesh>,
     pub(super) portal_arch_bar: Handle<Mesh>,
     pub(super) portal_field: Handle<Mesh>,
     pub(super) mace_shaft: Handle<Mesh>,
-    pub(super) mace_head: Handle<Mesh>,
     pub(super) mace_spike: Handle<Mesh>,
-    pub(super) blade_prism: Handle<Mesh>,
     pub(super) tome_cover: Handle<Mesh>,
     pub(super) tome_page: Handle<Mesh>,
     pub(super) projectile_orb: Handle<Mesh>,
@@ -90,6 +84,17 @@ pub(super) struct LowPolyMeshes {
     pub(super) spark_cube: Handle<Mesh>,
     pub(super) frost_ring: Handle<Mesh>,
     pub(super) eye: Handle<Mesh>,
+    pub(super) oct_pedestal: Handle<Mesh>,
+    pub(super) flared_bowl: Handle<Mesh>,
+    pub(super) crystal_spire: Handle<Mesh>,
+    pub(super) flame_tongue: Handle<Mesh>,
+    pub(super) flanged_mace_head: Handle<Mesh>,
+    pub(super) diamond_blade: Handle<Mesh>,
+    pub(super) curved_sickle: Handle<Mesh>,
+    pub(super) gothic_arch: Handle<Mesh>,
+    pub(super) bat_wing: Handle<Mesh>,
+    pub(super) armor_torso: Handle<Mesh>,
+    pub(super) fluted_column: Handle<Mesh>,
 }
 
 pub(super) fn lowpoly_crystal_mesh(radius: f32) -> Mesh {
@@ -201,315 +206,368 @@ impl VisualRegistry {
         weapon: WeaponId,
     ) {
         let mut children = Vec::new();
+        let spawn_part = |commands: &mut Commands,
+                          mesh: &Handle<Mesh>,
+                          mat: &Handle<StandardMaterial>,
+                          tf: Transform| {
+            commands
+                .spawn((Mesh3d(mesh.clone()), MeshMaterial3d(mat.clone()), tf))
+                .id()
+        };
+
         match weapon {
             WeaponId::IronMace => {
-                children.push(
-                    commands
-                        .spawn((
-                            Mesh3d(self.lowpoly_meshes.mace_shaft.clone()),
-                            MeshMaterial3d(self.lowpoly_materials.dark_wood.clone()),
-                            Transform::from_xyz(0.0, 0.0, 0.0),
-                        ))
-                        .id(),
-                );
-                children.push(
-                    commands
-                        .spawn((
-                            Mesh3d(self.lowpoly_meshes.mace_spike.clone()),
-                            MeshMaterial3d(self.lowpoly_materials.dark_bronze.clone()),
-                            Transform::from_xyz(0.0, 0.26, 0.0)
-                                .with_scale(Vec3::new(1.3, 0.8, 1.3)),
-                        ))
-                        .id(),
-                );
-                children.push(
-                    commands
-                        .spawn((
-                            Mesh3d(self.lowpoly_meshes.mace_head.clone()),
-                            MeshMaterial3d(self.lowpoly_materials.steel.clone()),
-                            Transform::from_xyz(0.0, 0.36, 0.0),
-                        ))
-                        .id(),
-                );
-                children.push(
-                    commands
-                        .spawn((
-                            Mesh3d(self.lowpoly_meshes.mace_spike.clone()),
-                            MeshMaterial3d(self.lowpoly_materials.dark_bronze.clone()),
-                            Transform::from_xyz(0.0, 0.48, 0.0),
-                        ))
-                        .id(),
-                );
+                // Leather grip, bronze pommel, iron shaft, collar, and 6-flanged mace head
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.mace_shaft,
+                    &self.lowpoly_materials.leather,
+                    Transform::from_xyz(0.0, -0.10, 0.0).with_scale(Vec3::new(1.1, 0.45, 1.1)),
+                ));
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.oct_pedestal,
+                    &self.lowpoly_materials.dark_bronze,
+                    Transform::from_xyz(0.0, -0.22, 0.0).with_scale(Vec3::new(0.11, 0.08, 0.11)),
+                ));
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.mace_shaft,
+                    &self.lowpoly_materials.steel,
+                    Transform::from_xyz(0.0, 0.10, 0.0).with_scale(Vec3::new(0.88, 0.90, 0.88)),
+                ));
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.oct_pedestal,
+                    &self.lowpoly_materials.dark_bronze,
+                    Transform::from_xyz(0.0, 0.25, 0.0).with_scale(Vec3::new(0.14, 0.09, 0.14)),
+                ));
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.flanged_mace_head,
+                    &self.lowpoly_materials.steel,
+                    Transform::from_xyz(0.0, 0.37, 0.0),
+                ));
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.mace_spike,
+                    &self.lowpoly_materials.dark_bronze,
+                    Transform::from_xyz(0.0, 0.50, 0.0).with_scale(Vec3::new(0.95, 1.15, 0.95)),
+                ));
             }
             WeaponId::SerpentStaff => {
-                children.push(
-                    commands
-                        .spawn((
-                            Mesh3d(self.lowpoly_meshes.mace_shaft.clone()),
-                            MeshMaterial3d(self.lowpoly_materials.dark_bronze.clone()),
-                            Transform::from_xyz(0.0, 0.02, 0.0)
-                                .with_scale(Vec3::new(0.85, 1.25, 0.85)),
-                        ))
-                        .id(),
-                );
-                children.push(
-                    commands
-                        .spawn((
-                            Mesh3d(self.lowpoly_meshes.hood_cone.clone()),
-                            MeshMaterial3d(self.lowpoly_materials.dark_bronze.clone()),
-                            Transform::from_xyz(0.0, 0.34, -0.04)
-                                .with_rotation(Quat::from_rotation_x(-0.55))
-                                .with_scale(Vec3::new(0.24, 0.24, 0.24)),
-                        ))
-                        .id(),
-                );
-                children.push(
-                    commands
-                        .spawn((
-                            Mesh3d(self.lowpoly_meshes.orb.clone()),
-                            MeshMaterial3d(self.lowpoly_materials.blue_crystal.clone()),
-                            Transform::from_xyz(0.0, 0.44, -0.06).with_scale(Vec3::splat(0.32)),
-                        ))
-                        .id(),
-                );
+                // Carved bronze stave with collar, twin curved horns, and glowing mana orb
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.fluted_column,
+                    &self.lowpoly_materials.dark_wood,
+                    Transform::from_xyz(0.0, -0.02, 0.0).with_scale(Vec3::new(0.14, 0.34, 0.14)),
+                ));
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.oct_pedestal,
+                    &self.lowpoly_materials.dark_bronze,
+                    Transform::from_xyz(0.0, 0.28, -0.01).with_scale(Vec3::new(0.15, 0.10, 0.15)),
+                ));
+                for side in [-1.0_f32, 1.0_f32] {
+                    children.push(spawn_part(
+                        commands,
+                        &self.lowpoly_meshes.curved_sickle,
+                        &self.lowpoly_materials.dark_bronze,
+                        Transform::from_xyz(side * 0.04, 0.37, -0.02)
+                            .with_rotation(Quat::from_euler(
+                                EulerRot::YXZ,
+                                if side < 0.0 {
+                                    0.0
+                                } else {
+                                    std::f32::consts::PI
+                                },
+                                0.18,
+                                side * -0.22,
+                            ))
+                            .with_scale(Vec3::new(0.55, 0.55, 0.55)),
+                    ));
+                }
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.orb,
+                    &self.lowpoly_materials.blue_crystal,
+                    Transform::from_xyz(0.0, 0.44, -0.04).with_scale(Vec3::splat(0.30)),
+                ));
             }
             WeaponId::BaneTorch => {
-                children.push(
-                    commands
-                        .spawn((
-                            Mesh3d(self.lowpoly_meshes.mace_shaft.clone()),
-                            MeshMaterial3d(self.lowpoly_materials.dark_wood.clone()),
-                            Transform::from_xyz(0.0, -0.02, 0.0)
-                                .with_scale(Vec3::new(1.05, 0.95, 1.05)),
-                        ))
-                        .id(),
-                );
-                children.push(
-                    commands
-                        .spawn((
-                            Mesh3d(self.lowpoly_meshes.bowl.clone()),
-                            MeshMaterial3d(self.lowpoly_materials.dark_bronze.clone()),
-                            Transform::from_xyz(0.0, 0.28, 0.0)
-                                .with_scale(Vec3::new(0.24, 0.45, 0.24)),
-                        ))
-                        .id(),
-                );
-                children.push(
-                    commands
-                        .spawn((
-                            Mesh3d(self.lowpoly_meshes.flame_crystal.clone()),
-                            MeshMaterial3d(self.lowpoly_materials.ember.clone()),
-                            Transform::from_xyz(0.0, 0.42, 0.0)
-                                .with_scale(Vec3::new(0.34, 0.52, 0.34)),
-                        ))
-                        .id(),
-                );
+                // Timber handle, iron cup, 4-prong brazier cage, and dual-layer sculpted flame
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.mace_shaft,
+                    &self.lowpoly_materials.dark_wood,
+                    Transform::from_xyz(0.0, -0.04, 0.0).with_scale(Vec3::new(1.05, 0.92, 1.05)),
+                ));
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.flared_bowl,
+                    &self.lowpoly_materials.rust_iron,
+                    Transform::from_xyz(0.0, 0.24, 0.0).with_scale(Vec3::new(0.24, 0.42, 0.24)),
+                ));
+                for i in 0..4 {
+                    let angle = i as f32 * std::f32::consts::FRAC_PI_2;
+                    children.push(spawn_part(
+                        commands,
+                        &self.lowpoly_meshes.crystal_shard,
+                        &self.lowpoly_materials.dark_bronze,
+                        Transform::from_xyz(angle.cos() * 0.065, 0.34, angle.sin() * 0.065)
+                            .with_rotation(Quat::from_euler(EulerRot::YXZ, -angle, 0.0, -0.24))
+                            .with_scale(Vec3::new(0.05, 0.24, 0.05)),
+                    ));
+                }
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.flame_tongue,
+                    &self.lowpoly_materials.ember,
+                    Transform::from_xyz(0.0, 0.31, 0.0).with_scale(Vec3::new(0.36, 0.38, 0.36)),
+                ));
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.flame_tongue,
+                    &self.lowpoly_materials.spark_gold,
+                    Transform::from_xyz(0.0, 0.33, 0.0).with_scale(Vec3::new(0.20, 0.26, 0.20)),
+                ));
             }
             WeaponId::CrystalDagger => {
-                children.push(
-                    commands
-                        .spawn((
-                            Mesh3d(self.lowpoly_meshes.mace_shaft.clone()),
-                            MeshMaterial3d(self.lowpoly_materials.leather.clone()),
-                            Transform::from_xyz(0.0, -0.06, 0.0)
-                                .with_scale(Vec3::new(0.85, 0.35, 0.85)),
-                        ))
-                        .id(),
-                );
-                children.push(
-                    commands
-                        .spawn((
-                            Mesh3d(self.lowpoly_meshes.portal_arch_bar.clone()),
-                            MeshMaterial3d(self.lowpoly_materials.dark_bronze.clone()),
-                            Transform::from_xyz(0.0, 0.08, 0.0)
-                                .with_scale(Vec3::new(0.09, 0.08, 0.12)),
-                        ))
-                        .id(),
-                );
-                children.push(
-                    commands
-                        .spawn((
-                            Mesh3d(self.lowpoly_meshes.blade_prism.clone()),
-                            MeshMaterial3d(self.lowpoly_materials.frost_crystal.clone()),
-                            Transform::from_xyz(0.0, 0.29, 0.0),
-                        ))
-                        .id(),
-                );
+                // Wrapped hilt, pommel gem, swept bronze crossguard, and beveled diamond blade
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.mace_shaft,
+                    &self.lowpoly_materials.leather,
+                    Transform::from_xyz(0.0, -0.07, 0.0).with_scale(Vec3::new(0.85, 0.36, 0.85)),
+                ));
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.crystal_spire,
+                    &self.lowpoly_materials.frost_crystal,
+                    Transform::from_xyz(0.0, -0.17, 0.0)
+                        .with_rotation(Quat::from_rotation_x(std::f32::consts::PI))
+                        .with_scale(Vec3::new(0.14, 0.07, 0.14)),
+                ));
+                for side in [-1.0_f32, 1.0_f32] {
+                    children.push(spawn_part(
+                        commands,
+                        &self.lowpoly_meshes.diamond_blade,
+                        &self.lowpoly_materials.dark_bronze,
+                        Transform::from_xyz(side * 0.045, 0.08, 0.0)
+                            .with_rotation(Quat::from_rotation_z(-side * 1.28))
+                            .with_scale(Vec3::new(0.55, 0.24, 0.85)),
+                    ));
+                }
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.diamond_blade,
+                    &self.lowpoly_materials.frost_crystal,
+                    Transform::from_xyz(0.0, 0.10, 0.0),
+                ));
             }
             WeaponId::FrostShardStaff => {
-                children.push(
-                    commands
-                        .spawn((
-                            Mesh3d(self.lowpoly_meshes.mace_shaft.clone()),
-                            MeshMaterial3d(self.lowpoly_materials.steel.clone()),
-                            Transform::from_xyz(0.0, 0.0, 0.0)
-                                .with_scale(Vec3::new(0.8, 1.25, 0.8)),
-                        ))
-                        .id(),
-                );
-                children.push(
-                    commands
-                        .spawn((
-                            Mesh3d(self.lowpoly_meshes.crystal_shard.clone()),
-                            MeshMaterial3d(self.lowpoly_materials.frost_crystal.clone()),
-                            Transform::from_xyz(-0.06, 0.40, 0.0)
-                                .with_rotation(Quat::from_rotation_z(0.28))
-                                .with_scale(Vec3::new(0.18, 0.42, 0.18)),
-                        ))
-                        .id(),
-                );
-                children.push(
-                    commands
-                        .spawn((
-                            Mesh3d(self.lowpoly_meshes.crystal_shard.clone()),
-                            MeshMaterial3d(self.lowpoly_materials.blue_crystal.clone()),
-                            Transform::from_xyz(0.06, 0.42, 0.0)
-                                .with_rotation(Quat::from_rotation_z(-0.28))
-                                .with_scale(Vec3::new(0.18, 0.44, 0.18)),
-                        ))
-                        .id(),
-                );
+                // Silver-steel fluted shaft, cradle collar, and 3-shard crystalline crown
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.fluted_column,
+                    &self.lowpoly_materials.steel,
+                    Transform::from_xyz(0.0, -0.03, 0.0).with_scale(Vec3::new(0.12, 0.35, 0.12)),
+                ));
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.flared_bowl,
+                    &self.lowpoly_materials.dark_bronze,
+                    Transform::from_xyz(0.0, 0.28, 0.0).with_scale(Vec3::new(0.18, 0.26, 0.18)),
+                ));
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.crystal_spire,
+                    &self.lowpoly_materials.frost_crystal,
+                    Transform::from_xyz(0.0, 0.34, 0.0).with_scale(Vec3::new(0.24, 0.22, 0.24)),
+                ));
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.crystal_spire,
+                    &self.lowpoly_materials.blue_crystal,
+                    Transform::from_xyz(-0.045, 0.32, 0.01)
+                        .with_rotation(Quat::from_rotation_z(0.34))
+                        .with_scale(Vec3::new(0.16, 0.16, 0.16)),
+                ));
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.crystal_spire,
+                    &self.lowpoly_materials.frost_crystal,
+                    Transform::from_xyz(0.045, 0.32, -0.01)
+                        .with_rotation(Quat::from_rotation_z(-0.34))
+                        .with_scale(Vec3::new(0.16, 0.16, 0.16)),
+                ));
             }
             WeaponId::StormGrimoire => {
-                children.push(
-                    commands
-                        .spawn((
-                            Mesh3d(self.lowpoly_meshes.tome_cover.clone()),
-                            MeshMaterial3d(self.lowpoly_materials.leather.clone()),
-                            Transform::from_xyz(-0.07, 0.16, 0.0)
-                                .with_rotation(Quat::from_rotation_y(0.42)),
-                        ))
-                        .id(),
-                );
-                children.push(
-                    commands
-                        .spawn((
-                            Mesh3d(self.lowpoly_meshes.tome_cover.clone()),
-                            MeshMaterial3d(self.lowpoly_materials.leather.clone()),
-                            Transform::from_xyz(0.07, 0.16, 0.0)
-                                .with_rotation(Quat::from_rotation_y(-0.42)),
-                        ))
-                        .id(),
-                );
-                children.push(
-                    commands
-                        .spawn((
-                            Mesh3d(self.lowpoly_meshes.tome_page.clone()),
-                            MeshMaterial3d(self.lowpoly_materials.green_crystal.clone()),
-                            Transform::from_xyz(0.0, 0.17, 0.03),
-                        ))
-                        .id(),
-                );
-                children.push(
-                    commands
-                        .spawn((
-                            Mesh3d(self.lowpoly_meshes.crystal_shard.clone()),
-                            MeshMaterial3d(self.lowpoly_materials.lightning_glow.clone()),
-                            Transform::from_xyz(0.0, 0.34, -0.02)
-                                .with_scale(Vec3::new(0.18, 0.32, 0.18)),
-                        ))
-                        .id(),
-                );
+                // Open leather covers, bronze spine & corner clasps, emerald pages, hovering storm crystal
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.mace_shaft,
+                    &self.lowpoly_materials.dark_bronze,
+                    Transform::from_xyz(0.0, 0.14, 0.05)
+                        .with_rotation(Quat::from_rotation_x(0.28))
+                        .with_scale(Vec3::new(1.1, 0.44, 0.9)),
+                ));
+                for side in [-1.0_f32, 1.0_f32] {
+                    children.push(spawn_part(
+                        commands,
+                        &self.lowpoly_meshes.tome_cover,
+                        &self.lowpoly_materials.leather,
+                        Transform::from_xyz(side * 0.075, 0.16, 0.0)
+                            .with_rotation(Quat::from_rotation_y(-side * 0.42)),
+                    ));
+                    children.push(spawn_part(
+                        commands,
+                        &self.lowpoly_meshes.spark_cube,
+                        &self.lowpoly_materials.dark_bronze,
+                        Transform::from_xyz(side * 0.125, 0.24, -0.02)
+                            .with_scale(Vec3::new(0.35, 0.55, 0.35)),
+                    ));
+                }
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.tome_page,
+                    &self.lowpoly_materials.green_crystal,
+                    Transform::from_xyz(0.0, 0.17, 0.03),
+                ));
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.crystal_spire,
+                    &self.lowpoly_materials.lightning_glow,
+                    Transform::from_xyz(0.0, 0.26, -0.02).with_scale(Vec3::new(0.20, 0.15, 0.20)),
+                ));
+                for side in [-1.0_f32, 1.0_f32] {
+                    children.push(spawn_part(
+                        commands,
+                        &self.lowpoly_meshes.diamond_blade,
+                        &self.lowpoly_materials.spark_gold,
+                        Transform::from_xyz(side * 0.055, 0.29, -0.02)
+                            .with_rotation(Quat::from_rotation_z(side * 0.48))
+                            .with_scale(Vec3::new(0.24, 0.20, 0.24)),
+                    ));
+                }
             }
             WeaponId::NightSickle => {
-                children.push(
-                    commands
-                        .spawn((
-                            Mesh3d(self.lowpoly_meshes.mace_shaft.clone()),
-                            MeshMaterial3d(self.lowpoly_materials.dark_wood.clone()),
-                            Transform::from_xyz(0.0, 0.08, 0.0),
-                        ))
-                        .id(),
-                );
-                children.push(
-                    commands
-                        .spawn((
-                            Mesh3d(self.lowpoly_meshes.blade_prism.clone()),
-                            MeshMaterial3d(self.lowpoly_materials.steel.clone()),
-                            Transform::from_xyz(-0.07, 0.38, -0.04)
-                                .with_rotation(Quat::from_rotation_z(0.68))
-                                .with_scale(Vec3::new(0.85, 0.95, 0.8)),
-                        ))
-                        .id(),
-                );
-                children.push(
-                    commands
-                        .spawn((
-                            Mesh3d(self.lowpoly_meshes.crystal_shard.clone()),
-                            MeshMaterial3d(self.lowpoly_materials.enemy_violet.clone()),
-                            Transform::from_xyz(-0.16, 0.46, -0.06)
-                                .with_rotation(Quat::from_rotation_z(1.05))
-                                .with_scale(Vec3::new(0.18, 0.48, 0.18)),
-                        ))
-                        .id(),
-                );
+                // Dark wood shaft, bronze bolster, curved steel crescent blade, violet runic edge
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.mace_shaft,
+                    &self.lowpoly_materials.dark_wood,
+                    Transform::from_xyz(0.0, 0.06, 0.0),
+                ));
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.oct_pedestal,
+                    &self.lowpoly_materials.dark_bronze,
+                    Transform::from_xyz(0.0, 0.28, 0.0).with_scale(Vec3::new(0.12, 0.10, 0.12)),
+                ));
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.curved_sickle,
+                    &self.lowpoly_materials.steel,
+                    Transform::from_xyz(0.01, 0.30, -0.01).with_rotation(Quat::from_euler(
+                        EulerRot::YXZ,
+                        0.18,
+                        0.0,
+                        0.12,
+                    )),
+                ));
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.curved_sickle,
+                    &self.lowpoly_materials.enemy_violet,
+                    Transform::from_xyz(-0.005, 0.305, -0.015)
+                        .with_rotation(Quat::from_euler(EulerRot::YXZ, 0.18, 0.0, 0.14))
+                        .with_scale(Vec3::new(1.03, 1.03, 0.60)),
+                ));
             }
             WeaponId::DuskCrossbow => {
-                children.push(
-                    commands
-                        .spawn((
-                            Mesh3d(self.lowpoly_meshes.mace_shaft.clone()),
-                            MeshMaterial3d(self.lowpoly_materials.dark_wood.clone()),
-                            Transform::from_xyz(0.0, 0.14, -0.05)
-                                .with_rotation(Quat::from_rotation_x(1.35))
-                                .with_scale(Vec3::new(1.15, 0.88, 1.15)),
-                        ))
-                        .id(),
-                );
-                children.push(
-                    commands
-                        .spawn((
-                            Mesh3d(self.lowpoly_meshes.blade_prism.clone()),
-                            MeshMaterial3d(self.lowpoly_materials.dark_bronze.clone()),
-                            Transform::from_xyz(0.0, 0.22, -0.24)
-                                .with_rotation(Quat::from_rotation_z(1.57))
-                                .with_scale(Vec3::new(0.7, 1.35, 0.65)),
-                        ))
-                        .id(),
-                );
-                children.push(
-                    commands
-                        .spawn((
-                            Mesh3d(self.lowpoly_meshes.crystal_shard.clone()),
-                            MeshMaterial3d(self.lowpoly_materials.enemy_violet.clone()),
-                            Transform::from_xyz(0.0, 0.24, -0.28)
-                                .with_rotation(Quat::from_rotation_x(-1.35))
-                                .with_scale(Vec3::new(0.14, 0.36, 0.14)),
-                        ))
-                        .id(),
-                );
+                // Sculpted stock, rail, twin swept bronze limbs, taut string, and glowing quarrel
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.mace_shaft,
+                    &self.lowpoly_materials.dark_wood,
+                    Transform::from_xyz(0.0, 0.14, -0.05)
+                        .with_rotation(Quat::from_rotation_x(1.38))
+                        .with_scale(Vec3::new(1.25, 0.90, 1.25)),
+                ));
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.portal_arch_bar,
+                    &self.lowpoly_materials.steel,
+                    Transform::from_xyz(0.0, 0.20, -0.14).with_scale(Vec3::new(0.05, 0.03, 0.36)),
+                ));
+                for side in [-1.0_f32, 1.0_f32] {
+                    children.push(spawn_part(
+                        commands,
+                        &self.lowpoly_meshes.curved_sickle,
+                        &self.lowpoly_materials.dark_bronze,
+                        Transform::from_xyz(side * 0.03, 0.20, -0.25)
+                            .with_rotation(Quat::from_euler(
+                                EulerRot::YXZ,
+                                if side < 0.0 { 1.35 } else { -1.35 },
+                                1.57,
+                                0.0,
+                            ))
+                            .with_scale(Vec3::new(0.68, 0.68, 0.68)),
+                    ));
+                }
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.diamond_blade,
+                    &self.lowpoly_materials.enemy_violet,
+                    Transform::from_xyz(0.0, 0.22, -0.18)
+                        .with_rotation(Quat::from_rotation_x(-1.38))
+                        .with_scale(Vec3::new(0.75, 0.70, 0.75)),
+                ));
             }
             WeaponId::HexCenser => {
-                children.push(
-                    commands
-                        .spawn((
-                            Mesh3d(self.lowpoly_meshes.mace_shaft.clone()),
-                            MeshMaterial3d(self.lowpoly_materials.dark_bronze.clone()),
-                            Transform::from_xyz(0.0, 0.08, 0.0)
-                                .with_scale(Vec3::new(0.85, 0.85, 0.85)),
-                        ))
-                        .id(),
-                );
-                children.push(
-                    commands
-                        .spawn((
-                            Mesh3d(self.lowpoly_meshes.bowl.clone()),
-                            MeshMaterial3d(self.lowpoly_materials.dark_bronze.clone()),
-                            Transform::from_xyz(0.0, 0.30, -0.10)
-                                .with_scale(Vec3::new(0.22, 0.38, 0.22)),
-                        ))
-                        .id(),
-                );
-                children.push(
-                    commands
-                        .spawn((
-                            Mesh3d(self.lowpoly_meshes.crystal_shard.clone()),
-                            MeshMaterial3d(self.lowpoly_materials.green_crystal.clone()),
-                            Transform::from_xyz(0.0, 0.37, -0.10)
-                                .with_scale(Vec3::new(0.20, 0.34, 0.20)),
-                        ))
-                        .id(),
-                );
+                // Bronze grip, curved crane arm, chain links, and faceted octagonal thurible
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.mace_shaft,
+                    &self.lowpoly_materials.dark_bronze,
+                    Transform::from_xyz(0.0, 0.05, 0.0).with_scale(Vec3::new(0.90, 0.80, 0.90)),
+                ));
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.curved_sickle,
+                    &self.lowpoly_materials.dark_bronze,
+                    Transform::from_xyz(0.0, 0.24, 0.01)
+                        .with_rotation(Quat::from_euler(EulerRot::YXZ, -1.57, 0.0, -0.25))
+                        .with_scale(Vec3::new(0.55, 0.55, 0.55)),
+                ));
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.mace_shaft,
+                    &self.lowpoly_materials.steel,
+                    Transform::from_xyz(0.0, 0.33, -0.11).with_scale(Vec3::new(0.28, 0.30, 0.28)),
+                ));
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.flared_bowl,
+                    &self.lowpoly_materials.dark_bronze,
+                    Transform::from_xyz(0.0, 0.22, -0.11).with_scale(Vec3::new(0.20, 0.32, 0.20)),
+                ));
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.oct_pedestal,
+                    &self.lowpoly_materials.dark_bronze,
+                    Transform::from_xyz(0.0, 0.28, -0.11)
+                        .with_rotation(Quat::from_rotation_x(std::f32::consts::PI))
+                        .with_scale(Vec3::new(0.18, 0.12, 0.18)),
+                ));
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.crystal_spire,
+                    &self.lowpoly_materials.green_crystal,
+                    Transform::from_xyz(0.0, 0.23, -0.11).with_scale(Vec3::new(0.22, 0.16, 0.22)),
+                ));
             }
         }
 
@@ -862,13 +920,19 @@ impl VisualRegistry {
                     commands,
                     &m.hood_cone,
                     &mat.shadow_cloth,
-                    Transform::from_xyz(0.0, 0.92, 0.0).with_scale(Vec3::new(1.55, 2.45, 1.3)),
+                    Transform::from_xyz(0.0, 0.72, 0.0).with_scale(Vec3::new(1.55, 1.95, 1.32)),
                 ));
                 parts.push(self.creature_part(
                     commands,
-                    &m.pillar_tall,
+                    &m.armor_torso,
                     &mat.shadow_cloth,
-                    Transform::from_xyz(0.0, 1.38, -0.02).with_scale(Vec3::new(0.62, 0.42, 0.5)),
+                    Transform::from_xyz(0.0, 1.36, 0.0).with_scale(Vec3::new(0.88, 0.78, 0.72)),
+                ));
+                parts.push(self.creature_part(
+                    commands,
+                    &m.oct_pedestal,
+                    &mat.dark_bronze,
+                    Transform::from_xyz(0.0, 1.62, 0.0).with_scale(Vec3::new(0.56, 0.22, 0.46)),
                 ));
                 parts.push(
                     self.creature_part(
@@ -877,14 +941,14 @@ impl VisualRegistry {
                         &mat.shadow_cloth,
                         Transform::from_xyz(0.0, 1.92, 0.05)
                             .with_rotation(Quat::from_rotation_x(0.38))
-                            .with_scale(Vec3::new(0.82, 0.95, 0.82)),
+                            .with_scale(Vec3::new(0.84, 0.96, 0.84)),
                     ),
                 );
                 parts.push(self.creature_part(
                     commands,
                     &m.orb,
                     &mat.void_black,
-                    Transform::from_xyz(0.0, 1.8, 0.16).with_scale(Vec3::new(0.55, 0.72, 0.35)),
+                    Transform::from_xyz(0.0, 1.80, 0.16).with_scale(Vec3::new(0.55, 0.72, 0.35)),
                 ));
                 for (x, y, s) in [(-0.075, 1.84, 1.0), (0.08, 1.81, 0.75)] {
                     parts.push(self.creature_part(
@@ -895,9 +959,9 @@ impl VisualRegistry {
                     ));
                 }
                 for side in [-1.0_f32, 1.0] {
-                    let shoulder = Vec3::new(side * 0.3, 1.58, 0.02);
-                    let elbow = Vec3::new(side * 0.4, 1.05, 0.12);
-                    let wrist = Vec3::new(side * 0.38, 0.5, 0.2);
+                    let shoulder = Vec3::new(side * 0.32, 1.58, 0.02);
+                    let elbow = Vec3::new(side * 0.42, 1.05, 0.12);
+                    let wrist = Vec3::new(side * 0.38, 0.50, 0.20);
                     parts.push(self.creature_limb(
                         commands,
                         &mat.shadow_cloth,
@@ -915,23 +979,34 @@ impl VisualRegistry {
                 }
             }
             EnemyKind::GargoyleWisp => {
+                // Chiseled gargoyle cranium, glowing maw, swept horns, jagged bat wings, flame tail
                 parts.push(self.creature_part(
                     commands,
-                    &m.orb,
+                    &m.armor_torso,
                     &mat.stone,
-                    Transform::from_xyz(0.0, 0.82, 0.0).with_scale(Vec3::new(1.45, 1.55, 1.45)),
+                    Transform::from_xyz(0.0, 0.84, 0.0).with_scale(Vec3::new(0.75, 0.58, 0.78)),
                 ));
+                parts.push(
+                    self.creature_part(
+                        commands,
+                        &m.oct_pedestal,
+                        &mat.stone_dark,
+                        Transform::from_xyz(0.0, 0.96, 0.12)
+                            .with_rotation(Quat::from_rotation_x(0.24))
+                            .with_scale(Vec3::new(0.42, 0.26, 0.46)),
+                    ),
+                );
                 parts.push(self.creature_part(
                     commands,
                     &m.orb,
                     &mat.void_black,
-                    Transform::from_xyz(0.0, 0.58, 0.14).with_scale(Vec3::new(1.05, 0.62, 1.0)),
+                    Transform::from_xyz(0.0, 0.58, 0.14).with_scale(Vec3::new(1.0, 0.55, 0.95)),
                 ));
                 parts.push(self.creature_part(
                     commands,
                     &m.orb,
                     &mat.eye_ember,
-                    Transform::from_xyz(0.0, 0.58, 0.3).with_scale(Vec3::new(0.45, 0.28, 0.3)),
+                    Transform::from_xyz(0.0, 0.58, 0.30).with_scale(Vec3::new(0.45, 0.28, 0.30)),
                 ));
                 for side in [-1.0_f32, 1.0] {
                     parts.push(self.creature_part(
@@ -946,133 +1021,156 @@ impl VisualRegistry {
                         &mat.eye_ember,
                         Transform::from_xyz(side * 0.13, 0.85, 0.335).with_scale(Vec3::splat(1.2)),
                     ));
-                    parts.push(self.creature_limb(
-                        commands,
-                        &mat.stone_dark,
-                        Vec3::new(side * 0.2, 1.08, 0.0),
-                        Vec3::new(side * 0.36, 1.55, -0.12),
-                        0.07,
-                    ));
-                    let shoulder = Vec3::new(side * 0.3, 0.9, -0.1);
-                    let tips = [
-                        Vec3::new(side * 1.05, 1.42, -0.3),
-                        Vec3::new(side * 1.15, 0.95, -0.32),
-                        Vec3::new(side * 0.92, 0.5, -0.25),
-                    ];
-                    for pair in tips.windows(2) {
-                        let mid = (shoulder + pair[0] + pair[1]) / 3.0;
-                        let span = (pair[0] - pair[1]).length();
-                        let reach = (mid - shoulder).length() * 2.0;
-                        parts.push(
-                            self.creature_part(
-                                commands,
-                                &m.portal_field,
-                                &mat.membrane,
-                                Transform::from_translation(mid)
-                                    .with_rotation(Quat::from_rotation_y(side * 0.35))
-                                    .with_scale(Vec3::new(reach / 1.5, span / 2.55, 0.5)),
-                            ),
-                        );
-                    }
-                    for tip in tips {
-                        parts.push(self.creature_limb(
-                            commands,
-                            &mat.stone_dark,
-                            shoulder,
-                            tip,
-                            0.045,
-                        ));
-                    }
-                }
-                parts.push(self.creature_part(
-                    commands,
-                    &m.flame_crystal,
-                    &mat.ember,
-                    Transform::from_xyz(0.0, 0.25, 0.0).with_scale(Vec3::new(0.55, 1.5, 0.55)),
-                ));
-            }
-            EnemyKind::IronGolem => {
-                for side in [-1.0_f32, 1.0] {
                     parts.push(
                         self.creature_part(
                             commands,
-                            &m.cylinder_pedestal,
-                            &mat.rust_iron,
-                            Transform::from_xyz(side * 0.28, 0.4, 0.0)
-                                .with_scale(Vec3::new(0.62, 1.05, 0.62)),
+                            &m.curved_sickle,
+                            &mat.stone_dark,
+                            Transform::from_xyz(side * 0.18, 1.06, -0.02)
+                                .with_rotation(Quat::from_euler(
+                                    EulerRot::YXZ,
+                                    if side > 0.0 {
+                                        0.4
+                                    } else {
+                                        std::f32::consts::PI - 0.4
+                                    },
+                                    0.0,
+                                    -side * 0.25,
+                                ))
+                                .with_scale(Vec3::new(0.95, 0.95, 1.2)),
                         ),
                     );
-                    parts.push(self.creature_part(
-                        commands,
-                        &m.orb,
-                        &mat.rust_iron,
-                        Transform::from_xyz(side * 0.66, 1.92, 0.08).with_scale(Vec3::splat(2.0)),
-                    ));
+                    // Sculpted jagged wing membrane + leading bone spar
+                    parts.push(
+                        self.creature_part(
+                            commands,
+                            &m.bat_wing,
+                            &mat.membrane,
+                            Transform::from_xyz(side * 0.24, 0.92, -0.10)
+                                .with_rotation(Quat::from_rotation_y(if side > 0.0 {
+                                    0.32
+                                } else {
+                                    std::f32::consts::PI - 0.32
+                                }))
+                                .with_scale(Vec3::new(1.15, 1.15, 1.0)),
+                        ),
+                    );
                     parts.push(self.creature_limb(
                         commands,
-                        &mat.steel,
-                        Vec3::new(side * 0.78, 1.8, 0.12),
-                        Vec3::new(side * 0.9, 0.55, 0.32),
-                        0.3,
-                    ));
-                    parts.push(self.creature_part(
-                        commands,
-                        &m.orb,
-                        &mat.rust_iron,
-                        Transform::from_xyz(side * 0.9, 0.38, 0.36).with_scale(Vec3::splat(1.45)),
+                        &mat.stone_dark,
+                        Vec3::new(side * 0.24, 0.92, -0.10),
+                        Vec3::new(side * 1.05, 1.38, -0.34),
+                        0.05,
                     ));
                 }
                 parts.push(
                     self.creature_part(
                         commands,
-                        &m.pillar_tall,
+                        &m.flame_tongue,
+                        &mat.ember,
+                        Transform::from_xyz(0.0, 0.56, 0.0)
+                            .with_rotation(Quat::from_rotation_x(std::f32::consts::PI))
+                            .with_scale(Vec3::new(0.75, 0.85, 0.75)),
+                    ),
+                );
+            }
+            EnemyKind::IronGolem => {
+                // Octagonal greaves, beveled torso, sloped pauldrons, spiked flanged crusher fists
+                for side in [-1.0_f32, 1.0] {
+                    parts.push(
+                        self.creature_part(
+                            commands,
+                            &m.oct_pedestal,
+                            &mat.rust_iron,
+                            Transform::from_xyz(side * 0.28, 0.42, 0.0)
+                                .with_scale(Vec3::new(0.50, 1.15, 0.50)),
+                        ),
+                    );
+                    parts.push(
+                        self.creature_part(
+                            commands,
+                            &m.oct_pedestal,
+                            &mat.rust_iron,
+                            Transform::from_xyz(side * 0.66, 1.88, 0.06)
+                                .with_rotation(Quat::from_rotation_z(-side * 0.32))
+                                .with_scale(Vec3::new(0.62, 0.55, 0.62)),
+                        ),
+                    );
+                    parts.push(self.creature_limb(
+                        commands,
                         &mat.steel,
-                        Transform::from_xyz(0.0, 1.45, 0.05)
-                            .with_rotation(Quat::from_rotation_x(0.28))
-                            .with_scale(Vec3::new(2.0, 0.78, 1.35)),
+                        Vec3::new(side * 0.78, 1.80, 0.12),
+                        Vec3::new(side * 0.90, 0.58, 0.32),
+                        0.28,
+                    ));
+                    parts.push(
+                        self.creature_part(
+                            commands,
+                            &m.flanged_mace_head,
+                            &mat.rust_iron,
+                            Transform::from_xyz(side * 0.90, 0.40, 0.36)
+                                .with_scale(Vec3::new(1.85, 1.45, 1.85)),
+                        ),
+                    );
+                }
+                parts.push(
+                    self.creature_part(
+                        commands,
+                        &m.armor_torso,
+                        &mat.steel,
+                        Transform::from_xyz(0.0, 1.40, 0.04)
+                            .with_rotation(Quat::from_rotation_x(0.18))
+                            .with_scale(Vec3::new(1.38, 1.05, 1.02)),
                     ),
                 );
                 parts.push(self.creature_part(
                     commands,
-                    &m.spark_cube,
+                    &m.oct_pedestal,
                     &mat.rust_iron,
-                    Transform::from_xyz(0.0, 1.98, 0.3).with_scale(Vec3::new(4.0, 4.4, 4.0)),
+                    Transform::from_xyz(0.0, 1.98, 0.24).with_scale(Vec3::new(0.54, 0.56, 0.54)),
                 ));
                 parts.push(self.creature_limb(
                     commands,
                     &mat.eye_red,
                     Vec3::new(0.0, 1.86, 0.49),
-                    Vec3::new(0.0, 2.1, 0.49),
+                    Vec3::new(0.0, 2.10, 0.49),
                     0.035,
                 ));
                 parts.push(self.creature_part(
                     commands,
-                    &m.orb,
+                    &m.flame_tongue,
                     &mat.eye_red,
-                    Transform::from_xyz(0.0, 1.45, 0.42).with_scale(Vec3::splat(0.55)),
+                    Transform::from_xyz(0.0, 1.28, 0.36).with_scale(Vec3::new(0.45, 0.48, 0.45)),
                 ));
                 for x in [-0.12_f32, 0.0, 0.12] {
                     parts.push(self.creature_limb(
                         commands,
                         &mat.rust_iron,
                         Vec3::new(x, 1.22, 0.52),
-                        Vec3::new(x, 1.68, 0.5),
+                        Vec3::new(x, 1.68, 0.50),
                         0.04,
                     ));
                 }
             }
             EnemyKind::SanctuaryBoss => {
+                // Layered sovereign robe, sculpted chest mantle, ribcage, burning heart, antlered skull
                 parts.push(self.creature_part(
                     commands,
                     &m.hood_cone,
                     &mat.shadow_cloth,
-                    Transform::from_xyz(0.0, 1.25, 0.0).with_scale(Vec3::new(2.7, 3.3, 2.3)),
+                    Transform::from_xyz(0.0, 1.10, 0.0).with_scale(Vec3::new(2.7, 2.85, 2.3)),
                 ));
                 parts.push(self.creature_part(
                     commands,
-                    &m.pillar_tall,
+                    &m.armor_torso,
                     &mat.shadow_cloth,
-                    Transform::from_xyz(0.0, 2.05, 0.0).with_scale(Vec3::new(1.5, 0.55, 1.1)),
+                    Transform::from_xyz(0.0, 2.02, 0.0).with_scale(Vec3::new(1.45, 0.95, 1.05)),
+                ));
+                parts.push(self.creature_part(
+                    commands,
+                    &m.oct_pedestal,
+                    &mat.dark_bronze,
+                    Transform::from_xyz(0.0, 2.36, 0.0).with_scale(Vec3::new(1.08, 0.28, 0.82)),
                 ));
                 parts.push(self.creature_part(
                     commands,
@@ -1082,9 +1180,9 @@ impl VisualRegistry {
                 ));
                 parts.push(self.creature_part(
                     commands,
-                    &m.orb,
+                    &m.flame_tongue,
                     &mat.crimson,
-                    Transform::from_xyz(0.0, 2.0, 0.33).with_scale(Vec3::splat(0.5)),
+                    Transform::from_xyz(0.0, 1.84, 0.33).with_scale(Vec3::new(0.55, 0.60, 0.55)),
                 ));
                 for k in 0..4 {
                     let y = 1.72 + k as f32 * 0.14;
@@ -1096,12 +1194,16 @@ impl VisualRegistry {
                         0.035,
                     ));
                 }
-                parts.push(self.creature_part(
-                    commands,
-                    &m.orb,
-                    &mat.bone,
-                    Transform::from_xyz(0.0, 2.75, 0.12).with_scale(Vec3::new(1.15, 1.6, 0.95)),
-                ));
+                parts.push(
+                    self.creature_part(
+                        commands,
+                        &m.armor_torso,
+                        &mat.bone,
+                        Transform::from_xyz(0.0, 2.75, 0.12)
+                            .with_rotation(Quat::from_rotation_x(std::f32::consts::PI))
+                            .with_scale(Vec3::new(0.65, 0.55, 0.60)),
+                    ),
+                );
                 for (x, y) in [
                     (-0.09, 2.85),
                     (0.09, 2.85),
@@ -1158,37 +1260,53 @@ impl VisualRegistry {
                 }
             }
             EnemyKind::PlagueAlchemist => {
+                // Tailored coat, leather belt, brass crucible tank, beaked skull mask, glowing vials
                 parts.push(self.creature_part(
                     commands,
                     &m.hood_cone,
                     &mat.shadow_cloth,
-                    Transform::from_xyz(0.0, 0.92, 0.0).with_scale(Vec3::new(1.55, 2.45, 1.35)),
+                    Transform::from_xyz(0.0, 0.72, 0.0).with_scale(Vec3::new(1.55, 1.95, 1.35)),
                 ));
                 parts.push(self.creature_part(
                     commands,
-                    &m.cylinder_pedestal,
+                    &m.armor_torso,
+                    &mat.shadow_cloth,
+                    Transform::from_xyz(0.0, 1.34, 0.0).with_scale(Vec3::new(0.86, 0.76, 0.74)),
+                ));
+                parts.push(self.creature_part(
+                    commands,
+                    &m.oct_pedestal,
+                    &mat.leather,
+                    Transform::from_xyz(0.0, 1.05, 0.0).with_scale(Vec3::new(0.60, 0.18, 0.50)),
+                ));
+                parts.push(self.creature_part(
+                    commands,
+                    &m.fluted_column,
                     &mat.dark_bronze,
-                    Transform::from_xyz(0.0, 1.25, -0.26).with_scale(Vec3::new(0.45, 0.85, 0.45)),
+                    Transform::from_xyz(0.0, 1.26, -0.28).with_scale(Vec3::new(0.65, 0.48, 0.65)),
                 ));
                 parts.push(self.creature_part(
                     commands,
-                    &m.crystal_shard,
+                    &m.crystal_spire,
                     &mat.green_crystal,
-                    Transform::from_xyz(0.0, 1.65, -0.26).with_scale(Vec3::splat(0.55)),
+                    Transform::from_xyz(0.0, 1.78, -0.28).with_scale(Vec3::splat(0.58)),
                 ));
                 parts.push(self.creature_part(
                     commands,
-                    &m.orb,
+                    &m.oct_pedestal,
                     &mat.bone,
-                    Transform::from_xyz(0.0, 1.76, 0.08).with_scale(Vec3::new(0.75, 0.9, 0.85)),
+                    Transform::from_xyz(0.0, 1.78, 0.08).with_scale(Vec3::new(0.38, 0.36, 0.42)),
                 ));
-                parts.push(self.creature_limb(
-                    commands,
-                    &mat.pale_skin,
-                    Vec3::new(0.0, 1.75, 0.22),
-                    Vec3::new(0.0, 1.64, 0.44),
-                    0.07,
-                ));
+                parts.push(
+                    self.creature_part(
+                        commands,
+                        &m.diamond_blade,
+                        &mat.pale_skin,
+                        Transform::from_xyz(0.0, 1.74, 0.18)
+                            .with_rotation(Quat::from_rotation_x(1.75))
+                            .with_scale(Vec3::new(1.25, 0.82, 1.35)),
+                    ),
+                );
                 for side in [-1.0_f32, 1.0] {
                     parts.push(self.creature_part(
                         commands,
@@ -1205,18 +1323,25 @@ impl VisualRegistry {
                     ));
                     parts.push(self.creature_part(
                         commands,
-                        &m.orb,
+                        &m.crystal_spire,
                         &mat.green_crystal,
                         Transform::from_xyz(side * 0.42, 0.88, 0.26).with_scale(Vec3::splat(0.38)),
                     ));
                 }
             }
             EnemyKind::ArchAlchemist => {
+                // Sovereign armored mantle, glowing alchemy core, beaked crest, twin bronze pylons
                 parts.push(self.creature_part(
                     commands,
                     &m.hood_cone,
                     &mat.shadow_cloth,
-                    Transform::from_xyz(0.0, 1.25, 0.0).with_scale(Vec3::new(2.5, 3.2, 2.1)),
+                    Transform::from_xyz(0.0, 1.10, 0.0).with_scale(Vec3::new(2.5, 2.75, 2.1)),
+                ));
+                parts.push(self.creature_part(
+                    commands,
+                    &m.armor_torso,
+                    &mat.shadow_cloth,
+                    Transform::from_xyz(0.0, 1.92, 0.0).with_scale(Vec3::new(1.38, 0.92, 1.02)),
                 ));
                 parts.push(self.creature_part(
                     commands,
@@ -1226,23 +1351,30 @@ impl VisualRegistry {
                 ));
                 parts.push(self.creature_part(
                     commands,
-                    &m.crystal_shard,
+                    &m.crystal_spire,
                     &mat.green_crystal,
-                    Transform::from_xyz(0.0, 1.92, 0.34).with_scale(Vec3::splat(0.7)),
+                    Transform::from_xyz(0.0, 1.92, 0.34).with_scale(Vec3::splat(0.52)),
                 ));
-                parts.push(self.creature_part(
-                    commands,
-                    &m.orb,
-                    &mat.bone,
-                    Transform::from_xyz(0.0, 2.65, 0.10).with_scale(Vec3::new(1.05, 1.45, 0.95)),
-                ));
-                parts.push(self.creature_limb(
-                    commands,
-                    &mat.bone,
-                    Vec3::new(0.0, 2.60, 0.28),
-                    Vec3::new(0.0, 2.42, 0.62),
-                    0.10,
-                ));
+                parts.push(
+                    self.creature_part(
+                        commands,
+                        &m.armor_torso,
+                        &mat.bone,
+                        Transform::from_xyz(0.0, 2.66, 0.10)
+                            .with_rotation(Quat::from_rotation_x(std::f32::consts::PI))
+                            .with_scale(Vec3::new(0.62, 0.52, 0.62)),
+                    ),
+                );
+                parts.push(
+                    self.creature_part(
+                        commands,
+                        &m.diamond_blade,
+                        &mat.bone,
+                        Transform::from_xyz(0.0, 2.62, 0.24)
+                            .with_rotation(Quat::from_rotation_x(1.85))
+                            .with_scale(Vec3::new(1.5, 1.05, 1.6)),
+                    ),
+                );
                 for (x, y) in [(-0.11, 2.74), (0.11, 2.74), (0.0, 2.88)] {
                     parts.push(self.creature_part(
                         commands,
@@ -1255,17 +1387,26 @@ impl VisualRegistry {
                     parts.push(
                         self.creature_part(
                             commands,
-                            &m.cylinder_pedestal,
+                            &m.fluted_column,
                             &mat.dark_bronze,
                             Transform::from_xyz(side * 0.46, 2.15, -0.25)
-                                .with_scale(Vec3::new(0.45, 1.35, 0.45)),
+                                .with_scale(Vec3::new(0.55, 0.72, 0.55)),
+                        ),
+                    );
+                    parts.push(
+                        self.creature_part(
+                            commands,
+                            &m.flared_bowl,
+                            &mat.dark_bronze,
+                            Transform::from_xyz(side * 0.46, 2.72, -0.25)
+                                .with_scale(Vec3::new(0.45, 0.48, 0.45)),
                         ),
                     );
                     parts.push(self.creature_part(
                         commands,
-                        &m.crystal_shard,
+                        &m.crystal_spire,
                         &mat.green_crystal,
-                        Transform::from_xyz(side * 0.46, 2.82, -0.25).with_scale(Vec3::splat(0.75)),
+                        Transform::from_xyz(side * 0.46, 2.98, -0.25).with_scale(Vec3::splat(0.58)),
                     ));
                     let shoulder = Vec3::new(side * 0.55, 2.15, 0.0);
                     let hand = Vec3::new(side * 0.88, 0.95, 0.32);
@@ -1279,10 +1420,10 @@ impl VisualRegistry {
                     parts.push(
                         self.creature_part(
                             commands,
-                            &m.orb,
+                            &m.crystal_spire,
                             &mat.green_crystal,
                             Transform::from_xyz(hand.x, hand.y - 0.06, hand.z)
-                                .with_scale(Vec3::splat(0.48)),
+                                .with_scale(Vec3::splat(0.42)),
                         ),
                     );
                 }
@@ -1300,186 +1441,337 @@ impl VisualRegistry {
         visibility: Visibility,
     ) -> Entity {
         let root = commands.spawn((Transform::default(), visibility)).id();
+        let m = &self.lowpoly_meshes;
+        let mat = &self.lowpoly_materials;
+        let mut children = Vec::new();
 
         match kind {
             PropVisualKind::Brazier => {
-                let ped = commands
-                    .spawn((
-                        Mesh3d(self.lowpoly_meshes.cylinder_pedestal.clone()),
-                        MeshMaterial3d(self.lowpoly_materials.stone.clone()),
-                        Transform::from_xyz(0.0, 0.375, 0.0),
-                    ))
-                    .id();
-                let bowl = commands
-                    .spawn((
-                        Mesh3d(self.lowpoly_meshes.bowl.clone()),
-                        MeshMaterial3d(self.lowpoly_materials.dark_bronze.clone()),
-                        Transform::from_xyz(0.0, 0.86, 0.0),
-                    ))
-                    .id();
-                let flame = commands
-                    .spawn((
-                        Mesh3d(self.lowpoly_meshes.flame_crystal.clone()),
-                        MeshMaterial3d(self.lowpoly_materials.ember.clone()),
-                        Transform::from_xyz(0.0, 1.24, 0.0).with_scale(Vec3::new(0.85, 1.45, 0.85)),
-                    ))
-                    .id();
-                commands.entity(root).add_children(&[ped, bowl, flame]);
+                children.push(self.creature_part(
+                    commands,
+                    &m.oct_pedestal,
+                    &mat.stone_dark,
+                    Transform::from_xyz(0.0, 0.10, 0.0).with_scale(Vec3::new(1.18, 0.28, 1.18)),
+                ));
+                children.push(self.creature_part(
+                    commands,
+                    &m.oct_pedestal,
+                    &mat.stone,
+                    Transform::from_xyz(0.0, 0.44, 0.0).with_scale(Vec3::new(0.88, 0.78, 0.88)),
+                ));
+                children.push(self.creature_part(
+                    commands,
+                    &m.flared_bowl,
+                    &mat.dark_bronze,
+                    Transform::from_xyz(0.0, 0.84, 0.0).with_scale(Vec3::new(0.95, 1.0, 0.95)),
+                ));
+                children.push(self.creature_part(
+                    commands,
+                    &m.flame_tongue,
+                    &mat.ember,
+                    Transform::from_xyz(0.0, 0.90, 0.0).with_scale(Vec3::new(1.05, 1.35, 1.05)),
+                ));
+                children.push(self.creature_part(
+                    commands,
+                    &m.flame_tongue,
+                    &mat.spark_gold,
+                    Transform::from_xyz(0.0, 0.94, 0.0).with_scale(Vec3::new(0.62, 0.95, 0.62)),
+                ));
             }
             PropVisualKind::StoneRelic => {
-                let ped = commands
-                    .spawn((
-                        Mesh3d(self.lowpoly_meshes.cylinder_pedestal.clone()),
-                        MeshMaterial3d(self.lowpoly_materials.dark_bronze.clone()),
-                        Transform::from_xyz(0.0, 0.25, 0.0).with_scale(Vec3::new(0.85, 0.65, 0.85)),
-                    ))
+                children.push(self.creature_part(
+                    commands,
+                    &m.oct_pedestal,
+                    &mat.stone,
+                    Transform::from_xyz(0.0, 0.24, 0.0).with_scale(Vec3::new(0.95, 0.66, 0.95)),
+                ));
+                children.push(self.creature_part(
+                    commands,
+                    &m.flared_bowl,
+                    &mat.dark_bronze,
+                    Transform::from_xyz(0.0, 0.56, 0.0).with_scale(Vec3::new(0.62, 0.65, 0.62)),
+                ));
+                let spinner = commands
+                    .spawn((Transform::from_xyz(0.0, 0.96, 0.0), SpinProp { speed: 1.2 }))
                     .id();
-                let orb = commands
-                    .spawn((
-                        Mesh3d(self.lowpoly_meshes.orb.clone()),
-                        MeshMaterial3d(self.lowpoly_materials.ember.clone()),
-                        Transform::from_xyz(0.0, 0.92, 0.0),
-                    ))
-                    .id();
-                commands.entity(root).add_children(&[ped, orb]);
+                let core = self.creature_part(
+                    commands,
+                    &m.crystal_spire,
+                    &mat.ember,
+                    Transform::from_scale(Vec3::new(0.82, 0.68, 0.82)),
+                );
+                let mut spin_parts = vec![core];
+                for i in 0..3 {
+                    let angle = i as f32 * (std::f32::consts::TAU / 3.0);
+                    spin_parts.push(
+                        self.creature_part(
+                            commands,
+                            &m.diamond_blade,
+                            &mat.spark_gold,
+                            Transform::from_xyz(angle.cos() * 0.28, -0.05, angle.sin() * 0.28)
+                                .with_rotation(Quat::from_euler(EulerRot::YXZ, -angle, 0.0, -0.25))
+                                .with_scale(Vec3::splat(0.75)),
+                        ),
+                    );
+                }
+                commands.entity(spinner).add_children(&spin_parts);
+                children.push(spinner);
             }
             PropVisualKind::AcolyteStatue => {
-                let base = commands
-                    .spawn((
-                        Mesh3d(self.lowpoly_meshes.cylinder_pedestal.clone()),
-                        MeshMaterial3d(self.lowpoly_materials.stone.clone()),
-                        Transform::from_xyz(0.0, 0.375, 0.0),
-                    ))
-                    .id();
-                let body = commands
-                    .spawn((
-                        Mesh3d(self.lowpoly_meshes.pillar_tall.clone()),
-                        MeshMaterial3d(self.lowpoly_materials.stone.clone()),
-                        Transform::from_xyz(0.0, 1.45, 0.0).with_scale(Vec3::new(0.9, 0.8, 0.8)),
-                    ))
-                    .id();
-                let hood = commands
-                    .spawn((
-                        Mesh3d(self.lowpoly_meshes.hood_cone.clone()),
-                        MeshMaterial3d(self.lowpoly_materials.dark_bronze.clone()),
-                        Transform::from_xyz(0.0, 2.38, 0.0),
-                    ))
-                    .id();
-                commands.entity(root).add_children(&[base, body, hood]);
+                children.push(self.creature_part(
+                    commands,
+                    &m.oct_pedestal,
+                    &mat.stone_dark,
+                    Transform::from_xyz(0.0, 0.34, 0.0).with_scale(Vec3::new(1.12, 0.95, 1.12)),
+                ));
+                children.push(self.creature_part(
+                    commands,
+                    &m.hood_cone,
+                    &mat.stone,
+                    Transform::from_xyz(0.0, 1.06, 0.0).with_scale(Vec3::new(1.38, 1.55, 1.15)),
+                ));
+                children.push(self.creature_part(
+                    commands,
+                    &m.armor_torso,
+                    &mat.stone,
+                    Transform::from_xyz(0.0, 1.68, 0.0).with_scale(Vec3::new(0.95, 0.85, 0.80)),
+                ));
+                for side in [-1.0_f32, 1.0] {
+                    children.push(
+                        self.creature_part(
+                            commands,
+                            &m.oct_pedestal,
+                            &mat.dark_bronze,
+                            Transform::from_xyz(side * 0.42, 1.94, 0.0)
+                                .with_rotation(Quat::from_rotation_z(-side * 0.3))
+                                .with_scale(Vec3::new(0.38, 0.26, 0.38)),
+                        ),
+                    );
+                    children.push(self.creature_part(
+                        commands,
+                        &m.eye,
+                        &mat.eye_ember,
+                        Transform::from_xyz(side * 0.075, 2.22, 0.20),
+                    ));
+                }
+                children.push(
+                    self.creature_part(
+                        commands,
+                        &m.hood_cone,
+                        &mat.dark_bronze,
+                        Transform::from_xyz(0.0, 2.34, 0.03)
+                            .with_rotation(Quat::from_rotation_x(0.32))
+                            .with_scale(Vec3::new(0.88, 1.0, 0.88)),
+                    ),
+                );
+                children.push(self.creature_part(
+                    commands,
+                    &m.orb,
+                    &mat.void_black,
+                    Transform::from_xyz(0.0, 2.20, 0.14).with_scale(Vec3::new(0.55, 0.68, 0.36)),
+                ));
             }
-            PropVisualKind::ManaCrystalBlue => {
-                let shard = commands
-                    .spawn((
-                        Mesh3d(self.lowpoly_meshes.crystal_shard.clone()),
-                        MeshMaterial3d(self.lowpoly_materials.blue_crystal.clone()),
-                        Transform::from_xyz(0.0, 0.72, 0.0).with_scale(Vec3::new(0.7, 1.65, 0.7)),
-                    ))
+            PropVisualKind::ManaCrystalBlue | PropVisualKind::ManaCrystalGreen => {
+                let crystal_mat = if matches!(kind, PropVisualKind::ManaCrystalBlue) {
+                    &mat.blue_crystal
+                } else {
+                    &mat.green_crystal
+                };
+                children.push(self.creature_part(
+                    commands,
+                    &m.oct_pedestal,
+                    &mat.stone_dark,
+                    Transform::from_xyz(0.0, 0.14, 0.0).with_scale(Vec3::new(0.82, 0.38, 0.82)),
+                ));
+                let cluster = commands
+                    .spawn((Transform::default(), SpinProp { speed: 1.1 }))
                     .id();
-                commands.entity(root).add_child(shard);
-            }
-            PropVisualKind::ManaCrystalGreen => {
-                let shard = commands
-                    .spawn((
-                        Mesh3d(self.lowpoly_meshes.crystal_shard.clone()),
-                        MeshMaterial3d(self.lowpoly_materials.green_crystal.clone()),
-                        Transform::from_xyz(0.0, 0.72, 0.0).with_scale(Vec3::new(0.7, 1.65, 0.7)),
-                    ))
-                    .id();
-                commands.entity(root).add_child(shard);
+                let mut shards = vec![self.creature_part(
+                    commands,
+                    &m.crystal_spire,
+                    crystal_mat,
+                    Transform::from_xyz(0.0, 0.78, 0.0).with_scale(Vec3::new(0.95, 1.18, 0.95)),
+                )];
+                for i in 0..3 {
+                    let angle = i as f32 * (std::f32::consts::TAU / 3.0) + 0.4;
+                    shards.push(
+                        self.creature_part(
+                            commands,
+                            &m.crystal_spire,
+                            crystal_mat,
+                            Transform::from_xyz(angle.cos() * 0.18, 0.52, angle.sin() * 0.18)
+                                .with_rotation(Quat::from_euler(EulerRot::YXZ, -angle, 0.0, -0.34))
+                                .with_scale(Vec3::new(0.58, 0.68, 0.58)),
+                        ),
+                    );
+                }
+                commands.entity(cluster).add_children(&shards);
+                children.push(cluster);
             }
             PropVisualKind::PortalFrame => {
-                let left = commands
-                    .spawn((
-                        Mesh3d(self.lowpoly_meshes.pillar_tall.clone()),
-                        MeshMaterial3d(self.lowpoly_materials.stone.clone()),
-                        Transform::from_xyz(-0.92, 1.35, 0.0)
-                            .with_scale(Vec3::new(0.8, 1.65, 0.85)),
-                    ))
-                    .id();
-                let right = commands
-                    .spawn((
-                        Mesh3d(self.lowpoly_meshes.pillar_tall.clone()),
-                        MeshMaterial3d(self.lowpoly_materials.stone.clone()),
-                        Transform::from_xyz(0.92, 1.35, 0.0).with_scale(Vec3::new(0.8, 1.65, 0.85)),
-                    ))
-                    .id();
-                let lintel = commands
-                    .spawn((
-                        Mesh3d(self.lowpoly_meshes.portal_arch_bar.clone()),
-                        MeshMaterial3d(self.lowpoly_materials.dark_bronze.clone()),
-                        Transform::from_xyz(0.0, 2.8, 0.0),
-                    ))
-                    .id();
-                let field = commands
-                    .spawn((
-                        Mesh3d(self.lowpoly_meshes.portal_field.clone()),
-                        MeshMaterial3d(self.lowpoly_materials.rune_glow.clone()),
-                        Transform::from_xyz(0.0, 1.32, 0.0),
-                    ))
-                    .id();
-                commands
-                    .entity(root)
-                    .add_children(&[left, right, lintel, field]);
+                for side in [-1.0_f32, 1.0] {
+                    children.push(
+                        self.creature_part(
+                            commands,
+                            &m.oct_pedestal,
+                            &mat.dark_bronze,
+                            Transform::from_xyz(side * 0.92, 0.18, 0.0)
+                                .with_scale(Vec3::new(0.88, 0.50, 0.88)),
+                        ),
+                    );
+                    children.push(
+                        self.creature_part(
+                            commands,
+                            &m.fluted_column,
+                            &mat.stone,
+                            Transform::from_xyz(side * 0.92, 1.15, 0.0)
+                                .with_scale(Vec3::new(1.02, 1.05, 1.02)),
+                        ),
+                    );
+                    children.push(
+                        self.creature_part(
+                            commands,
+                            &m.oct_pedestal,
+                            &mat.dark_bronze,
+                            Transform::from_xyz(side * 0.92, 2.04, 0.0)
+                                .with_scale(Vec3::new(0.76, 0.36, 0.76)),
+                        ),
+                    );
+                    children.push(
+                        self.creature_part(
+                            commands,
+                            &m.crystal_spire,
+                            &mat.rune_glow,
+                            Transform::from_xyz(side * 0.92, 2.28, 0.22)
+                                .with_scale(Vec3::new(0.40, 0.42, 0.40)),
+                        ),
+                    );
+                }
+                children.push(self.creature_part(
+                    commands,
+                    &m.gothic_arch,
+                    &mat.dark_bronze,
+                    Transform::from_xyz(0.0, 2.02, 0.0),
+                ));
+                children.push(self.creature_part(
+                    commands,
+                    &m.portal_field,
+                    &mat.rune_glow,
+                    Transform::from_xyz(0.0, 1.38, 0.0).with_scale(Vec3::new(0.95, 1.08, 1.0)),
+                ));
             }
             PropVisualKind::RuneTargetDummy => {
-                let base = commands
-                    .spawn((
-                        Mesh3d(self.lowpoly_meshes.cylinder_pedestal.clone()),
-                        MeshMaterial3d(self.lowpoly_materials.stone.clone()),
-                        Transform::from_xyz(0.0, 0.25, 0.0).with_scale(Vec3::new(0.9, 0.65, 0.9)),
-                    ))
-                    .id();
-                let post = commands
-                    .spawn((
-                        Mesh3d(self.lowpoly_meshes.pillar_tall.clone()),
-                        MeshMaterial3d(self.lowpoly_materials.dark_bronze.clone()),
-                        Transform::from_xyz(0.0, 1.15, 0.0).with_scale(Vec3::new(0.85, 0.72, 0.65)),
-                    ))
-                    .id();
-                let core = commands
-                    .spawn((
-                        Mesh3d(self.lowpoly_meshes.orb.clone()),
-                        MeshMaterial3d(self.lowpoly_materials.crimson.clone()),
-                        Transform::from_xyz(0.0, 1.26, 0.0).with_scale(Vec3::new(1.0, 1.0, 0.95)),
-                    ))
-                    .id();
-                let hood = commands
-                    .spawn((
-                        Mesh3d(self.lowpoly_meshes.hood_cone.clone()),
-                        MeshMaterial3d(self.lowpoly_materials.leather.clone()),
-                        Transform::from_xyz(0.0, 1.98, 0.0).with_scale(Vec3::splat(0.95)),
-                    ))
-                    .id();
-                commands
-                    .entity(root)
-                    .add_children(&[base, post, core, hood]);
+                children.push(self.creature_part(
+                    commands,
+                    &m.oct_pedestal,
+                    &mat.stone,
+                    Transform::from_xyz(0.0, 0.22, 0.0).with_scale(Vec3::new(0.92, 0.62, 0.92)),
+                ));
+                children.push(self.creature_part(
+                    commands,
+                    &m.fluted_column,
+                    &mat.dark_wood,
+                    Transform::from_xyz(0.0, 0.68, 0.0).with_scale(Vec3::new(0.55, 0.45, 0.55)),
+                ));
+                children.push(self.creature_part(
+                    commands,
+                    &m.armor_torso,
+                    &mat.dark_bronze,
+                    Transform::from_xyz(0.0, 1.24, 0.0).with_scale(Vec3::new(1.12, 0.98, 0.88)),
+                ));
+                children.push(self.creature_part(
+                    commands,
+                    &m.crystal_spire,
+                    &mat.crimson,
+                    Transform::from_xyz(0.0, 1.26, 0.24).with_scale(Vec3::new(0.62, 0.48, 0.52)),
+                ));
+                children.push(self.creature_part(
+                    commands,
+                    &m.oct_pedestal,
+                    &mat.leather,
+                    Transform::from_xyz(0.0, 1.88, 0.0).with_scale(Vec3::new(0.46, 0.52, 0.46)),
+                ));
+                for side in [-1.0_f32, 1.0] {
+                    children.push(
+                        self.creature_part(
+                            commands,
+                            &m.oct_pedestal,
+                            &mat.rust_iron,
+                            Transform::from_xyz(side * 0.46, 1.54, 0.0)
+                                .with_rotation(Quat::from_rotation_z(-side * 0.35))
+                                .with_scale(Vec3::new(0.42, 0.26, 0.42)),
+                        ),
+                    );
+                    children.push(
+                        self.creature_part(
+                            commands,
+                            &m.curved_sickle,
+                            &mat.bone,
+                            Transform::from_xyz(side * 0.14, 1.98, 0.0)
+                                .with_rotation(Quat::from_euler(
+                                    EulerRot::YXZ,
+                                    if side > 0.0 {
+                                        0.0
+                                    } else {
+                                        std::f32::consts::PI
+                                    },
+                                    0.0,
+                                    -side * 0.25,
+                                ))
+                                .with_scale(Vec3::splat(0.75)),
+                        ),
+                    );
+                }
             }
             PropVisualKind::WingSeal => {
-                let pedestal = commands
-                    .spawn((
-                        Mesh3d(self.lowpoly_meshes.bowl.clone()),
-                        MeshMaterial3d(self.lowpoly_materials.dark_bronze.clone()),
-                        Transform::from_xyz(0.0, 0.42, 0.0).with_scale(Vec3::new(0.85, 0.7, 0.85)),
-                    ))
+                children.push(self.creature_part(
+                    commands,
+                    &m.oct_pedestal,
+                    &mat.dark_bronze,
+                    Transform::from_xyz(0.0, 0.24, 0.0).with_scale(Vec3::new(0.92, 0.65, 0.92)),
+                ));
+                children.push(self.creature_part(
+                    commands,
+                    &m.flared_bowl,
+                    &mat.dark_bronze,
+                    Transform::from_xyz(0.0, 0.56, 0.0).with_scale(Vec3::new(0.72, 0.65, 0.72)),
+                ));
+                let seal_rotor = commands
+                    .spawn((Transform::from_xyz(0.0, 1.12, 0.0), SpinProp { speed: 1.6 }))
                     .id();
-                let core = commands
-                    .spawn((
-                        Mesh3d(self.lowpoly_meshes.flame_crystal.clone()),
-                        MeshMaterial3d(self.lowpoly_materials.spark_gold.clone()),
-                        Transform::from_xyz(0.0, 0.96, 0.0).with_scale(Vec3::new(1.15, 1.65, 1.15)),
-                    ))
-                    .id();
-                let halo = commands
-                    .spawn((
-                        Mesh3d(self.lowpoly_meshes.orb.clone()),
-                        MeshMaterial3d(self.lowpoly_materials.rune_glow.clone()),
-                        Transform::from_xyz(0.0, 0.96, 0.0).with_scale(Vec3::splat(1.35)),
-                    ))
-                    .id();
-                commands.entity(root).add_children(&[pedestal, core, halo]);
+                let mut seal_parts = vec![
+                    self.creature_part(
+                        commands,
+                        &m.crystal_spire,
+                        &mat.spark_gold,
+                        Transform::from_scale(Vec3::new(1.02, 1.08, 1.02)),
+                    ),
+                    self.creature_part(
+                        commands,
+                        &m.orb,
+                        &mat.rune_glow,
+                        Transform::from_scale(Vec3::splat(1.25)),
+                    ),
+                ];
+                for i in 0..4 {
+                    let angle = i as f32 * std::f32::consts::FRAC_PI_2;
+                    seal_parts.push(
+                        self.creature_part(
+                            commands,
+                            &m.diamond_blade,
+                            &mat.spark_gold,
+                            Transform::from_xyz(angle.cos() * 0.28, -0.08, angle.sin() * 0.28)
+                                .with_rotation(Quat::from_euler(EulerRot::YXZ, -angle, 0.0, -0.58))
+                                .with_scale(Vec3::new(1.2, 0.95, 1.1)),
+                        ),
+                    );
+                }
+                commands.entity(seal_rotor).add_children(&seal_parts);
+                children.push(seal_rotor);
             }
         }
 
+        commands.entity(root).add_children(&children);
         root
     }
 }

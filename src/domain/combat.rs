@@ -977,6 +977,22 @@ impl PlayerCombatState {
         }
     }
 
+    /// Refills `kind` completely to its maximum capacity, returning the actual gain.
+    pub fn refill_mana(&mut self, kind: ManaPoolKind) -> i32 {
+        match kind {
+            ManaPoolKind::Blue => {
+                let delta = (self.max_blue_mana - self.blue_mana).max(0);
+                self.blue_mana = self.max_blue_mana;
+                delta
+            }
+            ManaPoolKind::Green => {
+                let delta = (self.max_green_mana - self.green_mana).max(0);
+                self.green_mana = self.max_green_mana;
+                delta
+            }
+        }
+    }
+
     /// Restores up to `amount` health clamped to `max_health`, returning the actual gain.
     pub fn heal(&mut self, amount: i32) -> i32 {
         if amount <= 0 || self.health <= 0 {
@@ -1669,5 +1685,25 @@ mod tests {
         assert_eq!(combat.artifacts.count(ArtifactKind::FrostUrn), 3);
         assert!((combat.meta_overdrive_mult - 1.24).abs() < 1e-4);
         assert!(combat.active_spec().damage > base_damage);
+    }
+
+    #[test]
+    fn refill_mana_fills_to_capacity_and_returns_zero_when_full() {
+        let mut combat = PlayerCombatState::new(PlayerClass::RuneWitch);
+        combat.blue_mana = 12;
+        combat.green_mana = combat.max_green_mana;
+
+        let blue_gained = combat.refill_mana(ManaPoolKind::Blue);
+        assert_eq!(blue_gained, combat.max_blue_mana - 12);
+        assert_eq!(combat.blue_mana, combat.max_blue_mana);
+        assert_eq!(combat.refill_mana(ManaPoolKind::Blue), 0);
+
+        assert_eq!(combat.refill_mana(ManaPoolKind::Green), 0);
+        combat.green_mana = 0;
+        assert_eq!(
+            combat.refill_mana(ManaPoolKind::Green),
+            combat.max_green_mana
+        );
+        assert_eq!(combat.green_mana, combat.max_green_mana);
     }
 }
