@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use bevy::audio::{AudioPlayer, AudioSource, PlaybackSettings, Volume};
+use bevy::audio::{AudioPlayer, AudioSource, PlaybackSettings, SpatialScale, Volume};
 use bevy::prelude::*;
 
 use crate::domain::audio_synth::{synthesize_sfx_wav, SfxId};
@@ -21,6 +21,21 @@ impl Plugin for AudioPlugin {
     }
 }
 
+/// Scales world meters before rodio's inverse-square falloff: full volume within ~4.5 m,
+/// a quarter at ~9 m, barely audible beyond ~20 m.
+const CREATURE_SPATIAL_SCALE: f32 = 0.22;
+
+/// Where a sound is emitted from.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SfxSource {
+    /// Plain non-positional playback (UI, weapons, player).
+    Global,
+    /// Positional playback from a fixed world point.
+    At(Vec3),
+    /// Positional playback that follows a living entity while it plays.
+    Attached(Entity),
+}
+
 /// One-shot sound effect event queued by combat, progression, portal, and UI systems.
 #[derive(Message, Debug, Clone, Copy)]
 pub struct PlaySfx {
@@ -28,13 +43,46 @@ pub struct PlaySfx {
     pub id: SfxId,
     /// Per-trigger gain multiplier (`1.0` nominal).
     pub gain: f32,
+    /// Emitter of the sound.
+    pub source: SfxSource,
 }
 
 impl PlaySfx {
     /// Creates a `PlaySfx` message at nominal gain (`1.0`).
     #[must_use]
     pub const fn new(id: SfxId) -> Self {
-        Self { id, gain: 1.0 }
+        Self {
+            id,
+            gain: 1.0,
+            source: SfxSource::Global,
+        }
+    }
+
+    /// Creates a positional `PlaySfx` emitted from a fixed world point.
+    #[must_use]
+    pub const fn at(id: SfxId, position: Vec3) -> Self {
+        Self {
+            id,
+            gain: 1.0,
+            source: SfxSource::At(position),
+        }
+    }
+
+    /// Creates a positional `PlaySfx` that follows `entity` while it plays.
+    #[must_use]
+    pub const fn attached(id: SfxId, entity: Entity) -> Self {
+        Self {
+            id,
+            gain: 1.0,
+            source: SfxSource::Attached(entity),
+        }
+    }
+
+    /// Returns a copy with `gain` applied.
+    #[must_use]
+    pub const fn with_gain(mut self, gain: f32) -> Self {
+        self.gain = gain;
+        self
     }
 }
 
@@ -113,11 +161,33 @@ fn dispatch_sfx_messages(
             min_pitch
         };
 
-        commands.spawn((
-            AudioPlayer::new(handle.clone()),
-            PlaybackSettings::DESPAWN
-                .with_volume(Volume::Linear(volume))
-                .with_speed(pitch),
-        ));
+        let settings = PlaybackSettings::DESPAWN
+            .with_volume(Volume::Linear(volume))
+            .with_speed(pitch);
+        let spatial = settings
+            .with_spatial(true)
+            .with_spatial_scale(SpatialScale::new(CREATURE_SPATIAL_SCALE));
+        match msg.source {
+            SfxSource::Global => {
+                commands.spawn((AudioPlayer::new(handle.clone()), settings));
+            }
+            SfxSource::At(position) => {
+                commands.spawn((
+                    AudioPlayer::new(handle.clone()),
+                    spatial,
+                    Transform::from_translation(position),
+                ));
+            }
+            SfxSource::Attached(entity) => {
+                let Ok(mut parent) = commands.get_entity(entity) else {
+                    continue;
+                };
+                parent.with_child((
+                    AudioPlayer::new(handle.clone()),
+                    spatial,
+                    Transform::from_xyz(0.0, 1.4, 0.0),
+                ));
+            }
+        }
     }
 }

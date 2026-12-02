@@ -5,7 +5,7 @@ use std::f32::consts::TAU;
 use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::prelude::*;
 
-use crate::domain::audio_synth::SfxId;
+use crate::domain::audio_synth::{EnemyCue, SfxId};
 use crate::domain::combat::{
     ray_intersect_cylinder, segment_hits_cylinder, spread_directions, ArtifactKind,
     ArtifactRejectReason, ArtifactUseOutcome, DeliveryKind, FireRejectReason, HealthPool,
@@ -15,6 +15,7 @@ use crate::domain::enemy::{enemy_spec, EnemyKind};
 use crate::domain::progression::{CampaignProgress, WingSealId};
 use crate::game::audio::PlaySfx;
 use crate::game::enemy::EnemyAgent;
+use crate::game::enemy_fx::DyingEnemy;
 use crate::game::player::{PlayerCamera, PlayerMotor};
 use crate::game::state::{
     ActiveRoom, AppState, BossHudState, CampaignProgressRes, CombatFeedbackState, PlayerCombat,
@@ -783,6 +784,15 @@ fn spawn_impact_sparks(
     }
 }
 
+/// Query item for `update_combat_targets` (enemies carry an `EnemyAgent`).
+type TargetLifecycleItem = (
+    Entity,
+    &'static mut CombatTarget,
+    &'static mut Transform,
+    &'static mut Visibility,
+    Option<&'static EnemyAgent>,
+);
+
 #[allow(clippy::too_many_arguments)]
 fn update_combat_targets(
     mut commands: Commands,
@@ -792,13 +802,10 @@ fn update_combat_targets(
     mut boss_hud: ResMut<BossHudState>,
     mut next_state: ResMut<NextState<AppState>>,
     mut sfx: MessageWriter<PlaySfx>,
-    mut targets: Query<
-        (Entity, &mut CombatTarget, &mut Transform, &mut Visibility),
-        Without<ManaPickup>,
-    >,
+    mut targets: Query<TargetLifecycleItem, Without<ManaPickup>>,
 ) {
     let dt = time.delta_secs();
-    for (entity, mut target, mut tf, mut vis) in &mut targets {
+    for (entity, mut target, mut tf, mut vis, enemy) in &mut targets {
         if target.health.is_dead() {
             if !target.respawns {
                 if target.is_boss {
@@ -809,7 +816,22 @@ fn update_combat_targets(
                     sfx.write(PlaySfx::new(SfxId::VictoryFanfare));
                     next_state.set(AppState::Victory);
                 }
-                commands.entity(entity).despawn();
+                if let Some(enemy) = enemy {
+                    // Enemies collapse visibly (see `enemy_fx`) instead of vanishing.
+                    let kind = enemy.brain.kind;
+                    sfx.write(PlaySfx::at(
+                        SfxId::creature(kind, EnemyCue::Death),
+                        tf.translation + Vec3::Y * 1.2,
+                    ));
+                    tf.scale = Vec3::splat(target.base_scale);
+                    let fall_sign = if entity.to_bits() % 2 == 0 { 1.0 } else { -1.0 };
+                    commands
+                        .entity(entity)
+                        .remove::<(CombatTarget, EnemyAgent)>()
+                        .insert(DyingEnemy::new(kind, fall_sign, tf.translation.y));
+                } else {
+                    commands.entity(entity).despawn();
+                }
                 continue;
             }
             *vis = Visibility::Hidden;

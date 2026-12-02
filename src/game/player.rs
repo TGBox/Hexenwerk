@@ -16,6 +16,8 @@ use crate::game::state::{
 };
 use crate::game::visuals::{Viewmodel3d, VisualRegistry};
 
+/// Stereo ear spacing used for positional creature sounds.
+const EAR_GAP_METERS: f32 = 0.6;
 const EYE_HEIGHT: f32 = 1.62;
 const JUMP_VELOCITY: f32 = 7.4;
 const GRAVITY: f32 = 20.0;
@@ -133,6 +135,7 @@ fn spawn_player(
         .spawn((
             PlayerCamera,
             Camera3d::default(),
+            SpatialListener::new(EAR_GAP_METERS),
             Projection::Perspective(PerspectiveProjection {
                 fov: settings.0.fov_deg.to_radians(),
                 near: 0.08,

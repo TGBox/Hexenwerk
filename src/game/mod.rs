@@ -3,6 +3,7 @@
 pub mod audio;
 pub mod combat;
 pub mod enemy;
+pub mod enemy_fx;
 pub mod hud;
 pub mod level_loader;
 pub mod persistence;
@@ -15,6 +16,7 @@ use bevy::prelude::*;
 use crate::game::audio::AudioPlugin;
 use crate::game::combat::CombatPlugin;
 use crate::game::enemy::EnemyPlugin;
+use crate::game::enemy_fx::EnemyFxPlugin;
 use crate::game::hud::HudPlugin;
 use crate::game::level_loader::LevelPlugin;
 use crate::game::persistence::PersistencePlugin;
@@ -63,6 +65,7 @@ impl Plugin for HexenwerkPlugin {
             PlayerPlugin,
             CombatPlugin,
             EnemyPlugin,
+            EnemyFxPlugin,
             HudPlugin,
         ));
     }
