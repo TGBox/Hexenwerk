@@ -3,6 +3,7 @@
 pub mod audio;
 pub mod combat;
 pub mod enemy;
+pub mod enemy_fx;
 pub mod hud;
 pub mod level_loader;
 pub mod persistence;
@@ -15,14 +16,15 @@ use bevy::prelude::*;
 use crate::game::audio::AudioPlugin;
 use crate::game::combat::CombatPlugin;
 use crate::game::enemy::EnemyPlugin;
+use crate::game::enemy_fx::EnemyFxPlugin;
 use crate::game::hud::HudPlugin;
 use crate::game::level_loader::LevelPlugin;
 use crate::game::persistence::PersistencePlugin;
 use crate::game::player::PlayerPlugin;
 use crate::game::state::{
     AppState, BossHudState, CampaignProgressRes, CombatFeedbackState, InteractionHint,
-    PlayerCombat, PortalNotice, RoomTransitionRequest, SettingsReturnTarget, StartupPhase,
-    UserSettingsRes, VisualMode, WeaponBobState,
+    PlayerCombat, PortalNotice, RoomTransitionRequest, RunStateRes, SelectedRunSeed,
+    SettingsReturnTarget, StartupPhase, UserSettingsRes, VisualMode, WeaponBobState,
 };
 use crate::game::visuals::VisualsPlugin;
 
@@ -53,6 +55,8 @@ impl Plugin for HexenwerkPlugin {
         .init_resource::<RoomTransitionRequest>()
         .init_resource::<CampaignProgressRes>()
         .init_resource::<BossHudState>()
+        .init_resource::<RunStateRes>()
+        .init_resource::<SelectedRunSeed>()
         .add_plugins((
             PersistencePlugin,
             AudioPlugin,
@@ -61,6 +65,7 @@ impl Plugin for HexenwerkPlugin {
             PlayerPlugin,
             CombatPlugin,
             EnemyPlugin,
+            EnemyFxPlugin,
             HudPlugin,
         ));
     }

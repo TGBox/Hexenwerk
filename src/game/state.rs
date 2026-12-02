@@ -7,6 +7,7 @@ use crate::domain::combat::{PlayerClass, PlayerCombatState};
 use crate::domain::level::RoomDefinition;
 use crate::domain::persistence::{UserSettings, VisualModePreference};
 use crate::domain::progression::CampaignProgress;
+use crate::domain::roguelite::RunState;
 
 /// Startup system ordering sets so persistence, registry, room loading, and player spawning run sequentially.
 #[derive(SystemSet, Debug, Clone, Copy, Eq, PartialEq, Hash)]
@@ -29,6 +30,7 @@ pub enum AppState {
     Settings,
     Playing,
     Paused,
+    RunReward,
     Defeated,
     Victory,
 }
@@ -202,3 +204,17 @@ impl CombatFeedbackState {
 /// Marker for entities tied to the currently loaded room.
 #[derive(Component, Debug)]
 pub struct RoomScoped;
+
+/// Active Stage 2 Roguelite run state controlling procedural chamber flow and rewards.
+#[derive(Resource, Debug, Default, Clone)]
+pub struct RunStateRes(pub RunState);
+
+/// Seed configured in the Main Menu when launching a new Roguelite run.
+#[derive(Resource, Debug, Clone, Copy)]
+pub struct SelectedRunSeed(pub u64);
+
+impl Default for SelectedRunSeed {
+    fn default() -> Self {
+        Self(1337)
+    }
+}

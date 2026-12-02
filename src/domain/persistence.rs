@@ -355,8 +355,10 @@ where
         None
     };
 
-    if let Some(Ok(value)) = primary_res {
-        return Ok(sanitize(value));
+    match primary_res {
+        Some(Ok(value)) => return Ok(sanitize(value)),
+        Some(Err(err @ HexenwerkError::UnsupportedSaveVersion { .. })) => return Err(err),
+        Some(Err(_)) | None => {}
     }
 
     let bak = backup_path(path);
@@ -481,7 +483,8 @@ mod tests {
     fn future_schema_version_is_rejected() {
         let dir = unique_test_dir("future_ver");
         let path = settings_file_path(&dir);
-        assert!(fs::create_dir_all(&dir).is_ok());
+        assert!(save_settings(&path, &UserSettings::default()).is_ok());
+        assert!(fs::copy(&path, backup_path(&path)).is_ok());
         assert!(fs::write(&path, "(schema_version: 99, fov_deg: 80.0)").is_ok());
 
         let err = try_load_settings(&path);

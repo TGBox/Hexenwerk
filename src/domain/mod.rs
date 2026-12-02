@@ -12,3 +12,4 @@ pub mod level;
 pub mod modifiers;
 pub mod persistence;
 pub mod progression;
+pub mod roguelite;

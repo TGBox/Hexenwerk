@@ -5,7 +5,7 @@ use std::f32::consts::TAU;
 use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::prelude::*;
 
-use crate::domain::audio_synth::SfxId;
+use crate::domain::audio_synth::{EnemyCue, SfxId};
 use crate::domain::combat::{
     ray_intersect_cylinder, segment_hits_cylinder, spread_directions, ArtifactKind,
     ArtifactRejectReason, ArtifactUseOutcome, DeliveryKind, FireRejectReason, HealthPool,
@@ -15,10 +15,11 @@ use crate::domain::enemy::{enemy_spec, EnemyKind};
 use crate::domain::progression::{CampaignProgress, WingSealId};
 use crate::game::audio::PlaySfx;
 use crate::game::enemy::EnemyAgent;
+use crate::game::enemy_fx::DyingEnemy;
 use crate::game::player::{PlayerCamera, PlayerMotor};
 use crate::game::state::{
     ActiveRoom, AppState, BossHudState, CampaignProgressRes, CombatFeedbackState, PlayerCombat,
-    VisualMode,
+    RunStateRes, VisualMode,
 };
 use crate::game::visuals::{Viewmodel2d, Viewmodel3d, Viewmodel3dWeapon, VisualRegistry};
 
@@ -43,6 +44,7 @@ impl Plugin for CombatPlugin {
                 update_combat_targets.run_if(in_state(AppState::Playing)),
                 update_mana_pickups.run_if(in_state(AppState::Playing)),
                 update_wing_seal_pickups.run_if(in_state(AppState::Playing)),
+                update_roguelite_chamber_clear.run_if(in_state(AppState::Playing)),
                 sync_overdrive_atmosphere.run_if(in_state(AppState::Playing)),
                 update_transient_fx.run_if(in_state(AppState::Playing)),
             )
@@ -252,7 +254,7 @@ fn overdrive_and_artifact_input(
         if player_combat.0.try_activate_overdrive() {
             feedback.add_trauma(0.28);
             feedback.muzzle_flash_timer = 0.14;
-            feedback.set_notice("TOME OF OVERDRIVE AKTIVIERT!", 2.2);
+            feedback.set_notice("FOLIANT DER ÜBERLADUNG AKTIVIERT!", 2.2);
             sfx.write(PlaySfx::new(SfxId::OverdriveActivate));
         } else if !player_combat.0.overdrive.is_active() {
             feedback.set_notice("Overdrive noch nicht voll!", 1.3);
@@ -645,7 +647,7 @@ fn step_projectiles(
                 proj.radius,
                 target.cylinder(),
             ) {
-                if hit_t <= max_t + proj.radius && target_hit.is_none_or(|(_, best)| hit_t < best) {
+                if hit_t <= max_t && target_hit.is_none_or(|(_, best)| hit_t < best) {
                     target_hit = Some((target_entity, hit_t));
                 }
             }
@@ -782,30 +784,54 @@ fn spawn_impact_sparks(
     }
 }
 
+/// Query item for `update_combat_targets` (enemies carry an `EnemyAgent`).
+type TargetLifecycleItem = (
+    Entity,
+    &'static mut CombatTarget,
+    &'static mut Transform,
+    &'static mut Visibility,
+    Option<&'static EnemyAgent>,
+);
+
 #[allow(clippy::too_many_arguments)]
 fn update_combat_targets(
     mut commands: Commands,
     time: Res<Time>,
     mut progress: ResMut<CampaignProgressRes>,
+    run_state: Res<RunStateRes>,
     mut boss_hud: ResMut<BossHudState>,
     mut next_state: ResMut<NextState<AppState>>,
     mut sfx: MessageWriter<PlaySfx>,
-    mut targets: Query<
-        (Entity, &mut CombatTarget, &mut Transform, &mut Visibility),
-        Without<ManaPickup>,
-    >,
+    mut targets: Query<TargetLifecycleItem, Without<ManaPickup>>,
 ) {
     let dt = time.delta_secs();
-    for (entity, mut target, mut tf, mut vis) in &mut targets {
+    for (entity, mut target, mut tf, mut vis, enemy) in &mut targets {
         if target.health.is_dead() {
             if !target.respawns {
                 if target.is_boss {
-                    progress.0.mark_boss_defeated();
+                    if !run_state.0.active {
+                        progress.0.mark_boss_defeated();
+                    }
                     boss_hud.active = false;
                     sfx.write(PlaySfx::new(SfxId::VictoryFanfare));
                     next_state.set(AppState::Victory);
                 }
-                commands.entity(entity).despawn();
+                if let Some(enemy) = enemy {
+                    // Enemies collapse visibly (see `enemy_fx`) instead of vanishing.
+                    let kind = enemy.brain.kind;
+                    sfx.write(PlaySfx::at(
+                        SfxId::creature(kind, EnemyCue::Death),
+                        tf.translation + Vec3::Y * 1.2,
+                    ));
+                    tf.scale = Vec3::splat(target.base_scale);
+                    let fall_sign = if entity.to_bits() % 2 == 0 { 1.0 } else { -1.0 };
+                    commands
+                        .entity(entity)
+                        .remove::<(CombatTarget, EnemyAgent)>()
+                        .insert(DyingEnemy::new(kind, fall_sign, tf.translation.y));
+                } else {
+                    commands.entity(entity).despawn();
+                }
                 continue;
             }
             *vis = Visibility::Hidden;
@@ -968,6 +994,36 @@ fn update_wing_seal_pickups(
     }
 }
 
+fn update_roguelite_chamber_clear(
+    time: Res<Time>,
+    mut run_state: ResMut<RunStateRes>,
+    mut feedback: ResMut<CombatFeedbackState>,
+    mut next_state: ResMut<NextState<AppState>>,
+    mut sfx: MessageWriter<PlaySfx>,
+    enemies_query: AliveEnemyQuery<'_, '_>,
+) {
+    if !run_state.0.active || run_state.0.is_final_stage() {
+        return;
+    }
+
+    if !run_state.0.stage_cleared {
+        let alive_enemies = enemies_query.iter().filter(|t| t.is_active()).count();
+        if alive_enemies == 0 {
+            run_state.0.stage_cleared = true;
+            run_state.0.awaiting_reward_delay = 1.1;
+            feedback.set_notice("Kammer geräumt! Runen-Auswahl öffnet sich...", 2.4);
+            sfx.write(PlaySfx::new(SfxId::WingSealUnlock));
+        }
+    } else {
+        run_state.0.awaiting_reward_delay =
+            (run_state.0.awaiting_reward_delay - time.delta_secs()).max(0.0);
+        if run_state.0.awaiting_reward_delay == 0.0 {
+            run_state.0.roll_reward_choices();
+            next_state.set(AppState::RunReward);
+        }
+    }
+}
+
 fn sync_overdrive_atmosphere(
     active_room: Option<Res<ActiveRoom>>,
     player_combat: Res<PlayerCombat>,
@@ -977,16 +1033,25 @@ fn sync_overdrive_atmosphere(
         return;
     };
     let base = &room.definition;
-    if player_combat.0.overdrive.is_active() {
-        ambient.color = Color::srgb(0.55, 0.28, 0.62);
-        ambient.brightness = (base.ambient_brightness * 1.45).max(200.0);
+    let (target_color, target_brightness) = if player_combat.0.overdrive.is_active() {
+        (
+            Color::srgb(0.55, 0.28, 0.62),
+            (base.ambient_brightness * 1.45).max(200.0),
+        )
     } else {
-        ambient.color = Color::srgb(
-            base.ambient_color[0],
-            base.ambient_color[1],
-            base.ambient_color[2],
-        );
-        ambient.brightness = base.ambient_brightness;
+        (
+            Color::srgb(
+                base.ambient_color[0],
+                base.ambient_color[1],
+                base.ambient_color[2],
+            ),
+            base.ambient_brightness,
+        )
+    };
+
+    if ambient.color != target_color || (ambient.brightness - target_brightness).abs() > 0.1 {
+        ambient.color = target_color;
+        ambient.brightness = target_brightness;
     }
 }
 
@@ -1009,7 +1074,9 @@ fn update_transient_fx(
     mut muzzle_lights: Query<&mut PointLight, With<MuzzleFlashLight>>,
 ) {
     let dt = time.delta_secs();
-    player_combat.0.tick(dt);
+    if player_combat.0.has_active_timers() {
+        player_combat.0.tick(dt);
+    }
 
     feedback.camera_trauma = (feedback.camera_trauma - dt * 1.45).max(0.0);
     if feedback.camera_trauma > 0.0 {

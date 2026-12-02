@@ -4,7 +4,9 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use bevy::asset::RenderAssetUsages;
-use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
+use bevy::image::{
+    ImageAddressMode, ImageFilterMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor,
+};
 use bevy::mesh::{Indices, VertexAttributeValues};
 use bevy::prelude::*;
 
@@ -107,6 +109,16 @@ struct LowPolyMaterials {
     dark_wood: Handle<StandardMaterial>,
     leather: Handle<StandardMaterial>,
     crimson: Handle<StandardMaterial>,
+    shadow_cloth: Handle<StandardMaterial>,
+    void_black: Handle<StandardMaterial>,
+    pale_skin: Handle<StandardMaterial>,
+    bone: Handle<StandardMaterial>,
+    stone_dark: Handle<StandardMaterial>,
+    membrane: Handle<StandardMaterial>,
+    rust_iron: Handle<StandardMaterial>,
+    eye_violet: Handle<StandardMaterial>,
+    eye_ember: Handle<StandardMaterial>,
+    eye_red: Handle<StandardMaterial>,
 }
 
 struct LowPolyMeshes {
@@ -129,6 +141,7 @@ struct LowPolyMeshes {
     beam_unit: Handle<Mesh>,
     spark_cube: Handle<Mesh>,
     frost_ring: Handle<Mesh>,
+    eye: Handle<Mesh>,
 }
 
 fn init_visual_registry(
@@ -228,18 +241,24 @@ fn init_visual_registry(
     let mut enemy_sprite_materials = HashMap::new();
     for kind in EnemyKind::ALL {
         let key = kind.key();
+        let override_path = format!("assets/overrides/sprites/enemy_{key}.png");
+        let (generated, glow_mask) = generate_enemy_sprite(kind);
+        let has_override = override_exists(&override_path);
         let tex = load_or_generate_texture(
             &asset_server,
             &mut images,
-            &format!("assets/overrides/sprites/enemy_{key}.png"),
-            || generate_enemy_sprite(kind),
+            &override_path,
+            || generated,
             false,
         );
-        let emissive = match kind {
-            EnemyKind::Acolyte => LinearRgba::rgb(0.28, 0.10, 0.42),
-            EnemyKind::GargoyleWisp => LinearRgba::rgb(0.65, 0.22, 0.06),
-            EnemyKind::IronGolem => LinearRgba::rgb(0.22, 0.08, 0.06),
-            EnemyKind::SanctuaryBoss => LinearRgba::rgb(0.75, 0.16, 0.38),
+        // Procedural sprites glow only where their mask says (eyes, maws, cores) so bodies
+        // stay dark silhouettes; custom override sprites keep a faint uniform glow instead.
+        let (emissive, emissive_texture) = if has_override {
+            (LinearRgba::rgb(0.10, 0.06, 0.10), None)
+        } else {
+            let mut mask = glow_mask;
+            mask.sampler = pixel_sampler(false);
+            (LinearRgba::rgb(3.0, 3.0, 3.0), Some(images.add(mask)))
         };
         enemy_sprite_materials.insert(
             kind,
@@ -249,7 +268,8 @@ fn init_visual_registry(
                 cull_mode: None,
                 unlit: false,
                 emissive,
-                perceptual_roughness: 0.85,
+                emissive_texture,
+                perceptual_roughness: 0.92,
                 ..default()
             }),
         );
@@ -392,6 +412,61 @@ fn init_visual_registry(
             perceptual_roughness: 0.45,
             ..default()
         }),
+        shadow_cloth: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.075, 0.05, 0.085),
+            perceptual_roughness: 0.97,
+            ..default()
+        }),
+        void_black: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.008, 0.004, 0.01),
+            perceptual_roughness: 1.0,
+            ..default()
+        }),
+        pale_skin: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.42, 0.43, 0.36),
+            perceptual_roughness: 0.75,
+            ..default()
+        }),
+        bone: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.62, 0.58, 0.49),
+            perceptual_roughness: 0.82,
+            ..default()
+        }),
+        stone_dark: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.17, 0.16, 0.19),
+            perceptual_roughness: 0.92,
+            ..default()
+        }),
+        membrane: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.10, 0.065, 0.08),
+            perceptual_roughness: 0.9,
+            cull_mode: None,
+            ..default()
+        }),
+        rust_iron: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.26, 0.17, 0.13),
+            metallic: 0.55,
+            perceptual_roughness: 0.72,
+            ..default()
+        }),
+        eye_violet: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.95, 0.9, 1.0),
+            emissive: LinearRgba::rgb(4.0, 3.2, 6.0),
+            unlit: true,
+            ..default()
+        }),
+        eye_ember: materials.add(StandardMaterial {
+            base_color: Color::srgb(1.0, 0.75, 0.35),
+            emissive: LinearRgba::rgb(5.0, 1.8, 0.35),
+            unlit: true,
+            ..default()
+        }),
+        eye_red: materials.add(StandardMaterial {
+            base_color: Color::srgb(1.0, 0.3, 0.25),
+            emissive: LinearRgba::rgb(5.0, 0.6, 0.4),
+            unlit: true,
+            ..default()
+        }),
     };
 
     let lowpoly_meshes = LowPolyMeshes {
@@ -419,6 +494,7 @@ fn init_visual_registry(
         beam_unit: meshes.add(Cuboid::new(0.055, 0.055, 1.0)),
         spark_cube: meshes.add(Cuboid::from_length(0.09)),
         frost_ring: meshes.add(Cylinder::new(1.0, 0.08)),
+        eye: meshes.add(Sphere::new(0.032).mesh().uv(6, 4)),
     };
 
     commands.insert_resource(VisualRegistry {
@@ -1012,6 +1088,45 @@ impl VisualRegistry {
             .id()
     }
 
+    fn creature_part(
+        &self,
+        commands: &mut Commands,
+        mesh: &Handle<Mesh>,
+        material: &Handle<StandardMaterial>,
+        transform: Transform,
+    ) -> Entity {
+        commands
+            .spawn((
+                Mesh3d(mesh.clone()),
+                MeshMaterial3d(material.clone()),
+                transform,
+            ))
+            .id()
+    }
+
+    /// Thin limb/bone/antler segment between two local points.
+    fn creature_limb(
+        &self,
+        commands: &mut Commands,
+        material: &Handle<StandardMaterial>,
+        from: Vec3,
+        to: Vec3,
+        thickness: f32,
+    ) -> Entity {
+        let dir = to - from;
+        let up = if dir.normalize_or_zero().y.abs() > 0.9 {
+            Vec3::Z
+        } else {
+            Vec3::Y
+        };
+        let side = thickness / 0.055;
+        let transform = Transform::from_translation((from + to) * 0.5)
+            .looking_at(to, up)
+            .with_scale(Vec3::new(side, side, dir.length().max(0.01)));
+        let mesh = self.lowpoly_meshes.beam_unit.clone();
+        self.creature_part(commands, &mesh, material, transform)
+    }
+
     fn spawn_lowpoly_enemy_subtree(
         &self,
         commands: &mut Commands,
@@ -1019,153 +1134,319 @@ impl VisualRegistry {
         visibility: Visibility,
     ) -> Entity {
         let root = commands.spawn((Transform::default(), visibility)).id();
+        let m = &self.lowpoly_meshes;
+        let mat = &self.lowpoly_materials;
+        let mut parts = Vec::new();
 
         match kind {
             EnemyKind::Acolyte => {
-                let robe = commands
-                    .spawn((
-                        Mesh3d(self.lowpoly_meshes.pillar_tall.clone()),
-                        MeshMaterial3d(self.lowpoly_materials.leather.clone()),
-                        Transform::from_xyz(0.0, 0.78, 0.0).with_scale(Vec3::new(0.95, 0.85, 0.75)),
-                    ))
-                    .id();
-                let sigil = commands
-                    .spawn((
-                        Mesh3d(self.lowpoly_meshes.orb.clone()),
-                        MeshMaterial3d(self.lowpoly_materials.enemy_violet.clone()),
-                        Transform::from_xyz(0.0, 1.15, 0.0).with_scale(Vec3::splat(0.75)),
-                    ))
-                    .id();
-                let hood = commands
-                    .spawn((
-                        Mesh3d(self.lowpoly_meshes.hood_cone.clone()),
-                        MeshMaterial3d(self.lowpoly_materials.enemy_violet.clone()),
-                        Transform::from_xyz(0.0, 1.66, 0.0).with_scale(Vec3::splat(0.88)),
-                    ))
-                    .id();
-                commands.entity(root).add_children(&[robe, sigil, hood]);
+                // Too-tall robed figure, faceless hood, arms hanging past the knees.
+                parts.push(self.creature_part(
+                    commands,
+                    &m.hood_cone,
+                    &mat.shadow_cloth,
+                    Transform::from_xyz(0.0, 0.92, 0.0).with_scale(Vec3::new(1.55, 2.45, 1.3)),
+                ));
+                parts.push(self.creature_part(
+                    commands,
+                    &m.pillar_tall,
+                    &mat.shadow_cloth,
+                    Transform::from_xyz(0.0, 1.38, -0.02).with_scale(Vec3::new(0.62, 0.42, 0.5)),
+                ));
+                parts.push(
+                    self.creature_part(
+                        commands,
+                        &m.hood_cone,
+                        &mat.shadow_cloth,
+                        Transform::from_xyz(0.0, 1.92, 0.05)
+                            .with_rotation(Quat::from_rotation_x(0.38))
+                            .with_scale(Vec3::new(0.82, 0.95, 0.82)),
+                    ),
+                );
+                parts.push(self.creature_part(
+                    commands,
+                    &m.orb,
+                    &mat.void_black,
+                    Transform::from_xyz(0.0, 1.8, 0.16).with_scale(Vec3::new(0.55, 0.72, 0.35)),
+                ));
+                for (x, y, s) in [(-0.075, 1.84, 1.0), (0.08, 1.81, 0.75)] {
+                    parts.push(self.creature_part(
+                        commands,
+                        &m.eye,
+                        &mat.eye_violet,
+                        Transform::from_xyz(x, y, 0.235).with_scale(Vec3::splat(s)),
+                    ));
+                }
+                for side in [-1.0_f32, 1.0] {
+                    let shoulder = Vec3::new(side * 0.3, 1.58, 0.02);
+                    let elbow = Vec3::new(side * 0.4, 1.05, 0.12);
+                    let wrist = Vec3::new(side * 0.38, 0.5, 0.2);
+                    parts.push(self.creature_limb(
+                        commands,
+                        &mat.shadow_cloth,
+                        shoulder,
+                        elbow,
+                        0.13,
+                    ));
+                    parts.push(self.creature_limb(commands, &mat.pale_skin, elbow, wrist, 0.06));
+                    for f in 0..3 {
+                        let spread = (f as f32 - 1.0) * 0.045;
+                        let tip = wrist
+                            + Vec3::new(side * 0.02 + spread, -0.24 + (f % 2) as f32 * 0.04, 0.03);
+                        parts.push(self.creature_limb(commands, &mat.pale_skin, wrist, tip, 0.018));
+                    }
+                }
             }
             EnemyKind::GargoyleWisp => {
-                let core = commands
-                    .spawn((
-                        Mesh3d(self.lowpoly_meshes.flame_crystal.clone()),
-                        MeshMaterial3d(self.lowpoly_materials.ember.clone()),
-                        Transform::from_xyz(0.0, 0.70, 0.0).with_scale(Vec3::new(1.0, 1.35, 1.0)),
-                    ))
-                    .id();
-                let left_wing = commands
-                    .spawn((
-                        Mesh3d(self.lowpoly_meshes.blade_prism.clone()),
-                        MeshMaterial3d(self.lowpoly_materials.stone.clone()),
-                        Transform::from_xyz(-0.34, 0.76, 0.0)
-                            .with_rotation(Quat::from_rotation_z(0.65))
-                            .with_scale(Vec3::new(2.2, 1.3, 1.4)),
-                    ))
-                    .id();
-                let right_wing = commands
-                    .spawn((
-                        Mesh3d(self.lowpoly_meshes.blade_prism.clone()),
-                        MeshMaterial3d(self.lowpoly_materials.stone.clone()),
-                        Transform::from_xyz(0.34, 0.76, 0.0)
-                            .with_rotation(Quat::from_rotation_z(-0.65))
-                            .with_scale(Vec3::new(2.2, 1.3, 1.4)),
-                    ))
-                    .id();
-                commands
-                    .entity(root)
-                    .add_children(&[core, left_wing, right_wing]);
+                // Burning stone skull with torn bat wings and a dripping flame tail.
+                parts.push(self.creature_part(
+                    commands,
+                    &m.orb,
+                    &mat.stone,
+                    Transform::from_xyz(0.0, 0.82, 0.0).with_scale(Vec3::new(1.45, 1.55, 1.45)),
+                ));
+                parts.push(self.creature_part(
+                    commands,
+                    &m.orb,
+                    &mat.void_black,
+                    Transform::from_xyz(0.0, 0.58, 0.14).with_scale(Vec3::new(1.05, 0.62, 1.0)),
+                ));
+                parts.push(self.creature_part(
+                    commands,
+                    &m.orb,
+                    &mat.eye_ember,
+                    Transform::from_xyz(0.0, 0.58, 0.3).with_scale(Vec3::new(0.45, 0.28, 0.3)),
+                ));
+                for side in [-1.0_f32, 1.0] {
+                    parts.push(self.creature_part(
+                        commands,
+                        &m.orb,
+                        &mat.void_black,
+                        Transform::from_xyz(side * 0.13, 0.86, 0.29).with_scale(Vec3::splat(0.32)),
+                    ));
+                    parts.push(self.creature_part(
+                        commands,
+                        &m.eye,
+                        &mat.eye_ember,
+                        Transform::from_xyz(side * 0.13, 0.85, 0.335).with_scale(Vec3::splat(1.2)),
+                    ));
+                    parts.push(self.creature_limb(
+                        commands,
+                        &mat.stone_dark,
+                        Vec3::new(side * 0.2, 1.08, 0.0),
+                        Vec3::new(side * 0.36, 1.55, -0.12),
+                        0.07,
+                    ));
+                    // Wing: three bones with dark membrane plates between them.
+                    let shoulder = Vec3::new(side * 0.3, 0.9, -0.1);
+                    let tips = [
+                        Vec3::new(side * 1.05, 1.42, -0.3),
+                        Vec3::new(side * 1.15, 0.95, -0.32),
+                        Vec3::new(side * 0.92, 0.5, -0.25),
+                    ];
+                    for pair in tips.windows(2) {
+                        let mid = (shoulder + pair[0] + pair[1]) / 3.0;
+                        let span = (pair[0] - pair[1]).length();
+                        let reach = (mid - shoulder).length() * 2.0;
+                        parts.push(
+                            self.creature_part(
+                                commands,
+                                &m.portal_field,
+                                &mat.membrane,
+                                Transform::from_translation(mid)
+                                    .with_rotation(Quat::from_rotation_y(side * 0.35))
+                                    .with_scale(Vec3::new(reach / 1.5, span / 2.55, 0.5)),
+                            ),
+                        );
+                    }
+                    for tip in tips {
+                        parts.push(self.creature_limb(
+                            commands,
+                            &mat.stone_dark,
+                            shoulder,
+                            tip,
+                            0.045,
+                        ));
+                    }
+                }
+                parts.push(self.creature_part(
+                    commands,
+                    &m.flame_crystal,
+                    &mat.ember,
+                    Transform::from_xyz(0.0, 0.25, 0.0).with_scale(Vec3::new(0.55, 1.5, 0.55)),
+                ));
             }
             EnemyKind::IronGolem => {
-                let legs = commands
-                    .spawn((
-                        Mesh3d(self.lowpoly_meshes.cylinder_pedestal.clone()),
-                        MeshMaterial3d(self.lowpoly_materials.steel.clone()),
-                        Transform::from_xyz(0.0, 0.50, 0.0).with_scale(Vec3::new(1.25, 1.3, 1.15)),
-                    ))
-                    .id();
-                let torso = commands
-                    .spawn((
-                        Mesh3d(self.lowpoly_meshes.pillar_tall.clone()),
-                        MeshMaterial3d(self.lowpoly_materials.steel.clone()),
-                        Transform::from_xyz(0.0, 1.42, 0.0).with_scale(Vec3::new(1.8, 0.72, 1.3)),
-                    ))
-                    .id();
-                let core = commands
-                    .spawn((
-                        Mesh3d(self.lowpoly_meshes.orb.clone()),
-                        MeshMaterial3d(self.lowpoly_materials.crimson.clone()),
-                        Transform::from_xyz(0.0, 1.48, 0.0).with_scale(Vec3::splat(1.25)),
-                    ))
-                    .id();
-                let helm = commands
-                    .spawn((
-                        Mesh3d(self.lowpoly_meshes.portal_arch_bar.clone()),
-                        MeshMaterial3d(self.lowpoly_materials.dark_bronze.clone()),
-                        Transform::from_xyz(0.0, 2.20, 0.0).with_scale(Vec3::new(0.28, 0.85, 0.85)),
-                    ))
-                    .id();
-                commands
-                    .entity(root)
-                    .add_children(&[legs, torso, core, helm]);
+                // Hunched rusted hulk: head sunk between the shoulders, single glowing slit.
+                for side in [-1.0_f32, 1.0] {
+                    parts.push(
+                        self.creature_part(
+                            commands,
+                            &m.cylinder_pedestal,
+                            &mat.rust_iron,
+                            Transform::from_xyz(side * 0.28, 0.4, 0.0)
+                                .with_scale(Vec3::new(0.62, 1.05, 0.62)),
+                        ),
+                    );
+                    parts.push(self.creature_part(
+                        commands,
+                        &m.orb,
+                        &mat.rust_iron,
+                        Transform::from_xyz(side * 0.66, 1.92, 0.08).with_scale(Vec3::splat(2.0)),
+                    ));
+                    parts.push(self.creature_limb(
+                        commands,
+                        &mat.steel,
+                        Vec3::new(side * 0.78, 1.8, 0.12),
+                        Vec3::new(side * 0.9, 0.55, 0.32),
+                        0.3,
+                    ));
+                    parts.push(self.creature_part(
+                        commands,
+                        &m.orb,
+                        &mat.rust_iron,
+                        Transform::from_xyz(side * 0.9, 0.38, 0.36).with_scale(Vec3::splat(1.45)),
+                    ));
+                }
+                parts.push(
+                    self.creature_part(
+                        commands,
+                        &m.pillar_tall,
+                        &mat.steel,
+                        Transform::from_xyz(0.0, 1.45, 0.05)
+                            .with_rotation(Quat::from_rotation_x(0.28))
+                            .with_scale(Vec3::new(2.0, 0.78, 1.35)),
+                    ),
+                );
+                parts.push(self.creature_part(
+                    commands,
+                    &m.spark_cube,
+                    &mat.rust_iron,
+                    Transform::from_xyz(0.0, 1.98, 0.3).with_scale(Vec3::new(4.0, 4.4, 4.0)),
+                ));
+                parts.push(self.creature_limb(
+                    commands,
+                    &mat.eye_red,
+                    Vec3::new(0.0, 1.86, 0.49),
+                    Vec3::new(0.0, 2.1, 0.49),
+                    0.035,
+                ));
+                parts.push(self.creature_part(
+                    commands,
+                    &m.orb,
+                    &mat.eye_red,
+                    Transform::from_xyz(0.0, 1.45, 0.42).with_scale(Vec3::splat(0.55)),
+                ));
+                for x in [-0.12_f32, 0.0, 0.12] {
+                    parts.push(self.creature_limb(
+                        commands,
+                        &mat.rust_iron,
+                        Vec3::new(x, 1.22, 0.52),
+                        Vec3::new(x, 1.68, 0.5),
+                        0.04,
+                    ));
+                }
             }
             EnemyKind::SanctuaryBoss => {
-                let plinth = commands
-                    .spawn((
-                        Mesh3d(self.lowpoly_meshes.cylinder_pedestal.clone()),
-                        MeshMaterial3d(self.lowpoly_materials.dark_bronze.clone()),
-                        Transform::from_xyz(0.0, 0.52, 0.0).with_scale(Vec3::new(1.5, 1.4, 1.35)),
-                    ))
-                    .id();
-                let torso = commands
-                    .spawn((
-                        Mesh3d(self.lowpoly_meshes.pillar_tall.clone()),
-                        MeshMaterial3d(self.lowpoly_materials.leather.clone()),
-                        Transform::from_xyz(0.0, 1.62, 0.0).with_scale(Vec3::new(2.2, 0.92, 1.5)),
-                    ))
-                    .id();
-                let core = commands
-                    .spawn((
-                        Mesh3d(self.lowpoly_meshes.orb.clone()),
-                        MeshMaterial3d(self.lowpoly_materials.crimson.clone()),
-                        Transform::from_xyz(0.0, 1.68, 0.0).with_scale(Vec3::splat(1.55)),
-                    ))
-                    .id();
-                let left_pauldron = commands
-                    .spawn((
-                        Mesh3d(self.lowpoly_meshes.hood_cone.clone()),
-                        MeshMaterial3d(self.lowpoly_materials.dark_bronze.clone()),
-                        Transform::from_xyz(-0.78, 2.28, 0.0)
-                            .with_rotation(Quat::from_rotation_z(0.45))
-                            .with_scale(Vec3::splat(0.75)),
-                    ))
-                    .id();
-                let right_pauldron = commands
-                    .spawn((
-                        Mesh3d(self.lowpoly_meshes.hood_cone.clone()),
-                        MeshMaterial3d(self.lowpoly_materials.dark_bronze.clone()),
-                        Transform::from_xyz(0.78, 2.28, 0.0)
-                            .with_rotation(Quat::from_rotation_z(-0.45))
-                            .with_scale(Vec3::splat(0.75)),
-                    ))
-                    .id();
-                let crown = commands
-                    .spawn((
-                        Mesh3d(self.lowpoly_meshes.flame_crystal.clone()),
-                        MeshMaterial3d(self.lowpoly_materials.enemy_violet.clone()),
-                        Transform::from_xyz(0.0, 2.66, 0.0).with_scale(Vec3::new(1.2, 1.45, 1.2)),
-                    ))
-                    .id();
-                commands.entity(root).add_children(&[
-                    plinth,
-                    torso,
-                    core,
-                    left_pauldron,
-                    right_pauldron,
-                    crown,
-                ]);
+                // Antlered warden: bone mask with five eyes, open ribcage, clawed arms.
+                parts.push(self.creature_part(
+                    commands,
+                    &m.hood_cone,
+                    &mat.shadow_cloth,
+                    Transform::from_xyz(0.0, 1.25, 0.0).with_scale(Vec3::new(2.7, 3.3, 2.3)),
+                ));
+                parts.push(self.creature_part(
+                    commands,
+                    &m.pillar_tall,
+                    &mat.shadow_cloth,
+                    Transform::from_xyz(0.0, 2.05, 0.0).with_scale(Vec3::new(1.5, 0.55, 1.1)),
+                ));
+                parts.push(self.creature_part(
+                    commands,
+                    &m.orb,
+                    &mat.void_black,
+                    Transform::from_xyz(0.0, 2.0, 0.28).with_scale(Vec3::new(1.2, 1.3, 0.6)),
+                ));
+                parts.push(self.creature_part(
+                    commands,
+                    &m.orb,
+                    &mat.crimson,
+                    Transform::from_xyz(0.0, 2.0, 0.33).with_scale(Vec3::splat(0.5)),
+                ));
+                for k in 0..4 {
+                    let y = 1.72 + k as f32 * 0.14;
+                    parts.push(self.creature_limb(
+                        commands,
+                        &mat.bone,
+                        Vec3::new(-0.28, y, 0.38),
+                        Vec3::new(0.28, y + 0.03, 0.38),
+                        0.035,
+                    ));
+                }
+                parts.push(self.creature_part(
+                    commands,
+                    &m.orb,
+                    &mat.bone,
+                    Transform::from_xyz(0.0, 2.75, 0.12).with_scale(Vec3::new(1.15, 1.6, 0.95)),
+                ));
+                for (x, y) in [
+                    (-0.09, 2.85),
+                    (0.09, 2.85),
+                    (0.0, 2.97),
+                    (-0.12, 2.7),
+                    (0.12, 2.66),
+                ] {
+                    parts.push(self.creature_part(
+                        commands,
+                        &m.eye,
+                        &mat.eye_red,
+                        Transform::from_xyz(x, y, 0.36),
+                    ));
+                }
+                for side in [-1.0_f32, 1.0] {
+                    let base = Vec3::new(side * 0.12, 3.05, 0.05);
+                    let mid = Vec3::new(side * 0.55, 3.45, -0.05);
+                    parts.push(self.creature_limb(commands, &mat.bone, base, mid, 0.07));
+                    parts.push(self.creature_limb(
+                        commands,
+                        &mat.bone,
+                        mid,
+                        Vec3::new(side * 0.95, 3.75, -0.1),
+                        0.045,
+                    ));
+                    parts.push(self.creature_limb(
+                        commands,
+                        &mat.bone,
+                        mid,
+                        Vec3::new(side * 0.6, 3.85, 0.0),
+                        0.04,
+                    ));
+                    let shoulder = Vec3::new(side * 0.55, 2.25, 0.0);
+                    let elbow = Vec3::new(side * 0.9, 1.45, 0.2);
+                    let hand = Vec3::new(side * 0.95, 0.75, 0.35);
+                    parts.push(self.creature_limb(
+                        commands,
+                        &mat.shadow_cloth,
+                        shoulder,
+                        elbow,
+                        0.18,
+                    ));
+                    parts.push(self.creature_limb(commands, &mat.pale_skin, elbow, hand, 0.09));
+                    for f in 0..4 {
+                        let spread = (f as f32 - 1.5) * 0.06;
+                        parts.push(self.creature_limb(
+                            commands,
+                            &mat.bone,
+                            hand,
+                            hand + Vec3::new(spread, -0.32, 0.06),
+                            0.025,
+                        ));
+                    }
+                }
             }
         }
 
+        commands.entity(root).add_children(&parts);
         root
     }
 
@@ -1460,21 +1741,25 @@ fn sync_visual_mode_visibility(
     }
 }
 
-fn update_billboards(
+pub(crate) fn update_billboards(
     camera_query: Query<&GlobalTransform, With<PlayerCamera>>,
-    mut billboards: Query<(&GlobalTransform, &mut Transform), With<Billboard>>,
+    parent_query: Query<&GlobalTransform, (Without<Billboard>, Without<PlayerCamera>)>,
+    mut billboards: Query<(&GlobalTransform, &mut Transform, Option<&ChildOf>), With<Billboard>>,
 ) {
     let Ok(cam_gt) = camera_query.single() else {
         return;
     };
     let cam_pos = cam_gt.translation();
 
-    for (bb_gt, mut bb_transform) in &mut billboards {
+    for (bb_gt, mut bb_transform, child_of) in &mut billboards {
         let bb_pos = bb_gt.translation();
         let to_cam = Vec3::new(cam_pos.x - bb_pos.x, 0.0, cam_pos.z - bb_pos.z);
         if to_cam.length_squared() > 1e-4 {
-            let yaw = to_cam.x.atan2(to_cam.z);
-            bb_transform.rotation = Quat::from_rotation_y(yaw);
+            let world_yaw = Quat::from_rotation_y(to_cam.x.atan2(to_cam.z));
+            let parent_rot = child_of
+                .and_then(|c| parent_query.get(c.parent()).ok())
+                .map_or(Quat::IDENTITY, |gt| gt.rotation());
+            bb_transform.rotation = parent_rot.inverse() * world_yaw;
         }
     }
 }
@@ -1488,6 +1773,29 @@ fn flicker_torch_lights(time: Res<Time>, mut lights: Query<(&FlickerLight, &mut 
     }
 }
 
+fn pixel_sampler(repeat: bool) -> ImageSampler {
+    let address_mode = if repeat {
+        ImageAddressMode::Repeat
+    } else {
+        ImageAddressMode::ClampToEdge
+    };
+    ImageSampler::Descriptor(ImageSamplerDescriptor {
+        address_mode_u: address_mode,
+        address_mode_v: address_mode,
+        mag_filter: ImageFilterMode::Nearest,
+        min_filter: ImageFilterMode::Nearest,
+        mipmap_filter: ImageFilterMode::Nearest,
+        ..default()
+    })
+}
+
+fn override_exists(override_path: &str) -> bool {
+    Path::new(override_path).exists()
+        || Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(override_path)
+            .exists()
+}
+
 fn load_or_generate_texture(
     asset_server: &AssetServer,
     images: &mut Assets<Image>,
@@ -1495,26 +1803,20 @@ fn load_or_generate_texture(
     generator: impl FnOnce() -> Image,
     repeat: bool,
 ) -> Handle<Image> {
-    if Path::new(override_path).exists() {
+    let manifest_override = Path::new(env!("CARGO_MANIFEST_DIR")).join(override_path);
+    if Path::new(override_path).exists() || manifest_override.exists() {
         let relative = override_path
             .strip_prefix("assets/")
             .unwrap_or(override_path);
-        return asset_server.load(relative.to_string());
+        return asset_server
+            .load_builder()
+            .with_settings(move |settings: &mut ImageLoaderSettings| {
+                settings.sampler = pixel_sampler(repeat);
+            })
+            .load(relative.to_string());
     }
     let mut img = generator();
-    let address_mode = if repeat {
-        ImageAddressMode::Repeat
-    } else {
-        ImageAddressMode::ClampToEdge
-    };
-    img.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
-        address_mode_u: address_mode,
-        address_mode_v: address_mode,
-        mag_filter: ImageFilterMode::Nearest,
-        min_filter: ImageFilterMode::Nearest,
-        mipmap_filter: ImageFilterMode::Nearest,
-        ..default()
-    });
+    img.sampler = pixel_sampler(repeat);
     images.add(img)
 }
 
@@ -1555,12 +1857,13 @@ fn prop_sprite_size(kind: PropVisualKind) -> Vec2 {
     }
 }
 
-fn enemy_sprite_size(kind: EnemyKind) -> Vec2 {
+pub(crate) fn enemy_sprite_size(kind: EnemyKind) -> Vec2 {
     match kind {
-        EnemyKind::Acolyte => Vec2::new(1.15, 1.95),
-        EnemyKind::GargoyleWisp => Vec2::new(1.15, 1.35),
-        EnemyKind::IronGolem => Vec2::new(1.65, 2.45),
-        EnemyKind::SanctuaryBoss => Vec2::new(2.2, 3.0),
+        // Taller than the player: the cultists loom over you.
+        EnemyKind::Acolyte => Vec2::new(1.1, 2.2),
+        EnemyKind::GargoyleWisp => Vec2::new(1.5, 1.5),
+        EnemyKind::IronGolem => Vec2::new(1.8, 2.7),
+        EnemyKind::SanctuaryBoss => Vec2::new(2.45, 3.5),
     }
 }
 
@@ -1810,61 +2113,525 @@ fn generate_prop_sprite(kind: PropVisualKind) -> Image {
     new_rgba_image(size, size, data)
 }
 
-fn generate_enemy_sprite(kind: EnemyKind) -> Image {
-    let size = 32_u32;
-    let mut data = vec![0_u8; (size * size * 4) as usize];
+/// Small RGBA pixel canvas with a parallel emissive mask, used for creature sprites.
+struct Canvas {
+    w: i32,
+    h: i32,
+    px: Vec<[u8; 4]>,
+    glow: Vec<[u8; 4]>,
+}
 
-    match kind {
-        EnemyKind::Acolyte => {
-            // Hooded dark violet cultist with glowing eyes and arcane chest rune
-            fill_rect(&mut data, size, 9, 13, 22, 30, [56, 30, 74, 255]);
-            fill_rect(&mut data, size, 11, 14, 20, 29, [78, 42, 102, 255]);
-            fill_rect(&mut data, size, 13, 16, 18, 21, [195, 95, 255, 255]);
-            fill_rect(&mut data, size, 11, 4, 20, 13, [46, 24, 62, 255]);
-            fill_rect(&mut data, size, 13, 7, 18, 11, [22, 12, 28, 255]);
-            put_px(&mut data, size, 14, 9, [235, 120, 255, 255]);
-            put_px(&mut data, size, 17, 9, [235, 120, 255, 255]);
-        }
-        EnemyKind::GargoyleWisp => {
-            // Winged flaming gargoyle-wisp silhouette
-            fill_rect(&mut data, size, 3, 8, 10, 17, [82, 78, 92, 255]);
-            fill_rect(&mut data, size, 21, 8, 28, 17, [82, 78, 92, 255]);
-            fill_rect(&mut data, size, 11, 9, 20, 22, [225, 76, 22, 255]);
-            fill_rect(&mut data, size, 13, 7, 18, 19, [255, 165, 42, 255]);
-            fill_rect(&mut data, size, 14, 11, 17, 15, [255, 240, 155, 255]);
-            put_px(&mut data, size, 13, 9, [255, 255, 220, 255]);
-            put_px(&mut data, size, 18, 9, [255, 255, 220, 255]);
-        }
-        EnemyKind::IronGolem => {
-            // Hulking iron/bronze construct with glowing crimson core
-            fill_rect(&mut data, size, 7, 22, 13, 30, [92, 98, 110, 255]);
-            fill_rect(&mut data, size, 18, 22, 24, 30, [92, 98, 110, 255]);
-            fill_rect(&mut data, size, 5, 9, 26, 22, [118, 124, 138, 255]);
-            fill_rect(&mut data, size, 8, 10, 23, 20, [146, 152, 166, 255]);
-            fill_rect(&mut data, size, 12, 12, 19, 18, [220, 48, 42, 255]);
-            fill_rect(&mut data, size, 14, 14, 17, 16, [255, 195, 90, 255]);
-            fill_rect(&mut data, size, 11, 3, 20, 9, [145, 104, 48, 255]);
-            put_px(&mut data, size, 13, 6, [255, 75, 60, 255]);
-            put_px(&mut data, size, 18, 6, [255, 75, 60, 255]);
-        }
-        EnemyKind::SanctuaryBoss => {
-            // Towering horned obsidian-gold arch-warlock with glowing crown & crimson-violet core
-            fill_rect(&mut data, size, 6, 10, 25, 30, [36, 24, 48, 255]);
-            fill_rect(&mut data, size, 9, 11, 22, 29, [62, 34, 78, 255]);
-            fill_rect(&mut data, size, 3, 9, 8, 16, [156, 112, 46, 255]);
-            fill_rect(&mut data, size, 23, 9, 28, 16, [156, 112, 46, 255]);
-            fill_rect(&mut data, size, 12, 13, 19, 20, [215, 42, 58, 255]);
-            fill_rect(&mut data, size, 14, 15, 17, 18, [255, 205, 95, 255]);
-            // Horned crown
-            fill_rect(&mut data, size, 9, 1, 11, 6, [215, 165, 58, 255]);
-            fill_rect(&mut data, size, 20, 1, 22, 6, [215, 165, 58, 255]);
-            fill_rect(&mut data, size, 11, 3, 20, 10, [48, 28, 62, 255]);
-            put_px(&mut data, size, 13, 7, [255, 90, 80, 255]);
-            put_px(&mut data, size, 18, 7, [255, 90, 80, 255]);
+impl Canvas {
+    fn new(w: u32, h: u32) -> Self {
+        let n = (w * h) as usize;
+        Self {
+            w: w as i32,
+            h: h as i32,
+            px: vec![[0, 0, 0, 0]; n],
+            glow: vec![[0, 0, 0, 255]; n],
         }
     }
 
-    new_rgba_image(size, size, data)
+    fn idx(&self, x: i32, y: i32) -> Option<usize> {
+        (x >= 0 && y >= 0 && x < self.w && y < self.h).then(|| (y * self.w + x) as usize)
+    }
+
+    fn set(&mut self, x: i32, y: i32, c: [u8; 3]) {
+        if let Some(i) = self.idx(x, y) {
+            self.px[i] = [c[0], c[1], c[2], 255];
+            self.glow[i] = [0, 0, 0, 255];
+        }
+    }
+
+    /// Paints a self-illuminated pixel (visible in the dark).
+    fn glow(&mut self, x: i32, y: i32, c: [u8; 3]) {
+        if let Some(i) = self.idx(x, y) {
+            self.px[i] = [c[0], c[1], c[2], 255];
+            self.glow[i] = [c[0], c[1], c[2], 255];
+        }
+    }
+
+    fn clear(&mut self, x: i32, y: i32) {
+        if let Some(i) = self.idx(x, y) {
+            self.px[i] = [0, 0, 0, 0];
+            self.glow[i] = [0, 0, 0, 255];
+        }
+    }
+
+    fn opaque(&self, x: i32, y: i32) -> bool {
+        self.idx(x, y).is_some_and(|i| self.px[i][3] > 0)
+    }
+
+    fn ellipse(&mut self, cx: f32, cy: f32, rx: f32, ry: f32, c: [u8; 3]) {
+        self.ellipse_with(cx, cy, rx, ry, |cv, x, y| cv.set(x, y, c));
+    }
+
+    fn glow_ellipse(&mut self, cx: f32, cy: f32, rx: f32, ry: f32, c: [u8; 3]) {
+        self.ellipse_with(cx, cy, rx, ry, |cv, x, y| cv.glow(x, y, c));
+    }
+
+    fn clear_ellipse(&mut self, cx: f32, cy: f32, rx: f32, ry: f32) {
+        self.ellipse_with(cx, cy, rx, ry, |cv, x, y| cv.clear(x, y));
+    }
+
+    fn ellipse_with(
+        &mut self,
+        cx: f32,
+        cy: f32,
+        rx: f32,
+        ry: f32,
+        mut f: impl FnMut(&mut Self, i32, i32),
+    ) {
+        let (x0, x1) = ((cx - rx).floor() as i32, (cx + rx).ceil() as i32);
+        let (y0, y1) = ((cy - ry).floor() as i32, (cy + ry).ceil() as i32);
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                let dx = (x as f32 + 0.5 - cx) / rx.max(0.1);
+                let dy = (y as f32 + 0.5 - cy) / ry.max(0.1);
+                if dx * dx + dy * dy <= 1.0 {
+                    f(self, x, y);
+                }
+            }
+        }
+    }
+
+    /// Even-odd scanline fill of a closed polygon.
+    fn poly(&mut self, pts: &[(f32, f32)], c: [u8; 3]) {
+        if pts.len() < 3 {
+            return;
+        }
+        let y_min = pts.iter().map(|p| p.1).fold(f32::MAX, f32::min).floor() as i32;
+        let y_max = pts.iter().map(|p| p.1).fold(f32::MIN, f32::max).ceil() as i32;
+        for y in y_min..=y_max {
+            let sy = y as f32 + 0.5;
+            let mut xs = Vec::new();
+            for i in 0..pts.len() {
+                let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+                if (a.1 <= sy && b.1 > sy) || (b.1 <= sy && a.1 > sy) {
+                    xs.push(a.0 + (sy - a.1) / (b.1 - a.1) * (b.0 - a.0));
+                }
+            }
+            xs.sort_by(f32::total_cmp);
+            for pair in xs.chunks(2) {
+                if let [l, r] = pair {
+                    for x in (l - 0.5).round() as i32..(r - 0.5).round() as i32 + 1 {
+                        if (x as f32 + 0.5) >= *l && (x as f32 + 0.5) <= *r {
+                            self.set(x, y, c);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Thick line from `a` to `b`, tapering from `w0` to `w1` pixels.
+    fn line(&mut self, a: (f32, f32), b: (f32, f32), w0: f32, w1: f32, c: [u8; 3]) {
+        self.line_with(a, b, w0, w1, |cv, x, y| cv.set(x, y, c));
+    }
+
+    fn glow_line(&mut self, a: (f32, f32), b: (f32, f32), w: f32, c: [u8; 3]) {
+        self.line_with(a, b, w, w, |cv, x, y| cv.glow(x, y, c));
+    }
+
+    fn line_with(
+        &mut self,
+        a: (f32, f32),
+        b: (f32, f32),
+        w0: f32,
+        w1: f32,
+        mut f: impl FnMut(&mut Self, i32, i32),
+    ) {
+        let len = ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt();
+        let steps = (len * 3.0).ceil().max(1.0) as i32;
+        for s in 0..=steps {
+            let t = s as f32 / steps as f32;
+            let (x, y) = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
+            let r = (w0 + (w1 - w0) * t) * 0.5;
+            if r <= 0.5 {
+                f(self, x.floor() as i32, y.floor() as i32);
+            } else {
+                for py in (y - r).floor() as i32..=(y + r).floor() as i32 {
+                    for px in (x - r).floor() as i32..=(x + r).floor() as i32 {
+                        let dx = px as f32 + 0.5 - x;
+                        let dy = py as f32 + 0.5 - y;
+                        if dx * dx + dy * dy <= r * r {
+                            f(self, px, py);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Darkens/lightens non-glowing pixels by hashed grime and a vertical light gradient.
+    fn weather(&mut self, seed: u32, grime: f32, top_dark: f32) {
+        for y in 0..self.h {
+            for x in 0..self.w {
+                let i = (y * self.w + x) as usize;
+                if self.px[i][3] == 0
+                    || self.glow[i][0] > 0
+                    || self.glow[i][1] > 0
+                    || self.glow[i][2] > 0
+                {
+                    continue;
+                }
+                let n = (hash_px(x as u32, y as u32, seed) % 1000) as f32 / 1000.0;
+                let grad = 1.0 - top_dark * (1.0 - y as f32 / self.h as f32);
+                let k = grad * (1.0 - grime * 0.5 + grime * n);
+                for ch in 0..3 {
+                    self.px[i][ch] = (self.px[i][ch] as f32 * k).clamp(0.0, 255.0) as u8;
+                }
+            }
+        }
+    }
+
+    /// Adds a near-black 1 px outline around the silhouette for a crisp, menacing read.
+    fn outline(&mut self, c: [u8; 3]) {
+        let mut edge = Vec::new();
+        for y in 0..self.h {
+            for x in 0..self.w {
+                if !self.opaque(x, y)
+                    && [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                        .iter()
+                        .any(|(dx, dy)| self.opaque(x + dx, y + dy))
+                {
+                    edge.push((x, y));
+                }
+            }
+        }
+        for (x, y) in edge {
+            self.set(x, y, c);
+        }
+    }
+
+    fn into_images(self) -> (Image, Image) {
+        let (w, h) = (self.w as u32, self.h as u32);
+        let px = self.px.into_iter().flatten().collect();
+        let glow = self.glow.into_iter().flatten().collect();
+        (new_rgba_image(w, h, px), new_rgba_image(w, h, glow))
+    }
+}
+
+/// Pixel dimensions of each procedural creature sprite (aspect matches `enemy_sprite_size`).
+const fn enemy_sprite_pixels(kind: EnemyKind) -> (u32, u32) {
+    match kind {
+        EnemyKind::Acolyte => (26, 52),
+        EnemyKind::GargoyleWisp => (44, 44),
+        EnemyKind::IronGolem => (36, 54),
+        EnemyKind::SanctuaryBoss => (42, 60),
+    }
+}
+
+/// Generates the albedo sprite and its emissive mask (only eyes, maws and cores glow).
+fn generate_enemy_sprite(kind: EnemyKind) -> (Image, Image) {
+    let (w, h) = enemy_sprite_pixels(kind);
+    let mut c = Canvas::new(w, h);
+    match kind {
+        EnemyKind::Acolyte => draw_acolyte(&mut c),
+        EnemyKind::GargoyleWisp => draw_gargoyle_wisp(&mut c),
+        EnemyKind::IronGolem => draw_iron_golem(&mut c),
+        EnemyKind::SanctuaryBoss => draw_sanctuary_boss(&mut c),
+    }
+    c.into_images()
+}
+
+/// Gaunt, too-tall hooded cultist: faceless hood, mismatched pinprick eyes, arms past the knees.
+fn draw_acolyte(c: &mut Canvas) {
+    let robe = [30, 20, 36];
+    let robe_hi = [48, 34, 58];
+    let skin = [128, 132, 112];
+    let void = [4, 2, 6];
+
+    // Robe body, slightly hunched forward.
+    c.poly(
+        &[(8.0, 14.0), (18.0, 14.0), (22.0, 46.0), (4.0, 46.0)],
+        robe,
+    );
+    c.poly(
+        &[(11.0, 16.0), (15.0, 16.0), (16.0, 44.0), (10.0, 44.0)],
+        robe_hi,
+    );
+    // Long sleeved arms hang in front of the robe, almost to the hem.
+    let sleeve = [40, 27, 48];
+    c.line((7.5, 16.0), (3.0, 39.0), 3.5, 2.5, sleeve);
+    c.line((18.5, 16.0), (23.0, 39.0), 3.5, 2.5, sleeve);
+    // Tattered hem.
+    for x in 4..23 {
+        let len = 1 + (hash_px(x as u32, 7, 31) % 6) as i32;
+        let taper = if x % 3 == 0 { 0 } else { 1 };
+        c.line(
+            (x as f32 + 0.5, 46.0),
+            (x as f32 + 0.5 - 0.6, (46 + len - taper) as f32),
+            1.0,
+            1.0,
+            robe,
+        );
+    }
+    // Hood with pointed tip.
+    c.ellipse(13.0, 10.0, 6.5, 7.5, robe);
+    c.poly(&[(9.0, 6.0), (17.0, 6.0), (15.5, 0.0)], robe);
+    c.ellipse(13.4, 12.0, 4.0, 5.0, void);
+    // Mismatched pinprick eyes: one slightly lower and smaller.
+    c.glow(11, 11, [236, 226, 255]);
+    c.glow(12, 11, [150, 120, 190]);
+    c.glow(15, 12, [236, 226, 255]);
+    // Elongated fingers.
+    for (hx, dir) in [(3.5_f32, -1.0_f32), (22.5, 1.0)] {
+        for f in 0..3 {
+            let off = f as f32 - 1.0;
+            c.line(
+                (hx + off * 0.8, 39.0),
+                (hx + off * 1.4 + dir * 0.6, 45.5 + (f % 2) as f32),
+                1.0,
+                1.0,
+                skin,
+            );
+        }
+    }
+    // Faint branded rune on the chest.
+    c.glow_line((11.0, 23.0), (13.0, 27.0), 1.0, [110, 36, 150]);
+    c.glow_line((15.0, 23.0), (13.0, 27.0), 1.0, [110, 36, 150]);
+    c.weather(11, 0.35, 0.45);
+    c.outline([8, 4, 10]);
+}
+
+/// Cracked stone gargoyle skull with gaping burning maw and torn bat wings.
+fn draw_gargoyle_wisp(c: &mut Canvas) {
+    let stone = [86, 80, 88];
+    let stone_dark = [52, 48, 56];
+    let membrane = [40, 30, 36];
+    let ember = [255, 120, 30];
+    let ember_hot = [255, 214, 120];
+
+    // Wings: bones fanning out from the shoulders with ragged membranes between.
+    for side in [-1.0_f32, 1.0] {
+        let sx = 22.0 + side * 6.0;
+        let tips = [
+            (22.0 + side * 21.0, 4.0),
+            (22.0 + side * 21.5, 15.0),
+            (22.0 + side * 18.0, 25.0),
+        ];
+        let mut prev = (sx, 17.0);
+        for (i, tip) in tips.iter().enumerate() {
+            c.poly(&[(sx, 17.0), prev, *tip], membrane);
+            if i == 0 {
+                c.poly(&[(sx, 14.0), (sx, 20.0), *tip], membrane);
+            }
+            prev = *tip;
+        }
+        c.poly(&[(sx, 17.0), tips[2], (22.0 + side * 9.0, 26.0)], membrane);
+        // Scalloped, torn trailing edge.
+        for k in 0..4 {
+            let fx = 22.0 + side * (9.0 + k as f32 * 3.4);
+            c.clear_ellipse(fx, 27.5 - k as f32 * 2.2, 2.0, 2.6);
+        }
+        for k in 0..6 {
+            let hx = (22.0 + side * (11.0 + (hash_px(k, side as u32, 5) % 9) as f32)) as i32;
+            let hy = 9 + (hash_px(k, 3, 9) % 13) as i32;
+            c.clear(hx, hy);
+        }
+        for tip in tips {
+            c.line((sx, 16.0), tip, 1.6, 0.8, stone_dark);
+        }
+        // Horns.
+        c.line(
+            (22.0 + side * 6.0, 13.0),
+            (22.0 + side * 9.0, 1.0),
+            2.5,
+            0.8,
+            stone_dark,
+        );
+    }
+    // Skull.
+    c.ellipse(22.0, 19.0, 8.5, 9.0, stone);
+    c.ellipse(22.0, 26.5, 6.5, 4.5, stone);
+    // Hollow eye sockets with fire deep inside.
+    for ex in [18.0, 26.0] {
+        c.ellipse(ex, 17.5, 2.6, 2.4, [6, 3, 3]);
+        c.glow_ellipse(ex, 18.0, 1.1, 1.0, ember_hot);
+    }
+    // Gaping maw with burning throat and fangs.
+    c.ellipse(22.0, 26.5, 5.0, 4.0, [10, 3, 2]);
+    c.glow_ellipse(22.0, 27.5, 3.2, 2.4, ember);
+    c.glow_ellipse(22.0, 27.8, 1.6, 1.2, ember_hot);
+    for fx in [18, 20, 24, 26] {
+        c.set(fx, 23, [214, 204, 180]);
+        c.set(fx, 24, [190, 180, 160]);
+    }
+    for fx in [19, 22, 25] {
+        c.set(fx, 30, [214, 204, 180]);
+        c.set(fx, 29, [190, 180, 160]);
+    }
+    // Glowing cracks across the skull.
+    c.glow_line((15.0, 13.0), (18.0, 15.0), 1.0, [200, 70, 20]);
+    c.glow_line((27.0, 11.0), (25.0, 14.0), 1.0, [200, 70, 20]);
+    // Dripping flame tail.
+    for (i, x) in [20.0_f32, 22.0, 24.0].iter().enumerate() {
+        let len = 7.0 + i as f32 * 2.0 - (i as f32 - 1.0).abs() * 3.0;
+        c.glow_line(
+            (*x, 31.0),
+            (*x + (i as f32 - 1.0) * 1.5, 31.0 + len),
+            1.0,
+            ember,
+        );
+    }
+    c.weather(23, 0.45, 0.25);
+    c.outline([10, 6, 8]);
+}
+
+/// Hunched rusted iron hulk with a sunken head, a single glowing slit and a caged heart.
+fn draw_iron_golem(c: &mut Canvas) {
+    let iron = [64, 62, 70];
+    let iron_hi = [96, 94, 104];
+    let rust = [98, 52, 30];
+    let dark = [20, 18, 22];
+
+    // Stumpy legs.
+    c.poly(
+        &[(11.0, 40.0), (16.0, 40.0), (16.5, 53.0), (10.0, 53.0)],
+        iron,
+    );
+    c.poly(
+        &[(20.0, 40.0), (25.0, 40.0), (26.0, 53.0), (19.5, 53.0)],
+        iron,
+    );
+    // Massive arms reaching the floor.
+    c.line((6.0, 20.0), (3.5, 44.0), 7.0, 5.5, iron);
+    c.line((30.0, 20.0), (32.5, 44.0), 7.0, 5.5, iron);
+    c.ellipse(4.0, 47.5, 4.5, 4.0, iron_hi);
+    c.ellipse(32.0, 47.5, 4.5, 4.0, iron_hi);
+    // Torso and hulking shoulders.
+    c.poly(
+        &[(7.0, 15.0), (29.0, 15.0), (25.0, 41.0), (11.0, 41.0)],
+        iron,
+    );
+    c.ellipse(8.0, 18.0, 7.5, 6.5, iron_hi);
+    c.ellipse(28.0, 18.0, 7.5, 6.5, iron_hi);
+    // Head sunk between the shoulders.
+    c.poly(
+        &[(14.0, 9.0), (22.0, 9.0), (23.0, 20.0), (13.0, 20.0)],
+        iron,
+    );
+    c.line((18.0, 11.0), (18.0, 18.5), 1.0, 1.0, [40, 6, 4]);
+    c.glow_line((18.0, 11.5), (18.0, 17.5), 1.0, [255, 52, 24]);
+    // Caged heart.
+    c.ellipse(18.0, 29.0, 5.0, 5.0, dark);
+    c.glow_ellipse(18.0, 29.5, 2.6, 2.6, [150, 22, 14]);
+    c.glow(18, 29, [255, 96, 60]);
+    for bx in [15, 18, 21] {
+        c.line(
+            (bx as f32 + 0.5, 23.5),
+            (bx as f32 + 0.5, 34.5),
+            1.0,
+            1.0,
+            iron_hi,
+        );
+    }
+    // Rivets and rust streaks.
+    for (rx, ry) in [(6, 16), (10, 15), (26, 15), (30, 16), (12, 37), (24, 37)] {
+        c.set(rx, ry, [140, 136, 146]);
+    }
+    for k in 0..9 {
+        let x = 9 + (hash_px(k, 1, 77) % 18) as i32;
+        let y0 = 18 + (hash_px(k, 2, 77) % 16) as i32;
+        let len = 2 + (hash_px(k, 3, 77) % 6) as i32;
+        c.line(
+            (x as f32 + 0.5, y0 as f32),
+            (x as f32 + 0.5, (y0 + len) as f32),
+            1.0,
+            1.0,
+            rust,
+        );
+    }
+    c.weather(37, 0.4, 0.35);
+    c.outline([8, 6, 8]);
+}
+
+/// Towering antlered warden: bone mask with five eyes, open ribcage around a burning core.
+fn draw_sanctuary_boss(c: &mut Canvas) {
+    let robe = [28, 16, 34];
+    let robe_hi = [46, 28, 52];
+    let bone = [188, 178, 154];
+    let bone_dark = [120, 110, 92];
+    let trim = [112, 82, 36];
+
+    // Antlers.
+    for side in [-1.0_f32, 1.0] {
+        let base = (21.0 + side * 4.0, 9.0);
+        let tip = (21.0 + side * 16.0, 0.5);
+        c.line(base, tip, 2.2, 0.8, bone_dark);
+        c.line(
+            (21.0 + side * 9.0, 5.5),
+            (21.0 + side * 10.0, 0.0),
+            1.5,
+            0.6,
+            bone_dark,
+        );
+        c.line(
+            (21.0 + side * 13.0, 3.0),
+            (21.0 + side * 18.5, 4.5),
+            1.2,
+            0.6,
+            bone_dark,
+        );
+    }
+    // Long clawed arms.
+    for side in [-1.0_f32, 1.0] {
+        let hand = (21.0 + side * 19.0, 49.0);
+        c.line((21.0 + side * 10.0, 23.0), hand, 4.0, 2.5, robe);
+        for f in 0..4 {
+            let spread = (f as f32 - 1.5) * 1.2;
+            c.line(
+                hand,
+                (hand.0 + spread + side * 0.8, hand.1 + 5.5 - (f % 2) as f32),
+                1.0,
+                1.0,
+                bone,
+            );
+        }
+    }
+    // Robe with tattered hem and dull gold trim.
+    c.poly(
+        &[(11.0, 21.0), (31.0, 21.0), (39.0, 56.0), (3.0, 56.0)],
+        robe,
+    );
+    c.poly(
+        &[(17.0, 24.0), (25.0, 24.0), (27.0, 54.0), (15.0, 54.0)],
+        robe_hi,
+    );
+    c.line((11.0, 21.5), (3.5, 55.5), 1.0, 1.0, trim);
+    c.line((31.0, 21.5), (38.5, 55.5), 1.0, 1.0, trim);
+    for x in 3..40 {
+        let len = 1 + (hash_px(x as u32, 9, 53) % 5) as i32;
+        c.line(
+            (x as f32 + 0.5, 56.0),
+            (x as f32 + 0.5, (56 + len) as f32),
+            1.0,
+            1.0,
+            robe,
+        );
+    }
+    // Open ribcage around a burning core.
+    c.ellipse(21.0, 31.5, 7.0, 6.5, [8, 3, 6]);
+    c.glow_ellipse(21.0, 31.5, 3.2, 3.2, [190, 20, 40]);
+    c.glow_ellipse(21.0, 31.5, 1.5, 1.5, [255, 150, 120]);
+    for k in 0..4 {
+        let y = 26.5 + k as f32 * 3.0;
+        c.line((15.0, y), (19.0, y + 1.2), 1.0, 1.0, bone);
+        c.line((27.0, y), (23.0, y + 1.2), 1.0, 1.0, bone);
+    }
+    c.line((21.0, 25.0), (21.0, 38.0), 1.0, 1.0, bone_dark);
+    // Bone mask with five uneven eyes and a black slit mouth.
+    c.ellipse(21.0, 13.0, 7.0, 9.0, bone);
+    c.ellipse(21.0, 16.0, 5.0, 5.0, [168, 158, 136]);
+    for (ex, ey) in [(18, 10), (24, 10), (21, 7), (17, 14), (25, 15)] {
+        c.set(ex - 1, ey, [30, 8, 10]);
+        c.set(ex + 1, ey, [30, 8, 10]);
+        c.glow(ex, ey, [255, 64, 84]);
+    }
+    c.line((21.0, 17.5), (21.0, 21.5), 1.0, 1.0, [6, 2, 4]);
+    c.weather(53, 0.3, 0.4);
+    c.outline([6, 3, 8]);
 }
 
 fn generate_projectile_sprite(kind: ProjectileVisualKind) -> Image {
@@ -2010,4 +2777,64 @@ fn generate_weapon_hud_sprite(weapon: WeaponId) -> Image {
     }
 
     new_rgba_image(size, size, data)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn creature_sprites_are_dark_silhouettes_with_glowing_eyes_only() {
+        for kind in EnemyKind::ALL {
+            let (albedo, mask) = generate_enemy_sprite(kind);
+            let (w, h) = enemy_sprite_pixels(kind);
+            let size = enemy_sprite_size(kind);
+            assert!(
+                ((w as f32 / h as f32) - size.x / size.y).abs() < 0.05,
+                "{kind:?} sprite pixels distorted"
+            );
+            let albedo = albedo.data.unwrap_or_default();
+            let mask = mask.data.unwrap_or_default();
+            assert_eq!(albedo.len(), (w * h * 4) as usize);
+            assert_eq!(mask.len(), albedo.len());
+
+            let mut opaque = 0;
+            let mut glowing = 0;
+            for (px, gl) in albedo.chunks_exact(4).zip(mask.chunks_exact(4)) {
+                let lit = gl[0] > 0 || gl[1] > 0 || gl[2] > 0;
+                if px[3] > 0 {
+                    opaque += 1;
+                }
+                if lit {
+                    glowing += 1;
+                    assert!(px[3] > 0, "{kind:?} glows outside its silhouette");
+                }
+            }
+            assert!(
+                opaque > (w * h) as usize / 5,
+                "{kind:?} silhouette too thin"
+            );
+            assert!(glowing > 0, "{kind:?} has no glowing eyes");
+            assert!(
+                glowing * 8 < opaque,
+                "{kind:?} glows too much ({glowing}/{opaque})"
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "writes preview images for manual inspection"]
+    fn dump_creature_sprites() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/sprite_preview");
+        std::fs::create_dir_all(&dir).ok();
+        for kind in EnemyKind::ALL {
+            let (albedo, mask) = generate_enemy_sprite(kind);
+            let (w, h) = enemy_sprite_pixels(kind);
+            for (name, img) in [("albedo", albedo), ("glow", mask)] {
+                let mut bytes = format!("{w} {h}\n").into_bytes();
+                bytes.extend(img.data.unwrap_or_default());
+                std::fs::write(dir.join(format!("{}_{name}.raw", kind.key())), bytes).ok();
+            }
+        }
+    }
 }

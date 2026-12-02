@@ -5,16 +5,16 @@ use std::path::{Path, PathBuf};
 use bevy::prelude::*;
 
 use crate::domain::collision::CollisionWorld;
-use crate::domain::combat::ManaPoolKind;
-use crate::domain::enemy::enemy_spec;
+use crate::domain::combat::{HealthPool, ManaPoolKind};
 use crate::domain::level::{PropSpawnDef, PropVisualKind, RoomDefinition};
 use crate::domain::progression::CampaignProgress;
+use crate::domain::roguelite::RunState;
 use crate::game::combat::{CombatTarget, ManaPickup, WingSealPickup};
 use crate::game::enemy::EnemyAgent;
 use crate::game::player::{PlayerCamera, PlayerMotor};
 use crate::game::state::{
     ActiveRoom, BossHudState, CampaignProgressRes, CombatFeedbackState, InteractionHint,
-    PortalNotice, RoomScoped, RoomTransitionRequest, StartupPhase, VisualMode,
+    PortalNotice, RoomScoped, RoomTransitionRequest, RunStateRes, StartupPhase, VisualMode,
 };
 use crate::game::visuals::{create_tiled_cuboid_mesh, FlickerLight, VisualRegistry};
 
@@ -24,7 +24,7 @@ pub struct LevelPlugin;
 impl Plugin for LevelPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, load_sanctuary_hub.in_set(StartupPhase::Level))
-            .add_systems(Update, process_room_transition);
+            .add_systems(PreUpdate, process_room_transition);
     }
 }
 
@@ -51,6 +51,7 @@ fn load_sanctuary_hub(
     registry: Res<VisualRegistry>,
     visual_mode: Res<VisualMode>,
     progress: Res<CampaignProgressRes>,
+    run_state: Res<RunStateRes>,
     mut boss_hud: ResMut<BossHudState>,
     existing_room_entities: Query<Entity, With<RoomScoped>>,
 ) {
@@ -62,6 +63,7 @@ fn load_sanctuary_hub(
         &registry,
         *visual_mode,
         &progress.0,
+        &run_state.0,
         &mut boss_hud,
         &existing_room_entities,
     );
@@ -75,6 +77,7 @@ fn process_room_transition(
     registry: Res<VisualRegistry>,
     visual_mode: Res<VisualMode>,
     progress: Res<CampaignProgressRes>,
+    run_state: Res<RunStateRes>,
     mut boss_hud: ResMut<BossHudState>,
     mut transition: ResMut<RoomTransitionRequest>,
     mut hint: ResMut<InteractionHint>,
@@ -96,6 +99,7 @@ fn process_room_transition(
         &registry,
         *visual_mode,
         &progress.0,
+        &run_state.0,
         &mut boss_hud,
         &existing_room_entities,
     ) else {
@@ -126,6 +130,10 @@ fn process_room_transition(
     hint.0 = None;
     notice.text = None;
     notice.remaining_secs = 0.0;
+    feedback.camera_trauma = 0.0;
+    feedback.damage_flash_timer = 0.0;
+    feedback.muzzle_flash_timer = 0.0;
+    feedback.hitmarker_timer = 0.0;
     feedback.combat_notice = None;
     feedback.combat_notice_timer = 0.0;
 }
@@ -139,6 +147,7 @@ fn spawn_room_contents(
     registry: &VisualRegistry,
     visual_mode: VisualMode,
     progress: &CampaignProgress,
+    run_state: &RunState,
     boss_hud: &mut BossHudState,
     existing_room_entities: &Query<Entity, With<RoomScoped>>,
 ) -> Option<RoomDefinition> {
@@ -221,50 +230,64 @@ fn spawn_room_contents(
         }
     }
 
+    let hp_scale = if run_state.active {
+        run_state
+            .current_spec()
+            .map_or(1.0, |stage| stage.enemy_hp_scale)
+    } else {
+        1.0
+    };
+
     for (idx, enemy_def) in definition.enemies.iter().enumerate() {
         let entity = registry.spawn_dual_enemy(commands, enemy_def, visual_mode);
         let pos = Vec3::from_array(enemy_def.position);
         let strafe_sign = if idx.is_multiple_of(2) { 1.0 } else { -1.0 };
-        commands.entity(entity).insert((
-            CombatTarget::new_enemy(enemy_def.kind, pos),
-            EnemyAgent::new(enemy_def.kind, strafe_sign),
-        ));
+        let mut target = CombatTarget::new_enemy(enemy_def.kind, pos);
+        if (hp_scale - 1.0).abs() > 1e-3 {
+            let scaled_hp = ((target.health.max as f32) * hp_scale).round().max(1.0) as i32;
+            target.health = HealthPool::new(scaled_hp);
+        }
+        let max_hp = target.health.max;
+        commands
+            .entity(entity)
+            .insert((target, EnemyAgent::new(enemy_def.kind, strafe_sign)));
         if enemy_def.kind.is_boss() {
-            let spec = enemy_spec(enemy_def.kind);
             *boss_hud = BossHudState {
                 active: true,
                 name_de: enemy_def.kind.display_name_de(),
-                current_hp: spec.max_health,
-                max_hp: spec.max_health,
+                current_hp: max_hp,
+                max_hp,
                 phase_two: false,
             };
         }
     }
 
-    if let Some(reward) = &definition.seal_reward {
-        if !progress.has_seal(reward.seal) {
-            let seal_prop = PropSpawnDef {
-                id: format!("wing_seal_{}", reward.seal.room_id()),
-                kind: PropVisualKind::WingSeal,
-                position: reward.position,
-                scale: 1.0,
-            };
-            let seal_entity = registry.spawn_dual_prop(commands, &seal_prop, visual_mode);
-            commands.entity(seal_entity).insert((
-                WingSealPickup {
-                    seal: reward.seal,
-                    base_position: Vec3::from_array(reward.position),
-                    unlocked: false,
-                },
-                PointLight {
-                    color: Color::srgb(1.0, 0.85, 0.32),
-                    intensity: 0.0,
-                    range: 9.0,
-                    shadow_maps_enabled: false,
-                    ..default()
-                },
-                Visibility::Hidden,
-            ));
+    if !run_state.active {
+        if let Some(reward) = &definition.seal_reward {
+            if !progress.has_seal(reward.seal) {
+                let seal_prop = PropSpawnDef {
+                    id: format!("wing_seal_{}", reward.seal.room_id()),
+                    kind: PropVisualKind::WingSeal,
+                    position: reward.position,
+                    scale: 1.0,
+                };
+                let seal_entity = registry.spawn_dual_prop(commands, &seal_prop, visual_mode);
+                commands.entity(seal_entity).insert((
+                    WingSealPickup {
+                        seal: reward.seal,
+                        base_position: Vec3::from_array(reward.position),
+                        unlocked: false,
+                    },
+                    PointLight {
+                        color: Color::srgb(1.0, 0.85, 0.32),
+                        intensity: 0.0,
+                        range: 9.0,
+                        shadow_maps_enabled: false,
+                        ..default()
+                    },
+                    Visibility::Hidden,
+                ));
+            }
         }
     }
 

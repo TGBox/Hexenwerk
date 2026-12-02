@@ -1,6 +1,6 @@
 [package]
 name = "hexenwerk"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 description = "A Rust based Hexen Heretic adaptation."
@@ -11,7 +11,6 @@ serde = { version = "1.0", features = ["derive"] }
 ron = "0.12"
 thiserror = "2.0"
 anyhow = "1.0"
-rand = "0.10"
 
 [profile.dev]
 opt-level = 1

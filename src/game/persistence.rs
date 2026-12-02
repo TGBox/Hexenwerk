@@ -7,9 +7,8 @@ use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode};
 
 use crate::domain::combat::PlayerClass;
 use crate::domain::persistence::{
-    campaign_save_path, default_save_dir, load_campaign_or_default, load_settings_or_default,
-    save_campaign, save_settings, settings_file_path, CampaignSave, UserSettings,
-    VisualModePreference,
+    campaign_save_path, default_save_dir, save_campaign, save_settings, settings_file_path,
+    try_load_campaign, try_load_settings, CampaignSave, UserSettings, VisualModePreference,
 };
 use crate::domain::progression::CampaignProgress;
 use crate::game::state::{
@@ -71,8 +70,14 @@ fn load_persisted_state(
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
     mut ready: ResMut<PersistenceReady>,
 ) {
-    let settings = load_settings_or_default(&paths.settings_path);
-    let campaign = load_campaign_or_default(&paths.campaign_path);
+    let settings = try_load_settings(&paths.settings_path).unwrap_or_else(|err| {
+        warn!("Failed to load user settings (using defaults): {err}");
+        UserSettings::default()
+    });
+    let campaign = try_load_campaign(&paths.campaign_path).unwrap_or_else(|err| {
+        warn!("Failed to load campaign save (using defaults): {err}");
+        CampaignSave::default()
+    });
 
     *visual_mode = VisualMode::from(settings.visual_mode);
     if settings.fullscreen {
