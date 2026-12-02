@@ -41,6 +41,10 @@ const fn default_sfx_volume() -> f32 {
     0.85
 }
 
+const fn default_music_volume() -> f32 {
+    0.65
+}
+
 fn sanitize_range(value: f32, default: f32, min: f32, max: f32) -> f32 {
     if value.is_finite() {
         value.clamp(min, max)
@@ -82,12 +86,18 @@ pub struct UserSettings {
     /// Sound-effects audio slider (`0.0..=1.0`).
     #[serde(default = "default_sfx_volume")]
     pub sfx_volume: f32,
+    /// Adaptive music audio slider (`0.0..=1.0`).
+    #[serde(default = "default_music_volume")]
+    pub music_volume: f32,
     /// Active visual presentation mode.
     #[serde(default)]
     pub visual_mode: VisualModePreference,
     /// Whether borderless fullscreen mode is enabled.
     #[serde(default)]
     pub fullscreen: bool,
+    /// Accessibility toggle reducing camera trauma shake, hit-stop intensity, and FOV kick.
+    #[serde(default)]
+    pub reduced_screen_shake: bool,
 }
 
 impl Default for UserSettings {
@@ -98,8 +108,10 @@ impl Default for UserSettings {
             fov_deg: default_fov_deg(),
             master_volume: default_master_volume(),
             sfx_volume: default_sfx_volume(),
+            music_volume: default_music_volume(),
             visual_mode: VisualModePreference::default(),
             fullscreen: false,
+            reduced_screen_shake: false,
         }
     }
 }
@@ -118,6 +130,7 @@ impl UserSettings {
         self.fov_deg = sanitize_range(self.fov_deg, default_fov_deg(), MIN_FOV_DEG, MAX_FOV_DEG);
         self.master_volume = sanitize_range(self.master_volume, default_master_volume(), 0.0, 1.0);
         self.sfx_volume = sanitize_range(self.sfx_volume, default_sfx_volume(), 0.0, 1.0);
+        self.music_volume = sanitize_range(self.music_volume, default_music_volume(), 0.0, 1.0);
         self
     }
 
@@ -125,6 +138,12 @@ impl UserSettings {
     #[must_use]
     pub fn effective_sfx_gain(&self) -> f32 {
         slider_to_linear_gain(self.master_volume) * slider_to_linear_gain(self.sfx_volume)
+    }
+
+    /// Returns combined perceptual linear gain for adaptive music (`0.0..=1.0`).
+    #[must_use]
+    pub fn effective_music_gain(&self) -> f32 {
+        slider_to_linear_gain(self.master_volume) * slider_to_linear_gain(self.music_volume)
     }
 
     /// Steps mouse sensitivity cleanly in `0.25` increments within `0.25..=3.0`.
@@ -150,6 +169,11 @@ impl UserSettings {
     /// Steps SFX volume cleanly in `0.10` increments within `0.0..=1.0`.
     pub fn adjust_sfx_volume(&mut self, delta: f32) {
         self.sfx_volume = snap_step(self.sfx_volume + delta, 0.10, 0.0, 1.0);
+    }
+
+    /// Steps music volume cleanly in `0.10` increments within `0.0..=1.0`.
+    pub fn adjust_music_volume(&mut self, delta: f32) {
+        self.music_volume = snap_step(self.music_volume + delta, 0.10, 0.0, 1.0);
     }
 }
 
@@ -897,8 +921,10 @@ mod tests {
             fov_deg: 240.0,
             master_volume: 1.5,
             sfx_volume: -0.2,
+            music_volume: 2.0,
             visual_mode: VisualModePreference::LowPoly3d,
             fullscreen: true,
+            reduced_screen_shake: true,
         };
         assert!(save_settings(&path, &dirty).is_ok());
 
@@ -909,10 +935,38 @@ mod tests {
         assert_eq!(loaded.fov_deg, 110.0);
         assert_eq!(loaded.master_volume, 1.0);
         assert_eq!(loaded.sfx_volume, 0.0);
+        assert_eq!(loaded.music_volume, 1.0);
         assert_eq!(loaded.visual_mode, VisualModePreference::LowPoly3d);
         assert!(loaded.fullscreen);
+        assert!(loaded.reduced_screen_shake);
+
+        // Backward compatibility: pre-v0.10 settings without music_volume or reduced_screen_shake
+        let legacy_ron = "(schema_version: 1, mouse_sensitivity: 1.25, fov_deg: 85.0, master_volume: 0.8, sfx_volume: 0.7, visual_mode: RetroSprites, fullscreen: false)";
+        assert!(fs::write(&path, legacy_ron).is_ok());
+        let Ok(legacy) = try_load_settings(&path) else {
+            panic!("legacy settings should deserialize cleanly");
+        };
+        assert!((legacy.music_volume - 0.65).abs() < 1e-5);
+        assert!(!legacy.reduced_screen_shake);
 
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn music_volume_adjustment_and_effective_gain_work() {
+        let mut s = UserSettings {
+            music_volume: 0.6,
+            ..UserSettings::default()
+        };
+        s.adjust_music_volume(0.10);
+        assert!((s.music_volume - 0.7).abs() < 1e-4);
+        s.adjust_music_volume(-2.0);
+        assert_eq!(s.music_volume, 0.0);
+        assert_eq!(s.effective_music_gain(), 0.0);
+
+        s.master_volume = 1.0;
+        s.music_volume = 1.0;
+        assert!((s.effective_music_gain() - 1.0).abs() < 1e-5);
     }
 
     #[test]

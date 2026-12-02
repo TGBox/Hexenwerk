@@ -92,7 +92,7 @@ fn step_enemies(
     run_state: Res<RunStateRes>,
     mut next_state: ResMut<NextState<AppState>>,
     mut sfx: MessageWriter<PlaySfx>,
-    player_query: Query<&Transform, (With<PlayerMotor>, Without<EnemyAgent>)>,
+    player_query: Query<(&Transform, &PlayerMotor), Without<EnemyAgent>>,
     mut enemy_query: Query<
         (&mut EnemyAgent, &mut CombatTarget, &mut Transform),
         Without<PlayerMotor>,
@@ -101,7 +101,7 @@ fn step_enemies(
     let Some(room) = active_room else {
         return;
     };
-    let Ok(player_tf) = player_query.single() else {
+    let Ok((player_tf, player_motor)) = player_query.single() else {
         return;
     };
 
@@ -264,7 +264,12 @@ fn step_enemies(
                 EnemyAttackKind::Melee { range } => {
                     if tf.translation.distance(player_pos) <= range + 0.4 && has_los {
                         let outcome = player_combat.0.take_damage(scaled_damage);
-                        feedback.register_player_damage(0.36);
+                        feedback.register_directional_damage(
+                            0.36,
+                            tf.translation,
+                            player_pos,
+                            player_motor.yaw,
+                        );
                         sfx.write(PlaySfx::new(SfxId::PlayerHurt));
                         let boss_already_cleared = room.definition.id == "boss_altar"
                             && (if run_state.0.active {
@@ -372,13 +377,13 @@ fn step_enemy_projectiles(
     boss_hud: Res<BossHudState>,
     mut next_state: ResMut<NextState<AppState>>,
     mut sfx: MessageWriter<PlaySfx>,
-    player_query: Query<&Transform, (With<PlayerMotor>, Without<EnemyProjectile>)>,
+    player_query: Query<(&Transform, &PlayerMotor), Without<EnemyProjectile>>,
     mut projectiles: Query<(Entity, &mut Transform, &mut EnemyProjectile), Without<PlayerMotor>>,
 ) {
     let Some(room) = active_room else {
         return;
     };
-    let Ok(player_tf) = player_query.single() else {
+    let Ok((player_tf, player_motor)) = player_query.single() else {
         return;
     };
 
@@ -441,7 +446,13 @@ fn step_enemy_projectiles(
 
             if let Some(dmg) = applied_dmg {
                 let outcome = player_combat.0.take_damage(dmg);
-                feedback.register_player_damage(0.28);
+                let source_pos = impact - proj.velocity.normalize_or_zero();
+                feedback.register_directional_damage(
+                    0.28,
+                    source_pos,
+                    player_tf.translation,
+                    player_motor.yaw,
+                );
                 sfx.write(PlaySfx::new(SfxId::PlayerHurt));
                 let boss_already_cleared = room.definition.id == "boss_altar"
                     && (if run_state.0.active {

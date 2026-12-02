@@ -1,5 +1,9 @@
 # Changelog
 
+## SemVer v0.10.0
+
+- 2026-12-02: feat: modularize `hud/` and `visuals/`, add procedural adaptive music with sidechain ducking, hit-stop, directional damage indicators, landing dip, Overdrive FOV kick, and cohesive dark-fantasy pixel-art overhaul with selective emissive masks (`v0.10.0`)
+
 ## SemVer v0.9.0
 
 - 2026-12-02 (dfbcf33): feat: finished r5 - connected dungeon stages, meta progression and curse levels - improvements in the ui

@@ -19,7 +19,7 @@ use crate::game::enemy_fx::DyingEnemy;
 use crate::game::player::{PlayerCamera, PlayerMotor};
 use crate::game::state::{
     ActiveRoom, AppState, BossHudState, CampaignProgressRes, CombatFeedbackState, PlayerCombat,
-    RunStateRes, VisualMode,
+    RunStateRes, UserSettingsRes, VisualMode,
 };
 use crate::game::visuals::{Viewmodel2d, Viewmodel3d, Viewmodel3dWeapon, VisualRegistry};
 
@@ -36,6 +36,7 @@ impl Plugin for CombatPlugin {
         app.add_systems(
             Update,
             (
+                tick_hit_stop,
                 sync_weapon_viewmodels,
                 weapon_switch_input.run_if(in_state(AppState::Playing)),
                 overdrive_and_artifact_input.run_if(in_state(AppState::Playing)),
@@ -253,7 +254,8 @@ fn overdrive_and_artifact_input(
 ) {
     if keyboard.just_pressed(KeyCode::KeyR) {
         if player_combat.0.try_activate_overdrive() {
-            feedback.add_trauma(0.28);
+            feedback.add_trauma(0.22);
+            feedback.trigger_hit_stop(0.055, 0.12);
             feedback.muzzle_flash_timer = 0.14;
             feedback.set_notice("FOLIANT DER ÜBERLADUNG AKTIVIERT!", 2.2);
             sfx.write(PlaySfx::new(SfxId::OverdriveActivate));
@@ -835,6 +837,9 @@ fn apply_hit_to_target(
     if outcome.killed {
         if target.respawns {
             target.respawn_timer = TARGET_RESPAWN_SECS;
+        } else if weapon.is_melee() {
+            feedback.trigger_hit_stop(0.042, 0.08);
+            feedback.add_trauma(0.14);
         }
         feedback.set_notice(format!("{} bezwungen!", target.label_de), 1.8);
         sfx.write(PlaySfx::new(SfxId::EnemyDefeated));
@@ -932,6 +937,7 @@ fn update_combat_targets(
     mut progress: ResMut<CampaignProgressRes>,
     run_state: Res<RunStateRes>,
     mut boss_hud: ResMut<BossHudState>,
+    mut feedback: ResMut<CombatFeedbackState>,
     mut next_state: ResMut<NextState<AppState>>,
     mut sfx: MessageWriter<PlaySfx>,
     mut targets: Query<TargetLifecycleItem, Without<ManaPickup>>,
@@ -945,6 +951,8 @@ fn update_combat_targets(
                         progress.0.mark_boss_defeated();
                     }
                     boss_hud.active = false;
+                    feedback.trigger_hit_stop(0.075, 0.06);
+                    feedback.add_trauma(0.35);
                     sfx.write(PlaySfx::new(SfxId::VictoryFanfare));
                     next_state.set(AppState::Victory);
                 }
@@ -1209,6 +1217,34 @@ type TransientTransformSet<'w, 's> = ParamSet<
     ),
 >;
 
+fn tick_hit_stop(
+    real_time: Res<Time<Real>>,
+    state: Res<State<AppState>>,
+    settings: Res<UserSettingsRes>,
+    mut virtual_time: ResMut<Time<Virtual>>,
+    mut feedback: ResMut<CombatFeedbackState>,
+) {
+    if *state.get() != AppState::Playing || feedback.hit_stop_remaining <= 0.0 {
+        feedback.hit_stop_remaining = 0.0;
+        if (virtual_time.relative_speed() - 1.0).abs() > 1e-4 {
+            virtual_time.set_relative_speed(1.0);
+        }
+        return;
+    }
+
+    feedback.hit_stop_remaining = (feedback.hit_stop_remaining - real_time.delta_secs()).max(0.0);
+    if feedback.hit_stop_remaining <= 0.0 {
+        virtual_time.set_relative_speed(1.0);
+    } else {
+        let target_scale = if settings.0.reduced_screen_shake {
+            0.45
+        } else {
+            feedback.hit_stop_scale
+        };
+        virtual_time.set_relative_speed(target_scale);
+    }
+}
+
 fn update_transient_fx(
     mut commands: Commands,
     time: Res<Time>,
@@ -1229,6 +1265,9 @@ fn update_transient_fx(
     feedback.hitmarker_timer = (feedback.hitmarker_timer - dt).max(0.0);
     feedback.muzzle_flash_timer = (feedback.muzzle_flash_timer - dt).max(0.0);
     feedback.damage_flash_timer = (feedback.damage_flash_timer - dt).max(0.0);
+    for timer in &mut feedback.damage_dir_timers {
+        *timer = (*timer - dt).max(0.0);
+    }
 
     if feedback.combat_notice_timer > 0.0 {
         feedback.combat_notice_timer = (feedback.combat_notice_timer - dt).max(0.0);

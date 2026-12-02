@@ -20,6 +20,8 @@ Hexenwerk erzeugt alle Texturen, 2.5D-Sprites, Low-Poly-Materialien und Retro-So
 | `RuneStone` | `rune_stone.png` | Leuchtende Runenflächen |
 | `Obsidian` | `obsidian.png` | Dunkle Boss-Altar-Flächen |
 
+> Optional kann zu jeder Textur eine selektive Leuchtmaske `<key>_emissive.png` abgelegt werden (z. B. `rune_stone_emissive.png`), sodass nur leuchtende Runen oder Kerne im Dunkeln strahlen.
+
 ### Requisiten-, Pickup- & Gegner-Sprites (`assets/overrides/sprites/`)
 
 - **Props & Pickups (`assets/overrides/sprites/<key>.png`):**
@@ -38,6 +40,9 @@ Hexenwerk erzeugt alle Texturen, 2.5D-Sprites, Low-Poly-Materialien und Retro-So
   - `enemy_plague_alchemist.png` (`PlagueAlchemist`)
   - `enemy_sanctuary_boss.png` (`SanctuaryBoss`)
   - `enemy_arch_alchemist.png` (`ArchAlchemist`)
+
+> Sowohl für Requisiten (`<key>_emissive.png`) als auch für Gegner (`enemy_<key>_emissive.png`) werden optionale Leuchtmasken automatisch als `emissive_texture` gebunden.
+
 - **2D-Waffen-Viewmodels (`assets/overrides/sprites/<key>_hud.png`):**
   - `iron_mace_hud.png` (`IronMace`)
   - `serpent_staff_hud.png` (`SerpentStaff`)
@@ -57,6 +62,15 @@ Für jedes `SfxId`-Ereignis prüft das Spiel zuerst `<key>.ogg` und anschließen
 - Overdrive & Artefakte: `overdrive_activate`, `artifact_heal`, `artifact_shield`, `artifact_frost_nova`
 - Kampagne, Boss & UI: `mana_pickup`, `wing_seal_unlock`, `wing_seal_pickup`, `portal_enter`, `boss_phase_two`, `boss_volley`, `victory_fanfare`, `ui_click`
 - Kreatur-Stimmen (`<kreatur>_<moment>`): `acolyte_{alert,windup,lurk,death}`, `wisp_{alert,windup,lurk,death}`, `golem_{alert,windup,lurk,death}`, `boss_{alert,windup,lurk,death}`, `alchemist_{alert,windup,lurk,death}`, `arch_alchemist_{alert,windup,lurk,death}`
+
+### Adaptive Musik-Overrides (`assets/overrides/music/<key>.{ogg,wav}`)
+
+Das adaptive Musiksystem blendet vier synchronisierte Ebenen weich ineinander. Für jede Ebene prüft das Spiel zuerst `<key>.ogg` und anschließend `<key>.wav`:
+
+- `sanctuary` – Ruhige Kathedralen-Orgel & Ambience im Sanktuarium und in Menüs
+- `combat` – Treibende Kampf-Schleife (120 BPM) bei aktiven Gefechten
+- `boss` – Intensive Boss-Musik (120 BPM) während der Wächter- und Erz-Alchemist-Kämpfe
+- `overdrive` – Harmonische Überladungs-Spur (120 BPM), die bei aktivem *Tome-of-Overdrive* eingeblendet wird
 
 ---
 
