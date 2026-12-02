@@ -14,6 +14,7 @@ use bevy::state::app::StatesPlugin;
 use hexenwerk::domain::combat::{PlayerClass, PlayerCombatState};
 use hexenwerk::domain::persistence::{
     campaign_save_path, roguelite_stats_path, settings_file_path, try_load_roguelite_stats,
+    MetaUpgradeId,
 };
 use hexenwerk::domain::roguelite::{ClaimedReward, RunState};
 use hexenwerk::game::persistence::SavePathsRes;
@@ -243,6 +244,78 @@ fn endless_loop_and_shadow_hunter_run_smoothly_in_headless_ecs() {
     assert_eq!(persisted.total_runs, 1);
     assert_eq!(persisted.victories, 1);
     assert_eq!(persisted.deepest_loop, 2);
+
+    let _ = fs::remove_dir_all(temp_dir);
+}
+
+#[test]
+fn meta_altar_upgrades_ascension_and_stitched_floor_work_in_headless_ecs() {
+    let temp_dir = unique_smoke_dir("meta_stitched");
+    let mut app = build_headless_app(&temp_dir);
+    app.update();
+
+    {
+        let mut stats = app.world_mut().resource_mut::<RogueliteStatsRes>();
+        stats.0.meta.essence = 100;
+    }
+    app.world_mut()
+        .resource_mut::<NextState<AppState>>()
+        .set(AppState::MetaAltar);
+    app.update();
+    app.update();
+
+    let purchase = app
+        .world_mut()
+        .resource_mut::<RogueliteStatsRes>()
+        .0
+        .meta
+        .purchase(MetaUpgradeId::VitalitySeal);
+    assert_eq!(purchase, Ok((1, 40)));
+    app.update();
+
+    let run = RunState::start_new_run_with_ascension(5150, PlayerClass::IronPriest, 0);
+    let first_room = run
+        .current_spec()
+        .expect("run should have opening room")
+        .room_id
+        .clone();
+    let meta_snapshot = app.world().resource::<RogueliteStatsRes>().0.meta.clone();
+    let mut combat = PlayerCombatState::new(PlayerClass::IronPriest);
+    combat.apply_meta_progression(&meta_snapshot);
+
+    app.world_mut().resource_mut::<RunStateRes>().0 = run;
+    app.world_mut().resource_mut::<PlayerCombat>().0 = combat;
+    app.world_mut().resource_mut::<RoomTransitionRequest>().0 = Some(first_room);
+    app.world_mut()
+        .resource_mut::<NextState<AppState>>()
+        .set(AppState::Playing);
+    app.update();
+    app.update();
+
+    assert_eq!(app.world().resource::<PlayerCombat>().0.max_health, 130);
+    let seg_count = app
+        .world()
+        .get_resource::<ActiveRoom>()
+        .map_or(0, |r| r.floor_segments.len());
+    assert_eq!(
+        seg_count, 2,
+        "Stage 0 stitched Roguelite floor should expose 2 segments"
+    );
+
+    app.world_mut()
+        .resource_mut::<NextState<AppState>>()
+        .set(AppState::Victory);
+    app.update();
+    app.update();
+
+    let stats_res = &app.world().resource::<RogueliteStatsRes>().0;
+    assert_eq!(stats_res.meta.max_unlocked_ascension, 1);
+    assert!(stats_res.meta.essence > 60);
+
+    let persisted = try_load_roguelite_stats(&roguelite_stats_path(&temp_dir))
+        .expect("roguelite_stats.ron should persist meta progression");
+    assert_eq!(persisted.meta.vitality_rank, 1);
+    assert_eq!(persisted.meta.max_unlocked_ascension, 1);
 
     let _ = fs::remove_dir_all(temp_dir);
 }

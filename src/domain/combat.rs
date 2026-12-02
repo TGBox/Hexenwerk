@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::domain::modifiers::CombatModifiers;
+use crate::domain::persistence::{MetaProgression, MetaUpgradeId};
 
 /// Playable hero archetypes available in Hexenwerk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
@@ -752,6 +753,10 @@ pub struct PlayerCombatState {
     pub artifacts: ArtifactInventory,
     /// Active Stage 2 weapon and artifact modifiers (empty in Stage 1 MVP).
     pub modifiers: CombatModifiers,
+    /// Permanent Soul Essence damage multiplier (`1.0` baseline).
+    pub meta_damage_mult: f32,
+    /// Permanent Soul Essence Tome-of-Overdrive charge multiplier (`1.0` baseline).
+    pub meta_overdrive_mult: f32,
 }
 
 impl Default for PlayerCombatState {
@@ -783,7 +788,43 @@ impl PlayerCombatState {
             overdrive: OverdriveMeter::new(),
             artifacts: ArtifactInventory::default(),
             modifiers: CombatModifiers::default(),
+            meta_damage_mult: 1.0,
+            meta_overdrive_mult: 1.0,
         }
+    }
+
+    /// Applies permanent Altar of Eternity upgrades onto a fresh Roguelite combat state.
+    pub fn apply_meta_progression(&mut self, meta: &MetaProgression) {
+        let vit_rank = i32::from(meta.rank(MetaUpgradeId::VitalitySeal));
+        if vit_rank > 0 {
+            let bonus_hp = vit_rank * 10;
+            self.max_health += bonus_hp;
+            self.health = (self.health + bonus_hp).min(self.max_health);
+        }
+
+        let arc_rank = i32::from(meta.rank(MetaUpgradeId::ArcaneReservoir));
+        if arc_rank > 0 {
+            let bonus_mana = arc_rank * 15;
+            self.max_blue_mana += bonus_mana;
+            self.blue_mana = (self.blue_mana + bonus_mana).min(self.max_blue_mana);
+            self.max_green_mana += bonus_mana;
+            self.green_mana = (self.green_mana + bonus_mana).min(self.max_green_mana);
+        }
+
+        let satchel_rank = meta.rank(MetaUpgradeId::AlchemistSatchel);
+        if satchel_rank >= 1 {
+            self.artifacts.add(ArtifactKind::QuartzFlask, 1);
+        }
+        if satchel_rank >= 2 {
+            self.artifacts.add(ArtifactKind::AegisSeal, 1);
+        }
+        if satchel_rank >= 3 {
+            self.artifacts.add(ArtifactKind::FrostUrn, 1);
+        }
+
+        self.meta_overdrive_mult =
+            1.0 + 0.12 * f32::from(meta.rank(MetaUpgradeId::OverdriveCatalyst));
+        self.meta_damage_mult = 1.0 + 0.08 * f32::from(meta.rank(MetaUpgradeId::RuneAttunement));
     }
 
     /// Switches the active hero class and scales health proportionally while clearing temporary shield.
@@ -818,14 +859,26 @@ impl PlayerCombatState {
     pub fn spec_for_slot(&self, slot_index: usize) -> Option<WeaponSpec> {
         let weapon_id = *self.class.weapons().get(slot_index)?;
         let base = weapon_spec_for_mode(weapon_id, self.overdrive.is_active());
-        Some(self.modifiers.apply_to_weapon(base))
+        let mut spec = self.modifiers.apply_to_weapon(base);
+        if (self.meta_damage_mult - 1.0).abs() > 1e-4 {
+            spec.damage = ((spec.damage as f32) * self.meta_damage_mult)
+                .round()
+                .max(1.0) as i32;
+        }
+        Some(spec)
     }
 
     /// Returns the `WeaponSpec` of the currently equipped weapon (including Overdrive mode and modifiers).
     #[must_use]
     pub fn active_spec(&self) -> WeaponSpec {
         let base = weapon_spec_for_mode(self.active_weapon(), self.overdrive.is_active());
-        self.modifiers.apply_to_weapon(base)
+        let mut spec = self.modifiers.apply_to_weapon(base);
+        if (self.meta_damage_mult - 1.0).abs() > 1e-4 {
+            spec.damage = ((spec.damage as f32) * self.meta_damage_mult)
+                .round()
+                .max(1.0) as i32;
+        }
+        spec
     }
 
     /// Returns true if any combat cooldown, animation, shield, or overdrive timer requires ticking.
@@ -1019,8 +1072,12 @@ impl PlayerCombatState {
         } else {
             1.0
         };
-        self.overdrive
-            .add_charge((14.0 + bonus) * self.modifiers.overdrive_charge_multiplier() * scale);
+        self.overdrive.add_charge(
+            (14.0 + bonus)
+                * self.modifiers.overdrive_charge_multiplier()
+                * self.meta_overdrive_mult.max(1.0)
+                * scale,
+        );
 
         if killed {
             let heal_on_kill = self.modifiers.lifesteal_on_kill();
@@ -1583,5 +1640,34 @@ mod tests {
         });
         let mitigated_hit = combat.take_damage(20);
         assert_eq!(mitigated_hit.health_lost, 16);
+    }
+
+    #[test]
+    fn apply_meta_progression_boosts_vitals_mana_artifacts_and_multipliers() {
+        let mut combat = PlayerCombatState::new(PlayerClass::ShadowHunter);
+        let base_damage = combat.active_spec().damage;
+        let meta = MetaProgression {
+            essence: 0,
+            total_essence_earned: 500,
+            vitality_rank: 2,
+            arcane_rank: 2,
+            satchel_rank: 3,
+            overdrive_rank: 2,
+            attunement_rank: 3,
+            ..MetaProgression::default()
+        };
+        combat.apply_meta_progression(&meta);
+
+        assert_eq!(combat.max_health, 125);
+        assert_eq!(combat.health, 125);
+        assert_eq!(combat.max_blue_mana, 130);
+        assert_eq!(combat.blue_mana, 110);
+        assert_eq!(combat.max_green_mana, 130);
+        assert_eq!(combat.green_mana, 90);
+        assert_eq!(combat.artifacts.count(ArtifactKind::QuartzFlask), 3);
+        assert_eq!(combat.artifacts.count(ArtifactKind::AegisSeal), 3);
+        assert_eq!(combat.artifacts.count(ArtifactKind::FrostUrn), 3);
+        assert!((combat.meta_overdrive_mult - 1.24).abs() < 1e-4);
+        assert!(combat.active_spec().damage > base_damage);
     }
 }

@@ -403,3 +403,42 @@ fn roguelite_blueprints_validate_across_all_pool_rooms_and_boss() {
     assert!(seen_bosses.contains(&EnemyKind::SanctuaryBoss));
     assert!(seen_bosses.contains(&EnemyKind::ArchAlchemist));
 }
+
+#[test]
+fn stitched_roguelite_floor_is_walkable_across_carved_archway() {
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/rooms");
+    let catacombs = RoomDefinition::load_from_file(&base.join("wing_catacombs.ron"))
+        .expect("wing_catacombs.ron should load");
+    let vault = RoomDefinition::load_from_file(&base.join("chamber_alchemist_vault.ron"))
+        .expect("chamber_alchemist_vault.ron should load");
+    let library = RoomDefinition::load_from_file(&base.join("chamber_rune_library.ron"))
+        .expect("chamber_rune_library.ron should load");
+
+    let stitched = RoomDefinition::stitch_chain(&[&catacombs, &vault, &library], 0.5)
+        .expect("3-hall stitched floor should build and validate cleanly");
+    assert_eq!(stitched.definition.id, "wing_catacombs");
+    assert_eq!(stitched.segments.len(), 3);
+    assert!(stitched.segments[0].door_north_xz.is_some());
+    assert!(stitched.segments[1].door_north_xz.is_some());
+
+    let world = CollisionWorld::from_room(&stitched.definition);
+    let collider = CylinderCollider::default();
+
+    // Walk from the catacombs nave up the stairs and straight through the carved archway into the vault.
+    let mut pos = [0.0, 0.0, 4.0];
+    for _ in 0..240 {
+        let step = world.move_and_slide(pos, [0.0, -2.0, -6.0], collider, 1.0 / 60.0);
+        pos = step.position;
+    }
+
+    assert!(
+        pos[2] < -16.0,
+        "player should cross carved archway into stitched second hall, got z={}",
+        pos[2]
+    );
+    assert!(
+        (pos[1] - 1.05).abs() < 0.08,
+        "player should stand smoothly on 1.05 m dais/vault floor, got y={}",
+        pos[1]
+    );
+}

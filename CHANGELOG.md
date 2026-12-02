@@ -1,8 +1,13 @@
 # Changelog
 
+## SemVer v0.9.0
+
+- 2026-12-02 (dfbcf33): feat: finished r5 - connected dungeon stages, meta progression and curse levels - improvements in the ui
+
 ## SemVer v0.8.0
 
-- 2026-12-02 (cbf4571): feat: new milestone r4 with new player class shadow hunter, endless mode and different other adjustments
+- 2026-12-02 (c260b77): Merge pull request #9 from TGBox/r4
+- 2026-12-02 (b5e112f): feat: new milestone r4 with new player class shadow hunter, endless mode and different other adjustments
 
 ## SemVer v0.7.0
 

@@ -205,6 +205,316 @@ const fn default_entry_loop_depth() -> u8 {
     1
 }
 
+/// Maximum selectable Ascension curse level (`Fluchstufe 0..=5`).
+pub const MAX_ASCENSION_LEVEL: u8 = 5;
+
+/// Maximum rank per permanent Meta-Progression upgrade at the Altar of Eternity.
+pub const MAX_META_UPGRADE_RANK: u8 = 3;
+
+/// Permanent upgrade purchasable with Soul Essence at the Altar of Eternity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum MetaUpgradeId {
+    /// `+10` maximum and starting health per rank.
+    VitalitySeal,
+    /// `+15` maximum and starting Blue & Green mana per rank.
+    ArcaneReservoir,
+    /// Grants extra starting artifacts (Rank 1: Quartz Flask, Rank 2: Aegis Seal, Rank 3: Frost Urn).
+    AlchemistSatchel,
+    /// `+12%` Tome-of-Overdrive charge gain per rank.
+    OverdriveCatalyst,
+    /// `+8%` outgoing weapon damage per rank.
+    RuneAttunement,
+}
+
+impl MetaUpgradeId {
+    /// Ordered list of all permanent upgrades rendered at the Altar of Eternity.
+    pub const ALL: [Self; 5] = [
+        Self::VitalitySeal,
+        Self::ArcaneReservoir,
+        Self::AlchemistSatchel,
+        Self::OverdriveCatalyst,
+        Self::RuneAttunement,
+    ];
+
+    /// Localized German display name.
+    #[must_use]
+    pub const fn display_name_de(self) -> &'static str {
+        match self {
+            Self::VitalitySeal => "Siegel der Lebenskraft",
+            Self::ArcaneReservoir => "Arkanes Reservoir",
+            Self::AlchemistSatchel => "Alchemisten-Beutel",
+            Self::OverdriveCatalyst => "Overdrive-Katalysator",
+            Self::RuneAttunement => "Runen-Einstimmung",
+        }
+    }
+
+    /// Localized German effect description.
+    #[must_use]
+    pub const fn description_de(self) -> &'static str {
+        match self {
+            Self::VitalitySeal => "+10 Max-LP & Start-LP pro Stufe",
+            Self::ArcaneReservoir => "+15 Max- & Start-Mana (Blau/Grün) pro Stufe",
+            Self::AlchemistSatchel => "Start-Artefakte (St.1 Phiole, St.2 Siegel, St.3 Urne)",
+            Self::OverdriveCatalyst => "+12 % Overdrive-Ladung pro Stufe",
+            Self::RuneAttunement => "+8 % Waffenschaden pro Stufe",
+        }
+    }
+
+    /// Soul Essence cost to unlock the next rank, or `None` once maxed.
+    #[must_use]
+    pub const fn cost_for_next_rank(self, current_rank: u8) -> Option<u32> {
+        let costs = match self {
+            Self::VitalitySeal => [40_u32, 85, 150],
+            Self::ArcaneReservoir => [40, 85, 150],
+            Self::AlchemistSatchel => [50, 100, 175],
+            Self::OverdriveCatalyst => [45, 95, 165],
+            Self::RuneAttunement => [60, 120, 200],
+        };
+        if (current_rank as usize) < costs.len() {
+            Some(costs[current_rank as usize])
+        } else {
+            None
+        }
+    }
+}
+
+/// Gameplay and reward multipliers associated with an Ascension curse tier (`0..=5`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AscensionSpec {
+    /// Ascension tier (`0` = uncursed baseline, `5` = maximum curse).
+    pub level: u8,
+    /// Localized German title shown in the Altar & HUD.
+    pub title_de: &'static str,
+    /// Concise German tactical summary of curse modifiers and essence bonus.
+    pub description_de: &'static str,
+    /// Enemy hit-point multiplier.
+    pub enemy_hp_mult: f32,
+    /// Enemy damage multiplier.
+    pub enemy_damage_mult: f32,
+    /// Post-chamber heal reduction in hit points.
+    pub stage_heal_penalty: i32,
+    /// True if Stage 1 must spawn with a non-Standard mutator.
+    pub force_stage1_mutator: bool,
+    /// True if every combat chamber must spawn with a non-Standard mutator.
+    pub force_all_mutators: bool,
+    /// Multiplier applied to earned Soul Essence.
+    pub essence_mult: f32,
+}
+
+/// Returns the deterministic specification for Ascension `level` (clamped to `0..=5`).
+#[must_use]
+pub const fn ascension_spec(level: u8) -> AscensionSpec {
+    match level {
+        0 => AscensionSpec {
+            level: 0,
+            title_de: "Unverflucht",
+            description_de: "Reguläre Prüfungen · +0 % Seelen-Essenz",
+            enemy_hp_mult: 1.0,
+            enemy_damage_mult: 1.0,
+            stage_heal_penalty: 0,
+            force_stage1_mutator: false,
+            force_all_mutators: false,
+            essence_mult: 1.0,
+        },
+        1 => AscensionSpec {
+            level: 1,
+            title_de: "Fluch I – Zähe Horden",
+            description_de: "+15 % Gegner-LP · +25 % Essenz",
+            enemy_hp_mult: 1.15,
+            enemy_damage_mult: 1.0,
+            stage_heal_penalty: 0,
+            force_stage1_mutator: false,
+            force_all_mutators: false,
+            essence_mult: 1.25,
+        },
+        2 => AscensionSpec {
+            level: 2,
+            title_de: "Fluch II – Scharfe Klingen",
+            description_de: "+15 % Gegner-LP · +15 % Gegnerschaden · +50 % Essenz",
+            enemy_hp_mult: 1.15,
+            enemy_damage_mult: 1.15,
+            stage_heal_penalty: 0,
+            force_stage1_mutator: false,
+            force_all_mutators: false,
+            essence_mult: 1.50,
+        },
+        3 => AscensionSpec {
+            level: 3,
+            title_de: "Fluch III – Blutmond",
+            description_de: "+25 % Gegner-LP · +20 % Schaden · Mutator ab K.1 · +75 % Essenz",
+            enemy_hp_mult: 1.25,
+            enemy_damage_mult: 1.20,
+            stage_heal_penalty: 0,
+            force_stage1_mutator: true,
+            force_all_mutators: false,
+            essence_mult: 1.75,
+        },
+        4 => AscensionSpec {
+            level: 4,
+            title_de: "Fluch IV – Karger Kelch",
+            description_de: "+35 % LP · +25 % Schaden · -10 Zwischen-Heilung · +100 % Essenz",
+            enemy_hp_mult: 1.35,
+            enemy_damage_mult: 1.25,
+            stage_heal_penalty: 10,
+            force_stage1_mutator: true,
+            force_all_mutators: false,
+            essence_mult: 2.00,
+        },
+        _ => AscensionSpec {
+            level: 5,
+            title_de: "Fluch V – Hexenmeister-Prüfung",
+            description_de: "+45 % LP · +35 % Schaden · Jede Kammer verflucht · +125 % Essenz",
+            enemy_hp_mult: 1.45,
+            enemy_damage_mult: 1.35,
+            stage_heal_penalty: 10,
+            force_stage1_mutator: true,
+            force_all_mutators: true,
+            essence_mult: 2.25,
+        },
+    }
+}
+
+/// Persistent Meta-Progression upgrades and Ascension curse state stored across runs.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct MetaProgression {
+    /// Spendable Soul Essence earned from Roguelite runs.
+    #[serde(default)]
+    pub essence: u32,
+    /// Lifetime cumulative Soul Essence earned.
+    #[serde(default)]
+    pub total_essence_earned: u32,
+    /// Rank (`0..=3`) of `VitalitySeal`.
+    #[serde(default)]
+    pub vitality_rank: u8,
+    /// Rank (`0..=3`) of `ArcaneReservoir`.
+    #[serde(default)]
+    pub arcane_rank: u8,
+    /// Rank (`0..=3`) of `AlchemistSatchel`.
+    #[serde(default)]
+    pub satchel_rank: u8,
+    /// Rank (`0..=3`) of `OverdriveCatalyst`.
+    #[serde(default)]
+    pub overdrive_rank: u8,
+    /// Rank (`0..=3`) of `RuneAttunement`.
+    #[serde(default)]
+    pub attunement_rank: u8,
+    /// Highest Ascension tier unlocked for selection (`0..=5`).
+    #[serde(default)]
+    pub max_unlocked_ascension: u8,
+    /// Currently selected Ascension tier for the next Roguelite run (`0..=max_unlocked_ascension`).
+    #[serde(default)]
+    pub selected_ascension: u8,
+    /// Highest Ascension tier conquered in battle (`0..=5`).
+    #[serde(default)]
+    pub highest_ascension_cleared: u8,
+}
+
+impl MetaProgression {
+    /// Returns the clamped rank (`0..=3`) for `upgrade`.
+    #[must_use]
+    pub fn rank(&self, upgrade: MetaUpgradeId) -> u8 {
+        match upgrade {
+            MetaUpgradeId::VitalitySeal => self.vitality_rank,
+            MetaUpgradeId::ArcaneReservoir => self.arcane_rank,
+            MetaUpgradeId::AlchemistSatchel => self.satchel_rank,
+            MetaUpgradeId::OverdriveCatalyst => self.overdrive_rank,
+            MetaUpgradeId::RuneAttunement => self.attunement_rank,
+        }
+        .min(MAX_META_UPGRADE_RANK)
+    }
+
+    /// Returns true if `upgrade` can be upgraded right now with available Soul Essence.
+    #[must_use]
+    pub fn can_afford(&self, upgrade: MetaUpgradeId) -> bool {
+        upgrade
+            .cost_for_next_rank(self.rank(upgrade))
+            .is_some_and(|cost| self.essence >= cost)
+    }
+
+    /// Purchases the next rank of `upgrade`, deducting Soul Essence and returning `(new_rank, cost)`.
+    pub fn purchase(&mut self, upgrade: MetaUpgradeId) -> Result<(u8, u32), &'static str> {
+        let current = self.rank(upgrade);
+        let Some(cost) = upgrade.cost_for_next_rank(current) else {
+            return Err("Dieses Upgrade ist bereits auf Maximalstufe.");
+        };
+        if self.essence < cost {
+            return Err("Nicht genug Seelen-Essenz.");
+        }
+        self.essence -= cost;
+        let next = current + 1;
+        match upgrade {
+            MetaUpgradeId::VitalitySeal => self.vitality_rank = next,
+            MetaUpgradeId::ArcaneReservoir => self.arcane_rank = next,
+            MetaUpgradeId::AlchemistSatchel => self.satchel_rank = next,
+            MetaUpgradeId::OverdriveCatalyst => self.overdrive_rank = next,
+            MetaUpgradeId::RuneAttunement => self.attunement_rank = next,
+        }
+        Ok((next, cost))
+    }
+
+    /// Adjusts `selected_ascension` cyclically within `0..=max_unlocked_ascension`.
+    pub fn adjust_ascension(&mut self, delta: i8) {
+        let max_tier = self.max_unlocked_ascension.min(MAX_ASCENSION_LEVEL);
+        if max_tier == 0 || delta == 0 {
+            self.selected_ascension = 0;
+            return;
+        }
+        let span = i32::from(max_tier) + 1;
+        let next = (i32::from(self.selected_ascension) + i32::from(delta)).rem_euclid(span);
+        self.selected_ascension = next as u8;
+    }
+
+    /// Records a victorious Ascension run, unlocking `ascension_level + 1` if applicable.
+    /// Returns `Some(new_max_unlocked)` when a new Ascension tier was just unlocked.
+    pub fn record_ascension_victory(&mut self, ascension_level: u8) -> Option<u8> {
+        let cleared = ascension_level.min(MAX_ASCENSION_LEVEL);
+        self.highest_ascension_cleared = self.highest_ascension_cleared.max(cleared);
+        let prev_unlocked = self.max_unlocked_ascension.min(MAX_ASCENSION_LEVEL);
+        let candidate_unlock = cleared.saturating_add(1).min(MAX_ASCENSION_LEVEL);
+        if cleared >= prev_unlocked && candidate_unlock > prev_unlocked {
+            self.max_unlocked_ascension = candidate_unlock;
+            Some(candidate_unlock)
+        } else {
+            None
+        }
+    }
+
+    /// Clamps ranks and ascension bounds into valid ranges.
+    #[must_use]
+    pub fn sanitized(mut self) -> Self {
+        self.vitality_rank = self.vitality_rank.min(MAX_META_UPGRADE_RANK);
+        self.arcane_rank = self.arcane_rank.min(MAX_META_UPGRADE_RANK);
+        self.satchel_rank = self.satchel_rank.min(MAX_META_UPGRADE_RANK);
+        self.overdrive_rank = self.overdrive_rank.min(MAX_META_UPGRADE_RANK);
+        self.attunement_rank = self.attunement_rank.min(MAX_META_UPGRADE_RANK);
+        self.highest_ascension_cleared = self.highest_ascension_cleared.min(MAX_ASCENSION_LEVEL);
+        self.max_unlocked_ascension = self
+            .max_unlocked_ascension
+            .min(MAX_ASCENSION_LEVEL)
+            .max(self.highest_ascension_cleared);
+        self.selected_ascension = self.selected_ascension.min(self.max_unlocked_ascension);
+        self
+    }
+}
+
+/// Computes total Soul Essence awarded for a Roguelite run given progress, depth, and Ascension tier.
+#[must_use]
+pub fn compute_run_essence(
+    chambers_cleared: u8,
+    victory: bool,
+    loop_depth: u32,
+    ascension_level: u8,
+) -> u32 {
+    let base = u32::from(chambers_cleared) * 15
+        + if victory {
+            60 + 50 * loop_depth.saturating_sub(1)
+        } else {
+            0
+        };
+    let mult = ascension_spec(ascension_level.min(MAX_ASCENSION_LEVEL)).essence_mult;
+    (((base as f32) * mult).round() as u32).max(10)
+}
+
 /// Summary record of a completed or fallen Stage 2 Roguelite run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunHistoryEntry {
@@ -225,6 +535,9 @@ pub struct RunHistoryEntry {
     /// Deepest Endless loop reached during this run (`1` for initial run).
     #[serde(default = "default_entry_loop_depth")]
     pub loop_depth: u8,
+    /// Ascension curse tier active during this run (`0..=5`).
+    #[serde(default)]
+    pub ascension_level: u8,
 }
 
 /// Persistent aggregate Roguelite statistics and bounded run history.
@@ -254,6 +567,9 @@ pub struct RogueliteStats {
     /// Most recent runs ordered newest-first (capped to `MAX_RUN_HISTORY`).
     #[serde(default)]
     pub recent_runs: Vec<RunHistoryEntry>,
+    /// Permanent Soul Essence upgrades and Ascension unlocks.
+    #[serde(default)]
+    pub meta: MetaProgression,
 }
 
 impl Default for RogueliteStats {
@@ -267,12 +583,13 @@ impl Default for RogueliteStats {
             fastest_victory_secs: None,
             deepest_loop: 0,
             recent_runs: Vec::new(),
+            meta: MetaProgression::default(),
         }
     }
 }
 
 impl RogueliteStats {
-    /// Normalizes schema metadata, streak invariants, and history length.
+    /// Normalizes schema metadata, streak invariants, meta progression, and history length.
     #[must_use]
     pub fn sanitized(mut self) -> Self {
         self.schema_version = SAVE_SCHEMA_VERSION;
@@ -281,6 +598,7 @@ impl RogueliteStats {
             self.deepest_loop = self.deepest_loop.max(1);
         }
         self.recent_runs.truncate(MAX_RUN_HISTORY);
+        self.meta = self.meta.sanitized();
         self
     }
 
@@ -668,6 +986,7 @@ mod tests {
             duration_secs: 240,
             relic_count: 3,
             loop_depth: 1,
+            ascension_level: 0,
         });
         stats.record_run(RunHistoryEntry {
             seed: 101,
@@ -678,6 +997,7 @@ mod tests {
             duration_secs: 185,
             relic_count: 3,
             loop_depth: 1,
+            ascension_level: 0,
         });
         assert_eq!(stats.total_runs, 2);
         assert_eq!(stats.victories, 2);
@@ -704,6 +1024,7 @@ mod tests {
                 duration_secs: 60,
                 relic_count: 1,
                 loop_depth: 1,
+                ascension_level: 0,
             });
         }
         assert_eq!(stats.total_runs, 14);
@@ -732,7 +1053,39 @@ mod tests {
         };
         assert_eq!(legacy.deepest_loop, 1);
         assert_eq!(legacy.recent_runs[0].loop_depth, 1);
+        assert_eq!(legacy.meta.essence, 0);
 
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn meta_progression_purchases_ascension_unlocks_and_essence_scale() {
+        assert_eq!(compute_run_essence(0, false, 1, 0), 10);
+        let l1_v = compute_run_essence(4, true, 1, 0);
+        let l2_v = compute_run_essence(8, true, 2, 2);
+        assert_eq!(l1_v, 120);
+        assert!(l2_v > l1_v);
+
+        let mut meta = MetaProgression {
+            essence: 200,
+            total_essence_earned: 200,
+            ..MetaProgression::default()
+        };
+        let (rank1, cost1) = meta
+            .purchase(MetaUpgradeId::VitalitySeal)
+            .expect("rank 1 purchase should succeed");
+        assert_eq!(rank1, 1);
+        assert_eq!(cost1, 40);
+        assert_eq!(meta.essence, 160);
+
+        assert_eq!(meta.record_ascension_victory(0), Some(1));
+        assert_eq!(meta.max_unlocked_ascension, 1);
+        meta.adjust_ascension(1);
+        assert_eq!(meta.selected_ascension, 1);
+        assert_eq!(meta.record_ascension_victory(1), Some(2));
+        meta.adjust_ascension(1);
+        assert_eq!(meta.selected_ascension, 2);
+        meta.adjust_ascension(1);
+        assert_eq!(meta.selected_ascension, 0);
     }
 }

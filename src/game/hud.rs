@@ -13,7 +13,9 @@ use crate::domain::audio_synth::SfxId;
 use crate::domain::combat::{
     weapon_spec_for_mode, ArtifactKind, ManaPoolKind, PlayerClass, PlayerCombatState,
 };
-use crate::domain::persistence::UserSettings;
+use crate::domain::persistence::{
+    ascension_spec, compute_run_essence, MetaProgression, MetaUpgradeId, UserSettings,
+};
 use crate::domain::progression::CampaignProgress;
 use crate::domain::roguelite::{
     current_daily_seed, ChamberMutator, ClaimedReward, RelicRarity, RunState, SeededRng,
@@ -22,7 +24,7 @@ use crate::domain::roguelite::{
 use crate::game::audio::PlaySfx;
 use crate::game::combat::CombatTarget;
 use crate::game::enemy::EnemyAgent;
-use crate::game::player::{toggle_window_mode, window_mode_label_de};
+use crate::game::player::{toggle_window_mode, window_mode_label_de, PlayerMotor};
 use crate::game::state::{
     ActiveRoom, AppState, BossHudState, CampaignProgressRes, CombatFeedbackState, InteractionHint,
     PlayerCombat, RogueliteStatsRes, RoomTransitionRequest, RunStateRes, SelectedRunSeed,
@@ -79,6 +81,11 @@ impl Plugin for HudPlugin {
                 OnExit(AppState::RunHistory),
                 despawn_tagged::<RunHistoryMenuRoot>,
             )
+            .add_systems(OnEnter(AppState::MetaAltar), spawn_meta_altar_menu)
+            .add_systems(
+                OnExit(AppState::MetaAltar),
+                despawn_tagged::<MetaAltarMenuRoot>,
+            )
             .add_systems(OnEnter(AppState::Defeated), spawn_defeated_menu)
             .add_systems(
                 OnExit(AppState::Defeated),
@@ -94,12 +101,14 @@ impl Plugin for HudPlugin {
                     sync_mode_labels,
                     sync_seed_button_label.run_if(in_state(AppState::MainMenu)),
                     rebuild_run_reward_on_shrine.run_if(in_state(AppState::RunReward)),
+                    rebuild_meta_altar_on_change.run_if(in_state(AppState::MetaAltar)),
                     sync_class_and_display_labels,
                     sync_settings_value_labels.run_if(in_state(AppState::Settings)),
                     update_hud_prompts_and_viewmodel.run_if(in_state(AppState::Playing)),
                     update_hud_combat_vitals.run_if(in_state(AppState::Playing)),
                     update_hud_weapon_slots.run_if(in_state(AppState::Playing)),
                     update_hud_progression_and_boss.run_if(in_state(AppState::Playing)),
+                    update_hud_minimap.run_if(in_state(AppState::Playing)),
                 ),
             );
     }
@@ -131,6 +140,24 @@ struct RunRouteMenuRoot;
 
 #[derive(Component)]
 struct RunHistoryMenuRoot;
+
+#[derive(Component)]
+struct MetaAltarMenuRoot;
+
+#[derive(Component)]
+struct MetaAltarSnapshot(MetaProgression);
+
+#[derive(Component)]
+struct StitchedMinimapRoot;
+
+#[derive(Component)]
+struct MinimapCompassText;
+
+#[derive(Component, Clone, Copy)]
+struct MinimapSegmentBox(usize);
+
+#[derive(Component, Clone, Copy)]
+struct MinimapSegmentText(usize);
 
 #[derive(Component)]
 struct DefeatedMenuRoot;
@@ -250,6 +277,9 @@ enum MenuAction {
     RollRunSeed,
     UseDailySeed,
     OpenRunHistory,
+    OpenMetaAltar,
+    BuyMetaUpgrade(MetaUpgradeId),
+    AdjustAscension(i8),
     DescendDeeper,
     PickRunReward(usize),
     UseShrine(ShrineOffer),
@@ -352,7 +382,7 @@ fn spawn_main_menu(
                     TextColor(TEXT_GOLD),
                 ));
                 panel.spawn((
-                    Text::new("Stufe 2 – 3 Klassen, Endlos-Abstieg & Roster 2.0"),
+                    Text::new("Stufe 2 – Verbundene Etagen, Altar der Ewigkeit & Fluchstufen"),
                     TextFont {
                         font_size: FontSize::Px(16.0),
                         ..default()
@@ -378,7 +408,10 @@ fn spawn_main_menu(
                         TextColor(TEXT_GOLD),
                     ));
                 }
-                if roguelite_stats.0.total_runs > 0 {
+                if roguelite_stats.0.total_runs > 0
+                    || roguelite_stats.0.meta.essence > 0
+                    || roguelite_stats.0.meta.total_essence_earned > 0
+                {
                     let s = &roguelite_stats.0;
                     let best_suffix = s.fastest_victory_secs.map_or_else(String::new, |secs| {
                         format!(" · Bestzeit: {}", format_duration_mm_ss(secs))
@@ -388,9 +421,14 @@ fn spawn_main_menu(
                     } else {
                         String::new()
                     };
+                    let asc_suffix = if s.meta.selected_ascension > 0 {
+                        format!(" · Fluch {}/{}", s.meta.selected_ascension, s.meta.max_unlocked_ascension)
+                    } else {
+                        String::new()
+                    };
                     let stats_line = format!(
-                        "Roguelite-Bilanz: {}/{} Siege · Serie: {} (Best: {}){best_suffix}{loop_suffix}",
-                        s.victories, s.total_runs, s.current_streak, s.best_streak
+                        "Bilanz: {}/{} Siege · Serie: {} · Essenz: {}{best_suffix}{loop_suffix}{asc_suffix}",
+                        s.victories, s.total_runs, s.current_streak, s.meta.essence
                     );
                     panel.spawn((
                         Text::new(stats_line),
@@ -451,12 +489,29 @@ fn spawn_main_menu(
                             115.0,
                         );
                     });
-                spawn_menu_button(
-                    panel,
-                    "Kampfprobe: Katakomben",
-                    MenuAction::EnterCombatTrial,
-                    ButtonTextTag::None,
-                );
+                panel
+                    .spawn(Node {
+                        width: Val::Px(310.0),
+                        flex_direction: FlexDirection::Row,
+                        column_gap: Val::Px(10.0),
+                        ..default()
+                    })
+                    .with_children(|row| {
+                        spawn_sized_button(
+                            row,
+                            "Altar der Ewigkeit",
+                            MenuAction::OpenMetaAltar,
+                            ButtonTextTag::None,
+                            175.0,
+                        );
+                        spawn_sized_button(
+                            row,
+                            "Run-Chronik",
+                            MenuAction::OpenRunHistory,
+                            ButtonTextTag::None,
+                            125.0,
+                        );
+                    });
                 if has_saved_progress {
                     spawn_menu_button(
                         panel,
@@ -482,8 +537,8 @@ fn spawn_main_menu(
                         );
                         spawn_sized_button(
                             row,
-                            "Run-Chronik",
-                            MenuAction::OpenRunHistory,
+                            "Kampfprobe",
+                            MenuAction::EnterCombatTrial,
                             ButtonTextTag::None,
                             150.0,
                         );
@@ -894,8 +949,23 @@ fn spawn_defeated_menu(
         } else {
             String::new()
         };
+        let asc_tag = if run_state.0.ascension_level > 0 {
+            format!(" · Fluch {}", run_state.0.ascension_level)
+        } else {
+            String::new()
+        };
+        let cleared = run_state
+            .0
+            .total_chambers_cleared(false)
+            .min(u8::MAX as usize) as u8;
+        let gained_essence = compute_run_essence(
+            cleared,
+            false,
+            run_state.0.loop_depth.max(1),
+            run_state.0.ascension_level,
+        );
         format!(
-            "Dein Roguelite-Run (Seed #{}) endete in {loop_prefix}Kammer {}/{} ({elapsed}).",
+            "Dein Roguelite-Run (Seed #{}{asc_tag}) endete in {loop_prefix}Kammer {}/{} ({elapsed}) · +{gained_essence} Essenz.",
             run_state.0.seed().unwrap_or(0),
             run_state.0.current_stage + 1,
             run_state.0.total_stages()
@@ -1318,6 +1388,21 @@ fn spawn_run_route_menu(mut commands: Commands, run_state: Res<RunStateRes>) {
                                     },
                                     TextColor(TEXT_GOLD),
                                 ));
+                                if spec.stitched_room_ids.len() > 1 {
+                                    let hall_chain: Vec<&str> = spec
+                                        .stitched_room_ids
+                                        .iter()
+                                        .map(|id| room_display_name_de(id))
+                                        .collect();
+                                    card.spawn((
+                                        Text::new(format!("Pfad: {}", hall_chain.join(" → "))),
+                                        TextFont {
+                                            font_size: FontSize::Px(12.5),
+                                            ..default()
+                                        },
+                                        TextColor(TEXT_MUTED),
+                                    ));
+                                }
                                 card.spawn((
                                     Text::new(spec.mutator.description_de()),
                                     TextFont {
@@ -1345,6 +1430,223 @@ fn spawn_run_route_menu(mut commands: Commands, run_state: Res<RunStateRes>) {
         });
 }
 
+fn room_display_name_de(room_id: &str) -> &'static str {
+    match room_id {
+        "wing_catacombs" => "Katakomben",
+        "wing_belfry" => "Glockenturm",
+        "chamber_alchemist_vault" => "Alchemie-Gewölbe",
+        "chamber_rune_library" => "Runen-Bibliothek",
+        "chamber_crypt_bridge" => "Krypta-Brücke",
+        "boss_altar" => "Boss-Altar",
+        _ => "Halle",
+    }
+}
+
+fn spawn_meta_altar_menu(mut commands: Commands, roguelite_stats: Res<RogueliteStatsRes>) {
+    build_meta_altar_ui(&mut commands, &roguelite_stats.0.meta);
+}
+
+fn rebuild_meta_altar_on_change(
+    mut commands: Commands,
+    roguelite_stats: Res<RogueliteStatsRes>,
+    roots: Query<(Entity, &MetaAltarSnapshot), With<MetaAltarMenuRoot>>,
+) {
+    if !roguelite_stats.is_changed() {
+        return;
+    }
+    let meta = &roguelite_stats.0.meta;
+    let needs_rebuild = roots.iter().any(|(_, snap)| snap.0 != *meta);
+    if !needs_rebuild {
+        return;
+    }
+    for (entity, _) in &roots {
+        commands.entity(entity).despawn();
+    }
+    build_meta_altar_ui(&mut commands, meta);
+}
+
+fn build_meta_altar_ui(commands: &mut Commands, meta: &MetaProgression) {
+    let asc = ascension_spec(meta.selected_ascension);
+    let asc_label = format!(
+        "Fluchstufe {}/{}: {}",
+        meta.selected_ascension, meta.max_unlocked_ascension, asc.title_de
+    );
+
+    commands
+        .spawn((
+            MetaAltarMenuRoot,
+            MetaAltarSnapshot(meta.clone()),
+            Node {
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            BackgroundColor(BG_DARK),
+        ))
+        .with_children(|root| {
+            root.spawn((
+                Node {
+                    width: Val::Px(640.0),
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    padding: UiRect::all(Val::Px(26.0)),
+                    row_gap: Val::Px(10.0),
+                    border: UiRect::all(Val::Px(2.0)),
+                    ..default()
+                },
+                BackgroundColor(PANEL_BG),
+                BorderColor::all(BORDER_HIGHLIGHT),
+            ))
+            .with_children(|panel| {
+                panel.spawn((
+                    Text::new("ALTAR DER EWIGKEIT"),
+                    TextFont {
+                        font_size: FontSize::Px(32.0),
+                        ..default()
+                    },
+                    TextColor(TEXT_GOLD),
+                ));
+                panel.spawn((
+                    Text::new(format!(
+                        "Seelen-Essenz: {} · Gesamt verdient: {} · Höchster bezwungener Fluch: {}",
+                        meta.essence, meta.total_essence_earned, meta.highest_ascension_cleared
+                    )),
+                    TextFont {
+                        font_size: FontSize::Px(14.0),
+                        ..default()
+                    },
+                    TextColor(TEXT_PARCHMENT),
+                ));
+
+                // Ascension selector row
+                panel
+                    .spawn(Node {
+                        width: Val::Percent(100.0),
+                        flex_direction: FlexDirection::Row,
+                        justify_content: JustifyContent::SpaceBetween,
+                        align_items: AlignItems::Center,
+                        padding: UiRect::axes(Val::Px(10.0), Val::Px(8.0)),
+                        border: UiRect::all(Val::Px(1.5)),
+                        ..default()
+                    })
+                    .with_children(|row| {
+                        spawn_sized_button(
+                            row,
+                            "-",
+                            MenuAction::AdjustAscension(-1),
+                            ButtonTextTag::None,
+                            42.0,
+                        );
+                        row.spawn(Node {
+                            flex_direction: FlexDirection::Column,
+                            align_items: AlignItems::Center,
+                            row_gap: Val::Px(2.0),
+                            ..default()
+                        })
+                        .with_children(|mid| {
+                            mid.spawn((
+                                Text::new(asc_label),
+                                TextFont {
+                                    font_size: FontSize::Px(15.5),
+                                    ..default()
+                                },
+                                TextColor(TEXT_GOLD),
+                            ));
+                            mid.spawn((
+                                Text::new(asc.description_de),
+                                TextFont {
+                                    font_size: FontSize::Px(12.5),
+                                    ..default()
+                                },
+                                TextColor(TEXT_MUTED),
+                            ));
+                        });
+                        spawn_sized_button(
+                            row,
+                            "+",
+                            MenuAction::AdjustAscension(1),
+                            ButtonTextTag::None,
+                            42.0,
+                        );
+                    });
+
+                // 5 permanent Soul Essence upgrades
+                for upgrade in MetaUpgradeId::ALL {
+                    let rank = meta.rank(upgrade);
+                    let cost_opt = upgrade.cost_for_next_rank(rank);
+                    let btn_label = match cost_opt {
+                        Some(cost) => format!("{cost} Essenz"),
+                        None => "Maximal".to_string(),
+                    };
+                    let row_bg = if meta.can_afford(upgrade) {
+                        Color::srgb(0.16, 0.13, 0.20)
+                    } else {
+                        Color::srgb(0.11, 0.09, 0.14)
+                    };
+                    panel
+                        .spawn((
+                            Node {
+                                width: Val::Percent(100.0),
+                                flex_direction: FlexDirection::Row,
+                                justify_content: JustifyContent::SpaceBetween,
+                                align_items: AlignItems::Center,
+                                padding: UiRect::axes(Val::Px(12.0), Val::Px(7.0)),
+                                border: UiRect::all(Val::Px(1.0)),
+                                ..default()
+                            },
+                            BackgroundColor(row_bg),
+                            BorderColor::all(BTN_BORDER),
+                        ))
+                        .with_children(|row| {
+                            row.spawn(Node {
+                                flex_direction: FlexDirection::Column,
+                                align_items: AlignItems::FlexStart,
+                                row_gap: Val::Px(2.0),
+                                ..default()
+                            })
+                            .with_children(|info| {
+                                info.spawn((
+                                    Text::new(format!(
+                                        "{} (Stufe {rank}/3)",
+                                        upgrade.display_name_de()
+                                    )),
+                                    TextFont {
+                                        font_size: FontSize::Px(15.0),
+                                        ..default()
+                                    },
+                                    TextColor(TEXT_GOLD),
+                                ));
+                                info.spawn((
+                                    Text::new(upgrade.description_de()),
+                                    TextFont {
+                                        font_size: FontSize::Px(12.5),
+                                        ..default()
+                                    },
+                                    TextColor(TEXT_PARCHMENT),
+                                ));
+                            });
+                            spawn_sized_button(
+                                row,
+                                &btn_label,
+                                MenuAction::BuyMetaUpgrade(upgrade),
+                                ButtonTextTag::None,
+                                126.0,
+                            );
+                        });
+                }
+
+                spawn_menu_button(
+                    panel,
+                    "Zurück zum Hauptmenü",
+                    MenuAction::BackToMainMenu,
+                    ButtonTextTag::None,
+                );
+            });
+        });
+}
+
 fn spawn_run_history_menu(mut commands: Commands, roguelite_stats: Res<RogueliteStatsRes>) {
     let s = &roguelite_stats.0;
     let best_suffix = s.fastest_victory_secs.map_or_else(String::new, |secs| {
@@ -1355,9 +1657,14 @@ fn spawn_run_history_menu(mut commands: Commands, roguelite_stats: Res<Roguelite
     } else {
         String::new()
     };
+    let asc_suffix = if s.meta.highest_ascension_cleared > 0 {
+        format!(" · Max-Fluch: {}", s.meta.highest_ascension_cleared)
+    } else {
+        String::new()
+    };
     let summary = format!(
-        "Siege: {}/{} · Aktuelle Serie: {} · Beste Serie: {}{best_suffix}{loop_suffix}",
-        s.victories, s.total_runs, s.current_streak, s.best_streak
+        "Siege: {}/{} · Serie: {} (Best: {}) · Essenz: {}{best_suffix}{loop_suffix}{asc_suffix}",
+        s.victories, s.total_runs, s.current_streak, s.best_streak, s.meta.essence
     );
 
     commands
@@ -1425,8 +1732,13 @@ fn spawn_run_history_menu(mut commands: Commands, roguelite_stats: Res<Roguelite
                         } else {
                             String::new()
                         };
+                        let asc_prefix = if entry.ascension_level > 0 {
+                            format!("F{} · ", entry.ascension_level)
+                        } else {
+                            String::new()
+                        };
                         let line = format!(
-                            "#{seed} · {loop_prefix}{} · {} ({}/{}) · {} · {} Runen",
+                            "#{seed} · {loop_prefix}{asc_prefix}{} · {} ({}/{}) · {} · {} Runen",
                             entry.class.display_name_de(),
                             status,
                             entry.chambers_cleared,
@@ -1461,6 +1773,7 @@ fn spawn_victory_menu(
     player_combat: Res<PlayerCombat>,
     progress: Res<CampaignProgressRes>,
     run_state: Res<RunStateRes>,
+    roguelite_stats: Res<RogueliteStatsRes>,
 ) {
     let is_roguelite = run_state.0.active;
     let title = if is_roguelite {
@@ -1472,6 +1785,20 @@ fn spawn_victory_menu(
     } else {
         "TRIUMPH IM SANKTUARIUM".to_string()
     };
+    let cleared_count = run_state
+        .0
+        .total_chambers_cleared(true)
+        .min(u8::MAX as usize) as u8;
+    let earned_essence = if is_roguelite {
+        compute_run_essence(
+            cleared_count,
+            true,
+            run_state.0.loop_depth.max(1),
+            run_state.0.ascension_level,
+        )
+    } else {
+        0
+    };
     let subtitle = if is_roguelite {
         let elapsed = format_duration_mm_ss(run_state.0.elapsed_secs.round().max(0.0) as u32);
         let loop_tag = if run_state.0.loop_depth > 1 {
@@ -1479,8 +1806,13 @@ fn spawn_victory_menu(
         } else {
             String::new()
         };
+        let asc_tag = if run_state.0.ascension_level > 0 {
+            format!("Fluch {} · ", run_state.0.ascension_level)
+        } else {
+            String::new()
+        };
         format!(
-            "{} – {loop_tag}Seed #{} · {}/{} Kammern · {} · {} aktive Runen.",
+            "{} – {loop_tag}{asc_tag}Seed #{} · {}/{} Kammern · {} · {} aktive Runen.",
             player_combat.0.class.display_name_de(),
             run_state.0.seed().unwrap_or(0),
             run_state.0.total_stages(),
@@ -1539,6 +1871,33 @@ fn spawn_victory_menu(
                     },
                     TextColor(TEXT_PARCHMENT),
                 ));
+                if is_roguelite {
+                    let unlock_suffix = if let Some(new_tier) = run_state.0.unlocked_ascension {
+                        format!(" · Fluchstufe {new_tier} freigeschaltet!")
+                    } else if run_state.0.ascension_level
+                        >= roguelite_stats.0.meta.highest_ascension_cleared
+                        && roguelite_stats.0.meta.max_unlocked_ascension
+                            > run_state.0.ascension_level
+                    {
+                        format!(
+                            " · Fluchstufe {} freigeschaltet!",
+                            roguelite_stats.0.meta.max_unlocked_ascension
+                        )
+                    } else {
+                        String::new()
+                    };
+                    panel.spawn((
+                        Text::new(format!(
+                            "+{earned_essence} Seelen-Essenz erhalten (Vorrat: {}){unlock_suffix}",
+                            roguelite_stats.0.meta.essence
+                        )),
+                        TextFont {
+                            font_size: FontSize::Px(14.5),
+                            ..default()
+                        },
+                        TextColor(TEXT_GOLD),
+                    ));
+                }
                 if is_roguelite && !player_combat.0.modifiers.is_empty() {
                     panel.spawn((
                         Text::new(format_active_relics(&player_combat.0)),
@@ -1617,8 +1976,13 @@ fn format_progress_line(
         } else {
             String::new()
         };
+        let asc_prefix = if run_state.ascension_level > 0 {
+            format!("Fluch {} · ", run_state.ascension_level)
+        } else {
+            String::new()
+        };
         format!(
-            "{loop_prefix}Run #{} · Kammer {}/{} · Gegner: {} · Runen: {}{mutator_suffix}",
+            "{loop_prefix}{asc_prefix}Run #{} · Kammer {}/{} · Gegner: {} · Runen: {}{mutator_suffix}",
             run_state.seed().unwrap_or(0),
             run_state.current_stage + 1,
             run_state.total_stages(),
@@ -1835,6 +2199,69 @@ fn spawn_playing_hud(
                     },
                     TextColor(TEXT_PARCHMENT),
                 ));
+            });
+
+            // Top-right stitched floor minimap & compass (visible on multi-hall stitched floors)
+            let has_stitched_map = active_room
+                .as_ref()
+                .is_some_and(|r| r.floor_segments.len() > 1);
+            root.spawn((
+                StitchedMinimapRoot,
+                Node {
+                    position_type: PositionType::Absolute,
+                    top: Val::Px(58.0),
+                    right: Val::Px(20.0),
+                    width: Val::Px(240.0),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: Val::Px(4.0),
+                    padding: UiRect::all(Val::Px(8.0)),
+                    border: UiRect::all(Val::Px(1.0)),
+                    ..default()
+                },
+                BackgroundColor(Color::srgba(0.06, 0.05, 0.09, 0.78)),
+                BorderColor::all(BTN_BORDER),
+                if has_stitched_map {
+                    Visibility::Visible
+                } else {
+                    Visibility::Hidden
+                },
+            ))
+            .with_children(|map_panel| {
+                map_panel.spawn((
+                    MinimapCompassText,
+                    Text::new("Blick: N · Feind: —"),
+                    TextFont {
+                        font_size: FontSize::Px(12.5),
+                        ..default()
+                    },
+                    TextColor(TEXT_GOLD),
+                ));
+                for seg_idx in (0..3_usize).rev() {
+                    map_panel
+                        .spawn((
+                            MinimapSegmentBox(seg_idx),
+                            Node {
+                                width: Val::Percent(100.0),
+                                padding: UiRect::axes(Val::Px(6.0), Val::Px(3.0)),
+                                border: UiRect::all(Val::Px(1.0)),
+                                ..default()
+                            },
+                            BackgroundColor(Color::srgba(0.12, 0.10, 0.16, 0.85)),
+                            BorderColor::all(BORDER_MUTED),
+                            Visibility::Hidden,
+                        ))
+                        .with_children(|seg_box| {
+                            seg_box.spawn((
+                                MinimapSegmentText(seg_idx),
+                                Text::new(""),
+                                TextFont {
+                                    font_size: FontSize::Px(12.0),
+                                    ..default()
+                                },
+                                TextColor(TEXT_PARCHMENT),
+                            ));
+                        });
+                }
             });
 
             // Center crosshair + floating damage hitmarker text
@@ -2227,6 +2654,7 @@ struct MenuFlowParams<'w> {
     next_state: ResMut<'w, NextState<AppState>>,
     progress: ResMut<'w, CampaignProgressRes>,
     run_state: ResMut<'w, RunStateRes>,
+    roguelite_stats: ResMut<'w, RogueliteStatsRes>,
     selected_seed: ResMut<'w, SelectedRunSeed>,
     settings: ResMut<'w, UserSettingsRes>,
     settings_return: ResMut<'w, SettingsReturnTarget>,
@@ -2283,9 +2711,16 @@ fn on_menu_button_activate(
             flow.next_state.set(AppState::Playing);
         }
         MenuAction::StartRogueliteRun => {
-            flow.run_state.0 =
-                RunState::start_new_run_for_class(flow.selected_seed.0, fx.player_combat.0.class);
+            let asc_level = flow.roguelite_stats.0.meta.selected_ascension;
+            flow.run_state.0 = RunState::start_new_run_with_ascension(
+                flow.selected_seed.0,
+                fx.player_combat.0.class,
+                asc_level,
+            );
             fx.player_combat.0 = PlayerCombatState::new(fx.player_combat.0.class);
+            fx.player_combat
+                .0
+                .apply_meta_progression(&flow.roguelite_stats.0.meta);
             clear_transient_fx(&mut fx);
             let first_room = flow
                 .run_state
@@ -2326,6 +2761,18 @@ fn on_menu_button_activate(
         MenuAction::OpenRunHistory => {
             flow.next_state.set(AppState::RunHistory);
         }
+        MenuAction::OpenMetaAltar => {
+            flow.next_state.set(AppState::MetaAltar);
+        }
+        MenuAction::BuyMetaUpgrade(upgrade) => {
+            if flow.roguelite_stats.0.meta.purchase(upgrade).is_ok() {
+                fx.sfx.write(PlaySfx::new(SfxId::WingSealPickup));
+                return;
+            }
+        }
+        MenuAction::AdjustAscension(delta) => {
+            flow.roguelite_stats.0.meta.adjust_ascension(delta);
+        }
         MenuAction::PickRunReward(idx) => {
             if let Some(ClaimedReward {
                 relic,
@@ -2334,8 +2781,9 @@ fn on_menu_button_activate(
             }) = flow.run_state.0.claim_reward(idx)
             {
                 let label = relic.modifier.label_de.clone();
+                let heal_amt = flow.run_state.0.post_chamber_heal_amount();
                 fx.player_combat.0.modifiers.add(relic.modifier);
-                fx.player_combat.0.heal(25);
+                fx.player_combat.0.heal(heal_amt);
                 fx.player_combat.0.add_mana(ManaPoolKind::Blue, 25);
                 fx.player_combat.0.add_mana(ManaPoolKind::Green, 25);
                 let bonus_note = if let Some(art) = bonus_artifact {
@@ -2930,5 +3378,175 @@ fn sync_settings_value_labels(
     }
     for mut text in &mut texts.p3() {
         text.0 = sfx.clone();
+    }
+}
+
+fn compass_dir_8(dx: f32, dz: f32) -> &'static str {
+    if dx * dx + dz * dz < 1e-4 {
+        return "N";
+    }
+    let dirs = ["N", "NO", "O", "SO", "S", "SW", "W", "NW"];
+    // North = (0, -1), East = (1, 0), South = (0, 1), West = (-1, 0)
+    let angle = dx.atan2(-dz).rem_euclid(2.0 * PI);
+    let sector = ((angle / (2.0 * PI)) * 8.0).round() as usize % 8;
+    dirs[sector]
+}
+
+type MinimapEnemyQuery<'w, 's> = Query<
+    'w,
+    's,
+    (&'static Transform, &'static CombatTarget),
+    (With<EnemyAgent>, Without<PlayerMotor>),
+>;
+
+type MinimapSegmentBoxQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static MinimapSegmentBox,
+        &'static mut Visibility,
+        &'static mut BorderColor,
+        &'static mut BackgroundColor,
+    ),
+    Without<StitchedMinimapRoot>,
+>;
+
+#[allow(clippy::too_many_arguments)]
+fn update_hud_minimap(
+    active_room: Option<Res<ActiveRoom>>,
+    player_query: Query<&Transform, (With<PlayerMotor>, Without<EnemyAgent>)>,
+    enemies_query: MinimapEnemyQuery<'_, '_>,
+    mut minimap_root: Query<&mut Visibility, With<StitchedMinimapRoot>>,
+    mut compass_query: Query<&mut Text, (With<MinimapCompassText>, Without<MinimapSegmentText>)>,
+    mut seg_boxes: MinimapSegmentBoxQuery<'_, '_>,
+    mut seg_texts: Query<
+        (&MinimapSegmentText, &mut Text, &mut TextColor),
+        Without<MinimapCompassText>,
+    >,
+) {
+    let Some(room) = active_room else {
+        return;
+    };
+    let show_map = room.floor_segments.len() > 1;
+    for mut vis in &mut minimap_root {
+        *vis = if show_map {
+            Visibility::Visible
+        } else {
+            Visibility::Hidden
+        };
+    }
+    if !show_map {
+        return;
+    }
+
+    let Ok(player_tf) = player_query.single() else {
+        return;
+    };
+    let p_pos = player_tf.translation;
+    let forward = player_tf.forward();
+    let heading = compass_dir_8(forward.x, forward.z);
+
+    let current_seg_idx = room
+        .floor_segments
+        .iter()
+        .find(|s| s.contains_xz(p_pos.x, p_pos.z))
+        .map_or(0, |s| s.index);
+
+    let mut seg_alive_counts = vec![0_usize; room.floor_segments.len()];
+    let mut nearest_enemy: Option<(f32, &str)> = None;
+    for (e_tf, target) in &enemies_query {
+        if !target.is_active() {
+            continue;
+        }
+        let e_pos = e_tf.translation;
+        let dx = e_pos.x - p_pos.x;
+        let dz = e_pos.z - p_pos.z;
+        let dist = (dx * dx + dz * dz).sqrt();
+        if nearest_enemy.is_none_or(|(best_d, _)| dist < best_d) {
+            nearest_enemy = Some((dist, compass_dir_8(dx, dz)));
+        }
+        if let Some(seg) = room
+            .floor_segments
+            .iter()
+            .find(|s| s.contains_xz(e_pos.x, e_pos.z))
+        {
+            seg_alive_counts[seg.index] += 1;
+        } else {
+            seg_alive_counts[current_seg_idx] += 1;
+        }
+    }
+
+    let compass_line = if let Some((dist, dir)) = nearest_enemy {
+        format!("Blick: {heading} · Nächster Feind: {dir} ({dist:.0}m)")
+    } else if let Some(door_xz) = room
+        .floor_segments
+        .get(current_seg_idx)
+        .and_then(|s| s.door_north_xz)
+    {
+        let dx = door_xz[0] - p_pos.x;
+        let dz = door_xz[1] - p_pos.z;
+        let dist = (dx * dx + dz * dz).sqrt();
+        format!(
+            "Blick: {heading} · Tor: {} ({dist:.0}m)",
+            compass_dir_8(dx, dz)
+        )
+    } else {
+        format!("Blick: {heading} · Etage geräumt")
+    };
+    for mut text in &mut compass_query {
+        if text.0 != compass_line {
+            text.0 = compass_line.clone();
+        }
+    }
+
+    for (seg_box, mut vis, mut border, mut bg) in &mut seg_boxes {
+        let Some(seg) = room.floor_segments.get(seg_box.0) else {
+            *vis = Visibility::Hidden;
+            continue;
+        };
+        *vis = Visibility::Inherited;
+        let is_current = seg.index == current_seg_idx;
+        let alive = seg_alive_counts.get(seg.index).copied().unwrap_or(0);
+        *border = BorderColor::all(if is_current {
+            BORDER_HIGHLIGHT
+        } else if alive == 0 {
+            GREEN_MANA_FILL
+        } else {
+            BORDER_MUTED
+        });
+        *bg = BackgroundColor(if is_current {
+            Color::srgba(0.24, 0.18, 0.28, 0.92)
+        } else {
+            Color::srgba(0.11, 0.09, 0.15, 0.85)
+        });
+    }
+
+    for (seg_text, mut text, mut color) in &mut seg_texts {
+        let Some(seg) = room.floor_segments.get(seg_text.0) else {
+            continue;
+        };
+        let is_current = seg.index == current_seg_idx;
+        let alive = seg_alive_counts.get(seg.index).copied().unwrap_or(0);
+        let marker = if is_current { "▶ " } else { "" };
+        let status = if alive == 0 {
+            "✓".to_string()
+        } else {
+            format!("{alive}F")
+        };
+        let label = format!(
+            "{marker}{}. {} [{status}]",
+            seg.index + 1,
+            room_display_name_de(&seg.room_id)
+        );
+        if text.0 != label {
+            text.0 = label;
+        }
+        color.0 = if is_current {
+            TEXT_GOLD
+        } else if alive == 0 {
+            GREEN_MANA_FILL
+        } else {
+            TEXT_PARCHMENT
+        };
     }
 }

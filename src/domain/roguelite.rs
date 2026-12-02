@@ -9,6 +9,7 @@ use crate::domain::combat::{ArtifactKind, ManaPoolKind, PlayerClass, PlayerComba
 use crate::domain::enemy::EnemyKind;
 use crate::domain::level::RoomDefinition;
 use crate::domain::modifiers::{ModifierDef, ModifierEffect};
+use crate::domain::persistence::{ascension_spec, MAX_ASCENSION_LEVEL};
 
 const DEFAULT_SEED_NONZERO: u64 = 0x9E37_79B9_7F4A_7C15;
 
@@ -482,8 +483,10 @@ pub fn relic_catalog() -> Vec<RelicEntry> {
 pub struct RunStageSpec {
     /// Zero-based chamber index inside the run.
     pub stage_index: usize,
-    /// Authored room template identifier loaded from `assets/rooms/<room_id>.ron`.
+    /// Primary authored room template identifier (`stitched_room_ids[0]`).
     pub room_id: String,
+    /// Sequence of 1–3 compatible room templates stitched together for this floor.
+    pub stitched_room_ids: Vec<String>,
     /// Localized German HUD title for this chamber.
     pub title_de: String,
     /// Active chamber mutator governing risk/reward modifiers.
@@ -505,6 +508,8 @@ pub struct RunBlueprint {
     pub seed: u64,
     /// One-based Endless descent loop depth (`1` for initial run).
     pub loop_depth: u32,
+    /// Ascension curse tier active for this run (`0..=5`).
+    pub ascension_level: u8,
     /// Active chosen chamber sequence culminating in the final boss stage.
     pub stages: Vec<RunStageSpec>,
     /// Selectable candidate chamber specs per stage (`>= 2` triggers `AppState::RunRoute`).
@@ -518,37 +523,70 @@ fn shuffle_pool<'a>(pool: &mut [(&'a str, &'a str)], rng: &mut SeededRng) {
     }
 }
 
+fn build_stitched_chain(pool: &[(&str, &str)], primary_idx: usize, count: usize) -> Vec<String> {
+    let target_len = count.clamp(1, pool.len().max(1));
+    let mut ids = Vec::with_capacity(target_len);
+    ids.push(pool[primary_idx % pool.len()].0.to_string());
+    let mut step = 1_usize;
+    while ids.len() < target_len && step < pool.len() {
+        let candidate = pool[(primary_idx + step) % pool.len()].0;
+        if !ids.iter().any(|existing| existing == candidate) {
+            ids.push(candidate.to_string());
+        }
+        step += 1;
+    }
+    ids
+}
+
 fn build_combat_stage_spec(
     stage_index: usize,
-    room_id: &str,
+    stitched_room_ids: Vec<String>,
     room_name: &str,
     mutator: ChamberMutator,
     loop_depth: u32,
+    ascension_level: u8,
 ) -> RunStageSpec {
     let depth = loop_depth.max(1);
+    let asc = ascension_spec(ascension_level);
     let loop_hp = 1.0 + 0.35 * ((depth - 1) as f32);
     let loop_dmg = 1.0 + 0.18 * ((depth - 1) as f32);
+    let room_id = stitched_room_ids
+        .first()
+        .cloned()
+        .unwrap_or_else(|| "wing_catacombs".to_string());
+    let chain_suffix = if stitched_room_ids.len() > 1 {
+        format!(" ({} Hallen)", stitched_room_ids.len())
+    } else {
+        String::new()
+    };
     let loop_prefix = if depth > 1 {
         format!("Schleife {depth} · ")
     } else {
         String::new()
     };
     let title_de = if mutator == ChamberMutator::Standard {
-        format!("{loop_prefix}Kammer {}: {room_name}", stage_index + 1)
+        format!(
+            "{loop_prefix}Kammer {}: {room_name}{chain_suffix}",
+            stage_index + 1
+        )
     } else {
         format!(
-            "{loop_prefix}Kammer {}: {room_name} [{}]",
+            "{loop_prefix}Kammer {}: {room_name}{chain_suffix} [{}]",
             stage_index + 1,
             mutator.display_name_de()
         )
     };
     RunStageSpec {
         stage_index,
-        room_id: room_id.to_string(),
+        room_id,
+        stitched_room_ids,
         title_de,
         mutator,
-        enemy_hp_scale: (1.0 + 0.15 * (stage_index as f32)) * mutator.hp_multiplier() * loop_hp,
-        enemy_damage_scale: mutator.damage_multiplier() * loop_dmg,
+        enemy_hp_scale: (1.0 + 0.15 * (stage_index as f32))
+            * mutator.hp_multiplier()
+            * loop_hp
+            * asc.enemy_hp_mult,
+        enemy_damage_scale: mutator.damage_multiplier() * loop_dmg * asc.enemy_damage_mult,
         is_boss_stage: false,
         boss_override: None,
     }
@@ -558,13 +596,26 @@ impl RunBlueprint {
     /// Generates a Loop 1 Roguelite blueprint with `combat_chambers` wing encounters plus Boss Altar.
     #[must_use]
     pub fn generate(seed: u64, combat_chambers: usize) -> Self {
-        Self::generate_for_loop(seed, combat_chambers, 1)
+        Self::generate_with_ascension(seed, combat_chambers, 1, 0)
     }
 
     /// Generates a deterministic Roguelite blueprint scaled for Endless `loop_depth` (`1` = Loop 1).
     #[must_use]
     pub fn generate_for_loop(seed: u64, combat_chambers: usize, loop_depth: u32) -> Self {
+        Self::generate_with_ascension(seed, combat_chambers, loop_depth, 0)
+    }
+
+    /// Generates a deterministic Roguelite blueprint scaled for Endless `loop_depth` and `ascension_level`.
+    #[must_use]
+    pub fn generate_with_ascension(
+        seed: u64,
+        combat_chambers: usize,
+        loop_depth: u32,
+        ascension_level: u8,
+    ) -> Self {
         let depth = loop_depth.max(1);
+        let asc_level = ascension_level.min(MAX_ASCENSION_LEVEL);
+        let asc = ascension_spec(asc_level);
         let rng_seed = if depth > 1 {
             seed ^ u64::from(depth).wrapping_mul(0x9E37_79B9_7F4A_7C15)
         } else {
@@ -585,24 +636,28 @@ impl RunBlueprint {
         ];
 
         if chamber_count <= 3 {
-            let (room0, name0) = pool[0];
-            let s0_mutator = if depth > 1 {
+            let (_room0, name0) = pool[0];
+            let s0_mutator = if depth > 1 || asc.force_stage1_mutator || asc.force_all_mutators {
                 deeper_mutators[rng.next_usize(deeper_mutators.len())]
             } else {
                 ChamberMutator::Standard
             };
-            let s0 = build_combat_stage_spec(0, room0, name0, s0_mutator, depth);
+            let s0_chain = build_stitched_chain(&pool, 0, 2);
+            let s0 = build_combat_stage_spec(0, s0_chain, name0, s0_mutator, depth, asc_level);
             stages.push(s0.clone());
             branch_options.push(vec![s0]);
 
             let mut pool_idx = 1_usize;
             for idx in 1..chamber_count {
-                let (r_a, n_a) = pool[pool_idx];
-                let (r_b, n_b) = pool[pool_idx + 1];
+                let (_r_a, n_a) = pool[pool_idx];
+                let (_r_b, n_b) = pool[pool_idx + 1];
+                let chain_len = if idx >= 2 { 3 } else { 2 };
+                let chain_a = build_stitched_chain(&pool, pool_idx, chain_len);
+                let chain_b = build_stitched_chain(&pool, pool_idx + 1, chain_len);
                 pool_idx += 2;
 
                 let (mut_a, mut_b) = if idx == 1 {
-                    let a = if rng.next_usize(2) == 0 {
+                    let a = if rng.next_usize(2) == 0 && !asc.force_all_mutators {
                         ChamberMutator::Standard
                     } else {
                         ChamberMutator::ArcaneLeyline
@@ -614,7 +669,7 @@ impl RunBlueprint {
                     };
                     (a, b)
                 } else {
-                    let a = if rng.next_usize(2) == 0 {
+                    let a = if rng.next_usize(2) == 0 || asc.force_all_mutators {
                         ChamberMutator::ArcaneLeyline
                     } else {
                         ChamberMutator::Standard
@@ -627,8 +682,8 @@ impl RunBlueprint {
                     (a, b)
                 };
 
-                let opt_a = build_combat_stage_spec(idx, r_a, n_a, mut_a, depth);
-                let opt_b = build_combat_stage_spec(idx, r_b, n_b, mut_b, depth);
+                let opt_a = build_combat_stage_spec(idx, chain_a, n_a, mut_a, depth, asc_level);
+                let opt_b = build_combat_stage_spec(idx, chain_b, n_b, mut_b, depth, asc_level);
                 stages.push(opt_a.clone());
                 branch_options.push(vec![opt_a, opt_b]);
             }
@@ -642,7 +697,11 @@ impl RunBlueprint {
                 ChamberMutator::ArcaneLeyline,
                 ChamberMutator::BloodEclipse,
             ];
-            let mutator_weights = [25_u32, 30, 25, 20];
+            let mutator_weights = if asc.force_all_mutators {
+                [0_u32, 35, 35, 30]
+            } else {
+                [25_u32, 30, 25, 20]
+            };
 
             for idx in 0..chamber_count {
                 if pool_cursor >= pool.len() {
@@ -656,16 +715,20 @@ impl RunBlueprint {
                 pool_cursor += 1;
                 last_room_id = Some(room_id);
 
-                let mutator = if idx == 0 && depth == 1 {
+                let mutator = if idx == 0
+                    && depth == 1
+                    && !asc.force_stage1_mutator
+                    && !asc.force_all_mutators
+                {
                     ChamberMutator::Standard
                 } else {
                     let mut picked =
-                        mutator_options[rng.weighted_pick_index(&mutator_weights).unwrap_or(0)];
+                        mutator_options[rng.weighted_pick_index(&mutator_weights).unwrap_or(1)];
                     if picked != ChamberMutator::Standard
                         && Some(picked) == prev_non_standard_mutator
                     {
                         picked =
-                            mutator_options[rng.weighted_pick_index(&mutator_weights).unwrap_or(0)];
+                            mutator_options[rng.weighted_pick_index(&mutator_weights).unwrap_or(1)];
                     }
                     if picked != ChamberMutator::Standard {
                         prev_non_standard_mutator = Some(picked);
@@ -673,7 +736,14 @@ impl RunBlueprint {
                     picked
                 };
 
-                let spec = build_combat_stage_spec(idx, room_id, room_name, mutator, depth);
+                let spec = build_combat_stage_spec(
+                    idx,
+                    vec![room_id.to_string()],
+                    room_name,
+                    mutator,
+                    depth,
+                    asc_level,
+                );
                 stages.push(spec.clone());
                 branch_options.push(vec![spec]);
             }
@@ -697,10 +767,11 @@ impl RunBlueprint {
         let boss_stage = RunStageSpec {
             stage_index: chamber_count,
             room_id: "boss_altar".to_string(),
+            stitched_room_ids: vec!["boss_altar".to_string()],
             title_de: boss_title,
             mutator: ChamberMutator::Standard,
-            enemy_hp_scale: 1.15 * loop_hp,
-            enemy_damage_scale: loop_dmg,
+            enemy_hp_scale: 1.15 * loop_hp * asc.enemy_hp_mult,
+            enemy_damage_scale: loop_dmg * asc.enemy_damage_mult,
             is_boss_stage: true,
             boss_override: Some(boss_kind),
         };
@@ -710,26 +781,34 @@ impl RunBlueprint {
         Self {
             seed,
             loop_depth: depth,
+            ascension_level: asc_level,
             stages,
             branch_options,
         }
     }
 
-    /// Returns true if every stage and branch option references a loaded room with Stage 2 connectors.
+    /// Returns true if every stage and branch option references loaded rooms with compatible Stage 2 connectors.
     #[must_use]
     pub fn validate_rooms(&self, rooms: &HashMap<String, RoomDefinition>) -> bool {
-        let stages_ok = !self.stages.is_empty()
-            && self.stages.iter().all(|stage| {
+        let stage_chain_ok = |stage: &RunStageSpec| -> bool {
+            if stage.stitched_room_ids.is_empty() {
+                return false;
+            }
+            let all_loaded = stage
+                .stitched_room_ids
+                .iter()
+                .all(|id| rooms.get(id).is_some_and(|r| !r.connectors.is_empty()));
+            let pairs_ok = stage.stitched_room_ids.windows(2).all(|pair| {
                 rooms
-                    .get(&stage.room_id)
-                    .is_some_and(|r| !r.connectors.is_empty())
+                    .get(&pair[0])
+                    .zip(rooms.get(&pair[1]))
+                    .is_some_and(|(a, b)| !a.find_compatible_connectors(b, 0.5).is_empty())
             });
-        let branches_ok = self.branch_options.iter().flatten().all(|stage| {
-            rooms
-                .get(&stage.room_id)
-                .is_some_and(|r| !r.connectors.is_empty())
-        });
-        stages_ok && branches_ok
+            all_loaded && pairs_ok
+        };
+        !self.stages.is_empty()
+            && self.stages.iter().all(stage_chain_ok)
+            && self.branch_options.iter().flatten().all(stage_chain_ok)
     }
 }
 
@@ -791,6 +870,8 @@ pub struct RunState {
     pub class: PlayerClass,
     /// One-based Endless descent loop depth (`1` for initial run).
     pub loop_depth: u32,
+    /// Active Ascension curse tier (`0..=5`) for this run.
+    pub ascension_level: u8,
     /// Generated chamber sequence for the current run.
     pub blueprint: Option<RunBlueprint>,
     /// Zero-based index into `blueprint.stages`.
@@ -813,23 +894,39 @@ pub struct RunState {
     pub elapsed_secs: f32,
     /// Guard ensuring victory/defeat is recorded into `RogueliteStats` at most once per run.
     pub outcome_recorded: bool,
+    /// Total Soul Essence already credited to `RogueliteStats.meta` for this run.
+    pub awarded_essence: u32,
+    /// Newly unlocked Ascension tier during the latest victory in this run, if any.
+    pub unlocked_ascension: Option<u8>,
 }
 
 impl RunState {
     /// Initializes an active 4-chamber Roguelite run from `seed` for `IronPriest`.
     #[must_use]
     pub fn start_new_run(seed: u64) -> Self {
-        Self::start_new_run_for_class(seed, PlayerClass::IronPriest)
+        Self::start_new_run_with_ascension(seed, PlayerClass::IronPriest, 0)
     }
 
     /// Initializes an active 4-chamber (3 wing chambers + Boss Altar) Roguelite run for `class`.
     #[must_use]
     pub fn start_new_run_for_class(seed: u64, class: PlayerClass) -> Self {
+        Self::start_new_run_with_ascension(seed, class, 0)
+    }
+
+    /// Initializes a 4-chamber Roguelite run for `class` and `ascension_level` (`0..=5`).
+    #[must_use]
+    pub fn start_new_run_with_ascension(
+        seed: u64,
+        class: PlayerClass,
+        ascension_level: u8,
+    ) -> Self {
+        let asc = ascension_level.min(MAX_ASCENSION_LEVEL);
         Self {
             active: true,
             class,
             loop_depth: 1,
-            blueprint: Some(RunBlueprint::generate_for_loop(seed, 3, 1)),
+            ascension_level: asc,
+            blueprint: Some(RunBlueprint::generate_with_ascension(seed, 3, 1, asc)),
             current_stage: 0,
             pending_rewards: Vec::new(),
             pending_route_choices: Vec::new(),
@@ -840,7 +937,15 @@ impl RunState {
             reroll_count: 0,
             elapsed_secs: 0.0,
             outcome_recorded: false,
+            awarded_essence: 0,
+            unlocked_ascension: None,
         }
+    }
+
+    /// Health restored between cleared chambers after Ascension penalties.
+    #[must_use]
+    pub fn post_chamber_heal_amount(&self) -> i32 {
+        (25 - ascension_spec(self.ascension_level).stage_heal_penalty).max(5)
     }
 
     /// Returns the active run's seed, if any.
@@ -1073,13 +1178,19 @@ impl RunState {
         }
         let seed = self.seed()?;
         self.loop_depth = self.loop_depth.max(1).saturating_add(1);
-        self.blueprint = Some(RunBlueprint::generate_for_loop(seed, 3, self.loop_depth));
+        self.blueprint = Some(RunBlueprint::generate_with_ascension(
+            seed,
+            3,
+            self.loop_depth,
+            self.ascension_level,
+        ));
         self.current_stage = 0;
         self.pending_rewards.clear();
         self.pending_route_choices.clear();
         self.stage_cleared = false;
         self.awaiting_reward_delay = 0.0;
         self.shrine_used_this_stage = false;
+        self.unlocked_ascension = None;
         self.current_spec().map(|s| s.room_id.clone())
     }
 
@@ -1323,5 +1434,24 @@ mod tests {
         }
         assert!(counts[0] > counts[1]);
         assert!(counts[1] > counts[2]);
+    }
+
+    #[test]
+    fn stitched_blueprint_builds_multi_room_chains_and_applies_ascension() {
+        let bp_a0 = RunBlueprint::generate_with_ascension(1337, 3, 1, 0);
+        let bp_a5 = RunBlueprint::generate_with_ascension(1337, 3, 1, 5);
+        assert_eq!(bp_a0.stages[0].stitched_room_ids.len(), 2);
+        assert_eq!(bp_a0.branch_options[1][0].stitched_room_ids.len(), 2);
+        assert_eq!(bp_a0.branch_options[2][0].stitched_room_ids.len(), 3);
+        assert_eq!(
+            bp_a0.stages[3].stitched_room_ids,
+            vec!["boss_altar".to_string()]
+        );
+        assert_ne!(bp_a5.stages[0].mutator, ChamberMutator::Standard);
+        assert!(bp_a5.stages[0].enemy_hp_scale > bp_a0.stages[0].enemy_hp_scale);
+        assert!(bp_a5.stages[0].enemy_damage_scale > bp_a0.stages[0].enemy_damage_scale);
+
+        let run_a5 = RunState::start_new_run_with_ascension(1337, PlayerClass::IronPriest, 5);
+        assert_eq!(run_a5.post_chamber_heal_amount(), 15);
     }
 }

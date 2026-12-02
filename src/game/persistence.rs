@@ -7,7 +7,7 @@ use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode};
 
 use crate::domain::combat::PlayerClass;
 use crate::domain::persistence::{
-    campaign_save_path, default_save_dir, roguelite_stats_path, save_campaign,
+    campaign_save_path, compute_run_essence, default_save_dir, roguelite_stats_path, save_campaign,
     save_roguelite_stats, save_settings, settings_file_path, try_load_campaign,
     try_load_roguelite_stats, try_load_settings, CampaignSave, RogueliteStats, RunHistoryEntry,
     UserSettings, VisualModePreference,
@@ -233,6 +233,32 @@ fn record_roguelite_outcome(
         .min(u8::MAX as usize) as u8;
     let duration_secs = run_state.0.elapsed_secs.round().max(1.0) as u32;
     let relic_count = player_combat.0.modifiers.len().min(u8::MAX as usize) as u8;
+    let total_essence = compute_run_essence(
+        chambers_cleared,
+        victory,
+        loop_depth,
+        run_state.0.ascension_level,
+    );
+    let delta_essence = total_essence.saturating_sub(run_state.0.awarded_essence);
+    if delta_essence > 0 {
+        roguelite_stats.0.meta.essence =
+            roguelite_stats.0.meta.essence.saturating_add(delta_essence);
+        roguelite_stats.0.meta.total_essence_earned = roguelite_stats
+            .0
+            .meta
+            .total_essence_earned
+            .saturating_add(delta_essence);
+        run_state.0.awarded_essence = total_essence;
+    }
+    if victory {
+        if let Some(new_tier) = roguelite_stats
+            .0
+            .meta
+            .record_ascension_victory(run_state.0.ascension_level)
+        {
+            run_state.0.unlocked_ascension = Some(new_tier);
+        }
+    }
     if !run_state.0.outcome_recorded {
         run_state.0.outcome_recorded = true;
         let entry = RunHistoryEntry {
@@ -244,6 +270,7 @@ fn record_roguelite_outcome(
             duration_secs,
             relic_count,
             loop_depth: loop_depth.min(u32::from(u8::MAX)) as u8,
+            ascension_level: run_state.0.ascension_level,
         };
         roguelite_stats.0.record_run(entry);
     } else {

@@ -4,7 +4,7 @@ use bevy::prelude::*;
 
 use crate::domain::collision::CollisionWorld;
 use crate::domain::combat::{PlayerClass, PlayerCombatState};
-use crate::domain::level::RoomDefinition;
+use crate::domain::level::{FloorSegmentInfo, RoomDefinition};
 use crate::domain::persistence::{RogueliteStats, UserSettings, VisualModePreference};
 use crate::domain::progression::CampaignProgress;
 use crate::domain::roguelite::RunState;
@@ -33,6 +33,7 @@ pub enum AppState {
     RunReward,
     RunRoute,
     RunHistory,
+    MetaAltar,
     Defeated,
     Victory,
 }
@@ -82,13 +83,15 @@ impl From<VisualMode> for VisualModePreference {
     }
 }
 
-/// Loaded room definition and active collision geometry for the current space.
+/// Loaded room definition, floor segment layout, and active collision geometry for the current space.
 #[derive(Resource, Debug, Clone)]
 pub struct ActiveRoom {
-    /// Parsed and validated RON room data.
+    /// Parsed and validated RON room data (single or stitched multi-hall floor).
     pub definition: RoomDefinition,
     /// Deterministic collision world constructed from blocking solids.
     pub collision: CollisionWorld,
+    /// Ordered segment metadata for multi-hall stitched Roguelite floors.
+    pub floor_segments: Vec<FloorSegmentInfo>,
 }
 
 /// Pending runtime room transition target identifier (e.g., `"wing_catacombs"`).
