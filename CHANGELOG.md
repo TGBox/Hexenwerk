@@ -1,21 +1,34 @@
 # Changelog
 
+## SemVer v0.6.0
+
+- 2026-12-02 (0402d53): feat: add stage 2 of the implementation run, add new roguelite arenas, add 15 relicts plus chamber modifiers with synergies and curses, update HUD
+
 ## SemVer v0.4.0
 
-- 2026-12-01 (pending): feat(r1): add seeded Roguelite runs (3 escalating chambers + Boss-Altar) with rune/alchemy relic rewards after each cleared chamber
-- 2026-12-01 (dfde209): fix(review): resolve ECS query conflict, room transition race, billboard rotation, and add headless smoke test
-- 2026-12-01 (e79d330): feat: mvp finish
-- 2026-12-01 (0091110): feat(m5): add procedural retro SFX, settings menu, and local persistence
-- 2026-12-01 (26f97a4): feat: continue
-- 2026-11-30 (7d77a4a): feat(m3): add enemy AI archetypes, Tome-of-Overdrive, portable artifacts, and catacombs arena
+- 2026-12-02 (ae15050): Merge pull request #6 from TGBox/r1
+- 2026-12-02 (4f32ca5): feat: enemy rework
+- 2026-12-01 (0f14d5e): fix: next step
 
 ## SemVer v0.3.0
 
-- 2026-11-30 (9dc3ef7): feat(m2): add classes, 6 dual-visual weapons, dual mana, and combat feedback
+- 2026-12-01 (dfde209): fix(review): resolve ECS query conflict, room transition race, billboard rotation, and add headless smoke test
+- 2026-12-01 (a623e5c): Merge pull request #5 from TGBox/mvp-finish
+- 2026-12-01 (e79d330): feat: mvp finish
+- 2026-12-01 (2b497a0): Merge pull request #4 from TGBox/m5
+- 2026-12-01 (0091110): feat(m5): add procedural retro SFX, settings menu, and local persistence
+- 2026-12-01 (2eab384): Merge pull request #3 from TGBox/develop
+- 2026-12-01 (26f97a4): feat: continue
+- 2026-11-30 (7d77a4a): feat(m3): add enemy AI archetypes, Tome-of-Overdrive, portable artifacts, and catacombs arena
+- 2026-11-30 (ea27324): chore(release): bump version to v0.3.0
 
 ## SemVer v0.2.0
 
-- 2026-11-30 (41b71a0): feat(m1): build Bevy 0.20 foundation, Sanctuary Hub, and live 2.5D/3D dual visuals
+- 2026-11-30 (7354a31): Merge pull request #2 from TGBox/develop
+- 2026-11-30 (9dc3ef7): feat(m2): add classes, 6 dual-visual weapons, dual mana, and combat feedback
+- 2026-11-30 (730b16f): Merge pull request #1 from TGBox/develop
+- 2026-11-30 (651b803): fix: fix github action
+- 2026-11-30 (d5a673f): feat(m1): build Bevy 0.20 foundation, Sanctuary Hub, and live 2.5D/3D dual visuals
 
 ## SemVer v0.1.0
 

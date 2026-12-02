@@ -11,11 +11,13 @@ use bevy::input::InputPlugin;
 use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 
-use hexenwerk::domain::persistence::{campaign_save_path, settings_file_path};
-use hexenwerk::domain::roguelite::RunState;
+use hexenwerk::domain::persistence::{
+    campaign_save_path, roguelite_stats_path, settings_file_path, try_load_roguelite_stats,
+};
+use hexenwerk::domain::roguelite::{ClaimedReward, RunState};
 use hexenwerk::game::persistence::SavePathsRes;
 use hexenwerk::game::state::{
-    ActiveRoom, AppState, PlayerCombat, RoomTransitionRequest, RunStateRes,
+    ActiveRoom, AppState, PlayerCombat, RogueliteStatsRes, RoomTransitionRequest, RunStateRes,
 };
 use hexenwerk::game::HexenwerkPlugin;
 
@@ -38,6 +40,7 @@ fn build_headless_app(save_dir: &Path) -> App {
     app.insert_resource(SavePathsRes {
         settings_path: settings_file_path(save_dir),
         campaign_path: campaign_save_path(save_dir),
+        roguelite_stats_path: roguelite_stats_path(save_dir),
     });
 
     app
@@ -109,7 +112,12 @@ fn roguelite_run_starts_transitions_and_applies_reward_modifier() {
 
     let mut run = RunState::start_new_run(4242);
     run.roll_reward_choices();
-    let Some((relic, Some(next_room))) = run.claim_reward(0) else {
+    let Some(ClaimedReward {
+        relic,
+        next_room: Some(next_room),
+        ..
+    }) = run.claim_reward(0)
+    else {
         panic!("roguelite reward claim should produce a relic and next room");
     };
 
@@ -134,6 +142,20 @@ fn roguelite_run_starts_transitions_and_applies_reward_modifier() {
         Some(next_room.as_str())
     );
     assert_eq!(app.world().resource::<PlayerCombat>().0.modifiers.len(), 1);
+
+    app.world_mut()
+        .resource_mut::<NextState<AppState>>()
+        .set(AppState::Victory);
+    app.update();
+    app.update();
+
+    let stats_res = &app.world().resource::<RogueliteStatsRes>().0;
+    assert_eq!(stats_res.total_runs, 1);
+    assert_eq!(stats_res.victories, 1);
+    let stats_path = roguelite_stats_path(&temp_dir);
+    let persisted =
+        try_load_roguelite_stats(&stats_path).expect("roguelite_stats.ron should persist on disk");
+    assert_eq!(persisted.victories, 1);
 
     let _ = fs::remove_dir_all(temp_dir);
 }

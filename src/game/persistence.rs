@@ -7,12 +7,15 @@ use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode};
 
 use crate::domain::combat::PlayerClass;
 use crate::domain::persistence::{
-    campaign_save_path, default_save_dir, save_campaign, save_settings, settings_file_path,
-    try_load_campaign, try_load_settings, CampaignSave, UserSettings, VisualModePreference,
+    campaign_save_path, default_save_dir, roguelite_stats_path, save_campaign,
+    save_roguelite_stats, save_settings, settings_file_path, try_load_campaign,
+    try_load_roguelite_stats, try_load_settings, CampaignSave, RogueliteStats, RunHistoryEntry,
+    UserSettings, VisualModePreference,
 };
 use crate::domain::progression::CampaignProgress;
 use crate::game::state::{
-    CampaignProgressRes, PlayerCombat, StartupPhase, UserSettingsRes, VisualMode,
+    AppState, CampaignProgressRes, PlayerCombat, RogueliteStatsRes, RunStateRes, StartupPhase,
+    UserSettingsRes, VisualMode,
 };
 
 /// Plugin managing startup restoration and change-driven persistence for settings and campaign progress.
@@ -26,12 +29,15 @@ impl Plugin for PersistencePlugin {
                 Startup,
                 load_persisted_state.in_set(StartupPhase::Persistence),
             )
+            .add_systems(OnEnter(AppState::Victory), record_roguelite_victory)
+            .add_systems(OnEnter(AppState::Defeated), record_roguelite_defeat)
             .add_systems(
                 Update,
                 (
                     sync_runtime_modes_to_settings,
                     persist_settings_on_change,
                     persist_campaign_on_change,
+                    persist_roguelite_stats_on_change,
                 )
                     .chain(),
             );
@@ -45,6 +51,8 @@ pub struct SavePathsRes {
     pub settings_path: PathBuf,
     /// Path to `campaign_save.ron`.
     pub campaign_path: PathBuf,
+    /// Path to `roguelite_stats.ron`.
+    pub roguelite_stats_path: PathBuf,
 }
 
 impl Default for SavePathsRes {
@@ -53,6 +61,7 @@ impl Default for SavePathsRes {
         Self {
             settings_path: settings_file_path(&dir),
             campaign_path: campaign_save_path(&dir),
+            roguelite_stats_path: roguelite_stats_path(&dir),
         }
     }
 }
@@ -66,6 +75,7 @@ fn load_persisted_state(
     mut settings_res: ResMut<UserSettingsRes>,
     mut visual_mode: ResMut<VisualMode>,
     mut progress: ResMut<CampaignProgressRes>,
+    mut roguelite_stats: ResMut<RogueliteStatsRes>,
     mut player_combat: ResMut<PlayerCombat>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
     mut ready: ResMut<PersistenceReady>,
@@ -78,6 +88,10 @@ fn load_persisted_state(
         warn!("Failed to load campaign save (using defaults): {err}");
         CampaignSave::default()
     });
+    let stats = try_load_roguelite_stats(&paths.roguelite_stats_path).unwrap_or_else(|err| {
+        warn!("Failed to load roguelite stats (using defaults): {err}");
+        RogueliteStats::default()
+    });
 
     *visual_mode = VisualMode::from(settings.visual_mode);
     if settings.fullscreen {
@@ -86,6 +100,7 @@ fn load_persisted_state(
         }
     }
     settings_res.0 = settings;
+    roguelite_stats.0 = stats;
 
     progress.0 = campaign.progress;
     if player_combat.0.class != campaign.selected_class {
@@ -172,4 +187,72 @@ fn persist_campaign_on_change(
     } else {
         *last_saved = Some(snapshot);
     }
+}
+
+fn persist_roguelite_stats_on_change(
+    ready: Res<PersistenceReady>,
+    paths: Res<SavePathsRes>,
+    roguelite_stats: Res<RogueliteStatsRes>,
+    mut last_saved: Local<Option<RogueliteStats>>,
+) {
+    if !ready.0 {
+        return;
+    }
+    if last_saved.is_none() {
+        *last_saved = Some(roguelite_stats.0.clone());
+        return;
+    }
+    if last_saved.as_ref() == Some(&roguelite_stats.0) {
+        return;
+    }
+
+    if let Err(err) = save_roguelite_stats(&paths.roguelite_stats_path, &roguelite_stats.0) {
+        warn!("Failed to persist roguelite stats: {err}");
+    } else {
+        *last_saved = Some(roguelite_stats.0.clone());
+    }
+}
+
+fn record_roguelite_outcome(
+    victory: bool,
+    run_state: &mut RunStateRes,
+    player_combat: &PlayerCombat,
+    roguelite_stats: &mut RogueliteStatsRes,
+) {
+    if !run_state.0.active || run_state.0.outcome_recorded {
+        return;
+    }
+    run_state.0.outcome_recorded = true;
+    let total_chambers = run_state.0.total_stages().min(u8::MAX as usize) as u8;
+    let chambers_cleared = if victory {
+        total_chambers
+    } else {
+        run_state.0.current_stage.min(u8::MAX as usize) as u8
+    };
+    let entry = RunHistoryEntry {
+        seed: run_state.0.seed().unwrap_or(0),
+        class: player_combat.0.class,
+        victory,
+        chambers_cleared,
+        total_chambers,
+        duration_secs: run_state.0.elapsed_secs.round().max(1.0) as u32,
+        relic_count: player_combat.0.modifiers.len().min(u8::MAX as usize) as u8,
+    };
+    roguelite_stats.0.record_run(entry);
+}
+
+fn record_roguelite_victory(
+    mut run_state: ResMut<RunStateRes>,
+    player_combat: Res<PlayerCombat>,
+    mut roguelite_stats: ResMut<RogueliteStatsRes>,
+) {
+    record_roguelite_outcome(true, &mut run_state, &player_combat, &mut roguelite_stats);
+}
+
+fn record_roguelite_defeat(
+    mut run_state: ResMut<RunStateRes>,
+    player_combat: Res<PlayerCombat>,
+    mut roguelite_stats: ResMut<RogueliteStatsRes>,
+) {
+    record_roguelite_outcome(false, &mut run_state, &player_combat, &mut roguelite_stats);
 }

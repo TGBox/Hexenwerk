@@ -244,6 +244,7 @@ fn overdrive_and_artifact_input(
     mut commands: Commands,
     keyboard: Res<ButtonInput<KeyCode>>,
     registry: Res<VisualRegistry>,
+    run_state: Res<RunStateRes>,
     mut player_combat: ResMut<PlayerCombat>,
     mut feedback: ResMut<CombatFeedbackState>,
     mut sfx: MessageWriter<PlaySfx>,
@@ -308,6 +309,11 @@ fn overdrive_and_artifact_input(
                     max_radius: radius,
                 });
 
+                let overdrive_scale = if run_state.0.active {
+                    run_state.0.current_mutator().overdrive_charge_scale()
+                } else {
+                    1.0
+                };
                 let mut total_dealt = 0;
                 let mut any_killed = false;
                 for (mut target, maybe_enemy) in &mut targets {
@@ -319,7 +325,9 @@ fn overdrive_and_artifact_input(
                         let outcome = target.health.apply_damage(damage);
                         target.hit_flash_timer = 0.24;
                         total_dealt += outcome.dealt;
-                        player_combat.0.register_combat_hit(outcome.killed);
+                        player_combat
+                            .0
+                            .register_combat_hit_with_scale(outcome.killed, overdrive_scale);
                         if outcome.killed {
                             any_killed = true;
                             if target.respawns {
@@ -357,6 +365,17 @@ fn overdrive_and_artifact_input(
     }
 }
 
+type CombatTargetQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static mut CombatTarget,
+        Option<&'static mut EnemyAgent>,
+    ),
+    Without<Projectile>,
+>;
+
 #[allow(clippy::too_many_arguments)]
 fn weapon_fire_input(
     mut commands: Commands,
@@ -364,11 +383,12 @@ fn weapon_fire_input(
     active_room: Option<Res<ActiveRoom>>,
     visual_mode: Res<VisualMode>,
     registry: Res<VisualRegistry>,
+    run_state: Res<RunStateRes>,
     mut player_combat: ResMut<PlayerCombat>,
     mut feedback: ResMut<CombatFeedbackState>,
     mut sfx: MessageWriter<PlaySfx>,
     camera_query: Query<&GlobalTransform, With<PlayerCamera>>,
-    mut targets: Query<(Entity, &mut CombatTarget)>,
+    mut targets: CombatTargetQuery<'_, '_>,
 ) {
     if !mouse_buttons.pressed(MouseButton::Left) {
         return;
@@ -392,6 +412,12 @@ fn weapon_fire_input(
     };
 
     let overdriven = player_combat.0.overdrive.is_active();
+    let overdrive_scale = if run_state.0.active {
+        run_state.0.current_mutator().overdrive_charge_scale()
+    } else {
+        1.0
+    };
+    let chain_mod_pct = player_combat.0.modifiers.chain_lightning_pct();
     feedback.add_trauma(spec.recoil_trauma);
     feedback.muzzle_flash_timer = if overdriven { 0.13 } else { 0.09 };
     let fire_sfx = match spec.mana_cost {
@@ -413,7 +439,7 @@ fn weapon_fire_input(
             let max_reach = wall_dist.unwrap_or(range);
 
             let mut closest: Option<(Entity, f32)> = None;
-            for (entity, target) in &targets {
+            for (entity, target, _) in &targets {
                 if !target.is_active() {
                     continue;
                 }
@@ -430,10 +456,13 @@ fn weapon_fire_input(
 
             if let Some((hit_entity, dist)) = closest {
                 let impact = origin + forward * dist;
-                if let Ok((_, mut target)) = targets.get_mut(hit_entity) {
+                let mut hit_landed = false;
+                if let Ok((_, mut target, maybe_enemy)) = targets.get_mut(hit_entity) {
                     apply_hit_to_target(
                         &mut target,
+                        maybe_enemy,
                         spec.damage,
+                        overdrive_scale,
                         &mut player_combat.0,
                         &mut feedback,
                         &mut sfx,
@@ -441,6 +470,23 @@ fn weapon_fire_input(
                         &registry,
                         impact,
                         spec.id,
+                    );
+                    hit_landed = true;
+                }
+                if hit_landed && chain_mod_pct > 0.0 {
+                    trigger_chain_lightning(
+                        hit_entity,
+                        impact,
+                        spec.damage,
+                        chain_mod_pct,
+                        overdrive_scale,
+                        spec.id,
+                        &mut player_combat.0,
+                        &mut feedback,
+                        &mut sfx,
+                        &mut commands,
+                        &registry,
+                        &mut targets,
                     );
                 }
             } else if let Some(w_dist) = wall_dist {
@@ -460,7 +506,7 @@ fn weapon_fire_input(
             let max_reach = wall_dist.unwrap_or(range);
 
             let mut closest: Option<(Entity, f32)> = None;
-            for (entity, target) in &targets {
+            for (entity, target, _) in &targets {
                 if !target.is_active() {
                     continue;
                 }
@@ -490,10 +536,13 @@ fn weapon_fire_input(
             });
 
             if let Some((hit_entity, _)) = closest {
-                if let Ok((_, mut target)) = targets.get_mut(hit_entity) {
+                let mut hit_landed = false;
+                if let Ok((_, mut target, maybe_enemy)) = targets.get_mut(hit_entity) {
                     apply_hit_to_target(
                         &mut target,
+                        maybe_enemy,
                         spec.damage,
+                        overdrive_scale,
                         &mut player_combat.0,
                         &mut feedback,
                         &mut sfx,
@@ -502,43 +551,30 @@ fn weapon_fire_input(
                         beam_end,
                         spec.id,
                     );
+                    hit_landed = true;
                 }
 
-                // Overdriven Storm Grimoire chains lightning to the nearest secondary target within 5.5 m.
-                if overdriven {
-                    let mut chain_candidate: Option<(Entity, f32, Vec3)> = None;
-                    for (other_entity, other) in &targets {
-                        if other_entity == hit_entity || !other.is_active() {
-                            continue;
-                        }
-                        let chest = other.base_position + Vec3::Y * (other.height * 0.55);
-                        let dist = chest.distance(beam_end);
-                        if dist <= 5.5 && chain_candidate.is_none_or(|(_, best, _)| dist < best) {
-                            chain_candidate = Some((other_entity, dist, chest));
-                        }
-                    }
-
-                    if let Some((chain_entity, _, chain_pos)) = chain_candidate {
-                        let arc = registry.spawn_lightning_beam(&mut commands, beam_end, chain_pos);
-                        commands.entity(arc).insert(TransientBeam {
-                            remaining_secs: 0.16,
-                            total_secs: 0.16,
-                        });
-                        if let Ok((_, mut chain_target)) = targets.get_mut(chain_entity) {
-                            let chain_dmg = ((spec.damage as f32) * 0.6).round() as i32;
-                            apply_hit_to_target(
-                                &mut chain_target,
-                                chain_dmg,
-                                &mut player_combat.0,
-                                &mut feedback,
-                                &mut sfx,
-                                &mut commands,
-                                &registry,
-                                chain_pos,
-                                spec.id,
-                            );
-                        }
-                    }
+                // Overdriven Storm Grimoire or Storm Conduit relic chains lightning to the nearest secondary target.
+                let effective_chain_pct = if overdriven {
+                    chain_mod_pct.max(0.60)
+                } else {
+                    chain_mod_pct
+                };
+                if hit_landed && effective_chain_pct > 0.0 {
+                    trigger_chain_lightning(
+                        hit_entity,
+                        beam_end,
+                        spec.damage,
+                        effective_chain_pct,
+                        overdrive_scale,
+                        spec.id,
+                        &mut player_combat.0,
+                        &mut feedback,
+                        &mut sfx,
+                        &mut commands,
+                        &registry,
+                        &mut targets,
+                    );
                 }
             } else if wall_dist.is_some() {
                 spawn_impact_sparks(&mut commands, &registry, beam_end, spec.id, 6);
@@ -557,7 +593,7 @@ fn weapon_fire_input(
                 .raycast(origin.to_array(), forward.to_array(), 60.0)
                 .unwrap_or(45.0);
             let mut aim_dist = wall_aim;
-            for (_, target) in &targets {
+            for (_, target, _) in &targets {
                 if !target.is_active() {
                     continue;
                 }
@@ -603,16 +639,24 @@ fn step_projectiles(
     time: Res<Time>,
     active_room: Option<Res<ActiveRoom>>,
     registry: Res<VisualRegistry>,
+    run_state: Res<RunStateRes>,
     mut player_combat: ResMut<PlayerCombat>,
     mut feedback: ResMut<CombatFeedbackState>,
     mut sfx: MessageWriter<PlaySfx>,
     mut projectiles: Query<(Entity, &mut Transform, &mut Projectile)>,
-    mut targets: Query<(Entity, &mut CombatTarget), Without<Projectile>>,
+    mut targets: CombatTargetQuery<'_, '_>,
 ) {
     let Some(room) = active_room else {
         return;
     };
     let dt = time.delta_secs().min(0.05);
+    let overdrive_scale = if run_state.0.active {
+        run_state.0.current_mutator().overdrive_charge_scale()
+    } else {
+        1.0
+    };
+    let frost_proc_secs = player_combat.0.modifiers.frost_proc_secs();
+    let chain_mod_pct = player_combat.0.modifiers.chain_lightning_pct();
 
     for (proj_entity, mut tf, mut proj) in &mut projectiles {
         proj.remaining_secs -= dt;
@@ -637,7 +681,7 @@ fn step_projectiles(
         let max_t = wall_hit.unwrap_or(step_len);
 
         let mut target_hit: Option<(Entity, f32)> = None;
-        for (target_entity, target) in &targets {
+        for (target_entity, target, _) in &targets {
             if !target.is_active() {
                 continue;
             }
@@ -666,7 +710,7 @@ fn step_projectiles(
                 let mut any_killed = false;
                 let direct_entity = target_hit.map(|(e, _)| e);
 
-                for (entity, mut target) in &mut targets {
+                for (entity, mut target, maybe_enemy) in &mut targets {
                     if !target.is_active() {
                         continue;
                     }
@@ -682,7 +726,9 @@ fn step_projectiles(
                         let outcome = target.health.apply_damage(dmg);
                         target.hit_flash_timer = 0.24;
                         total_dealt += outcome.dealt;
-                        player_combat.0.register_combat_hit(outcome.killed);
+                        player_combat
+                            .0
+                            .register_combat_hit_with_scale(outcome.killed, overdrive_scale);
                         if outcome.killed {
                             any_killed = true;
                             if target.respawns {
@@ -690,6 +736,10 @@ fn step_projectiles(
                             }
                             feedback.set_notice(format!("{} bezwungen!", target.label_de), 1.8);
                             spawn_impact_sparks(&mut commands, &registry, center, proj.weapon, 10);
+                        } else if frost_proc_secs > 0.0 {
+                            if let Some(mut enemy) = maybe_enemy {
+                                enemy.brain.apply_chill(frost_proc_secs);
+                            }
                         }
                     }
                 }
@@ -704,10 +754,13 @@ fn step_projectiles(
                 }
                 spawn_impact_sparks(&mut commands, &registry, impact_pos, proj.weapon, 12);
             } else if let Some((hit_entity, _)) = target_hit {
-                if let Ok((_, mut target)) = targets.get_mut(hit_entity) {
+                let mut hit_landed = false;
+                if let Ok((_, mut target, maybe_enemy)) = targets.get_mut(hit_entity) {
                     apply_hit_to_target(
                         &mut target,
+                        maybe_enemy,
                         proj.damage,
+                        overdrive_scale,
                         &mut player_combat.0,
                         &mut feedback,
                         &mut sfx,
@@ -715,6 +768,23 @@ fn step_projectiles(
                         &registry,
                         impact_pos,
                         proj.weapon,
+                    );
+                    hit_landed = true;
+                }
+                if hit_landed && chain_mod_pct > 0.0 {
+                    trigger_chain_lightning(
+                        hit_entity,
+                        impact_pos,
+                        proj.damage,
+                        chain_mod_pct,
+                        overdrive_scale,
+                        proj.weapon,
+                        &mut player_combat.0,
+                        &mut feedback,
+                        &mut sfx,
+                        &mut commands,
+                        &registry,
+                        &mut targets,
                     );
                 }
             } else {
@@ -731,7 +801,9 @@ fn step_projectiles(
 #[allow(clippy::too_many_arguments)]
 fn apply_hit_to_target(
     target: &mut CombatTarget,
+    maybe_enemy: Option<Mut<EnemyAgent>>,
     damage: i32,
+    overdrive_scale: f32,
     player_combat: &mut PlayerCombatState,
     feedback: &mut CombatFeedbackState,
     sfx: &mut MessageWriter<PlaySfx>,
@@ -742,7 +814,15 @@ fn apply_hit_to_target(
 ) {
     let outcome = target.health.apply_damage(damage);
     target.hit_flash_timer = 0.20;
-    player_combat.register_combat_hit(outcome.killed);
+    player_combat.register_combat_hit_with_scale(outcome.killed, overdrive_scale);
+    if !outcome.killed {
+        let frost_secs = player_combat.modifiers.frost_proc_secs();
+        if frost_secs > 0.0 {
+            if let Some(mut enemy) = maybe_enemy {
+                enemy.brain.apply_chill(frost_secs);
+            }
+        }
+    }
     feedback.register_hit(outcome.dealt, outcome.killed);
     spawn_impact_sparks(
         commands,
@@ -760,6 +840,58 @@ fn apply_hit_to_target(
         sfx.write(PlaySfx::new(SfxId::EnemyDefeated));
     } else if outcome.dealt > 0 {
         sfx.write(PlaySfx::new(SfxId::HitConfirm));
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn trigger_chain_lightning(
+    origin_entity: Entity,
+    origin_pos: Vec3,
+    base_damage: i32,
+    chain_pct: f32,
+    overdrive_scale: f32,
+    weapon: WeaponId,
+    player_combat: &mut PlayerCombatState,
+    feedback: &mut CombatFeedbackState,
+    sfx: &mut MessageWriter<PlaySfx>,
+    commands: &mut Commands,
+    registry: &VisualRegistry,
+    targets: &mut CombatTargetQuery<'_, '_>,
+) {
+    let mut chain_candidate: Option<(Entity, f32, Vec3)> = None;
+    for (other_entity, other, _) in targets.iter() {
+        if other_entity == origin_entity || !other.is_active() {
+            continue;
+        }
+        let chest = other.base_position + Vec3::Y * (other.height * 0.55);
+        let dist = chest.distance(origin_pos);
+        if dist <= 5.5 && chain_candidate.is_none_or(|(_, best, _)| dist < best) {
+            chain_candidate = Some((other_entity, dist, chest));
+        }
+    }
+
+    if let Some((chain_entity, _, chain_pos)) = chain_candidate {
+        let arc = registry.spawn_lightning_beam(commands, origin_pos, chain_pos);
+        commands.entity(arc).insert(TransientBeam {
+            remaining_secs: 0.16,
+            total_secs: 0.16,
+        });
+        if let Ok((_, mut chain_target, maybe_enemy)) = targets.get_mut(chain_entity) {
+            let chain_dmg = ((base_damage as f32) * chain_pct).round().max(1.0) as i32;
+            apply_hit_to_target(
+                &mut chain_target,
+                maybe_enemy,
+                chain_dmg,
+                overdrive_scale,
+                player_combat,
+                feedback,
+                sfx,
+                commands,
+                registry,
+                chain_pos,
+                weapon,
+            );
+        }
     }
 }
 
@@ -865,6 +997,7 @@ fn update_combat_targets(
 
 fn update_mana_pickups(
     time: Res<Time>,
+    run_state: Res<RunStateRes>,
     mut player_combat: ResMut<PlayerCombat>,
     mut feedback: ResMut<CombatFeedbackState>,
     mut sfx: MessageWriter<PlaySfx>,
@@ -874,6 +1007,11 @@ fn update_mana_pickups(
     let dt = time.delta_secs();
     let elapsed = time.elapsed_secs();
     let player_pos = player_query.single().ok().map(|tf| tf.translation);
+    let mana_mult = if run_state.0.active {
+        run_state.0.current_mutator().mana_pickup_multiplier()
+    } else {
+        1
+    };
 
     for (mut pickup, mut tf, mut vis) in &mut pickups {
         if pickup.respawn_timer > 0.0 {
@@ -894,7 +1032,9 @@ fn update_mana_pickups(
             .length();
             let vert_dist = (p_pos.y - pickup.base_position.y).abs();
             if horiz_dist <= MANA_PICKUP_RADIUS && vert_dist <= 2.0 {
-                let gained = player_combat.0.add_mana(pickup.kind, pickup.amount);
+                let gained = player_combat
+                    .0
+                    .add_mana(pickup.kind, pickup.amount * mana_mult);
                 if gained > 0 {
                     pickup.respawn_timer = MANA_RESPAWN_SECS;
                     *vis = Visibility::Hidden;
@@ -1002,7 +1142,11 @@ fn update_roguelite_chamber_clear(
     mut sfx: MessageWriter<PlaySfx>,
     enemies_query: AliveEnemyQuery<'_, '_>,
 ) {
-    if !run_state.0.active || run_state.0.is_final_stage() {
+    if !run_state.0.active {
+        return;
+    }
+    run_state.0.elapsed_secs += time.delta_secs();
+    if run_state.0.is_final_stage() {
         return;
     }
 

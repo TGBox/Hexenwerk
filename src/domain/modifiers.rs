@@ -19,6 +19,16 @@ pub enum ModifierEffect {
     OverdriveChargeMultiplier(f32),
     /// Adds extra spread projectiles to projectile weapons.
     ExtraProjectiles(u8),
+    /// Restores flat player health on each enemy kill.
+    LifeStealOnKill(i32),
+    /// Restores flat Blue and Green mana on each enemy kill.
+    ManaOnKill(i32),
+    /// Chills enemies hit by weapons for the given duration in seconds.
+    FrostProcSecs(f32),
+    /// Weapon hits arc lightning to the nearest secondary enemy for a damage fraction.
+    ChainLightningPct(f32),
+    /// Multiplies incoming player damage (`< 1.0` mitigates, `> 1.0` amplifies).
+    IncomingDamageMultiplier(f32),
 }
 
 /// Serializable modifier definition attached to active player combat state.
@@ -124,6 +134,40 @@ impl CombatModifiers {
         })
     }
 
+    fn aggregate_sum_f32<F>(&self, max: f32, extract: F) -> f32
+    where
+        F: Fn(ModifierEffect) -> Option<f32>,
+    {
+        let mut total = 0.0_f32;
+        for modifier in &self.modifiers {
+            for &effect in &modifier.effects {
+                if let Some(v) = extract(effect) {
+                    if v.is_finite() && v > 0.0 {
+                        total += v;
+                    }
+                }
+            }
+        }
+        total.clamp(0.0, max)
+    }
+
+    fn aggregate_sum_i32<F>(&self, max: i32, extract: F) -> i32
+    where
+        F: Fn(ModifierEffect) -> Option<i32>,
+    {
+        let mut total = 0_i32;
+        for modifier in &self.modifiers {
+            for &effect in &modifier.effects {
+                if let Some(v) = extract(effect) {
+                    if v > 0 {
+                        total = total.saturating_add(v);
+                    }
+                }
+            }
+        }
+        total.clamp(0, max)
+    }
+
     /// Additional projectiles added to projectile weapons, clamped to `0..=6`.
     #[must_use]
     pub fn extra_projectiles(&self) -> u8 {
@@ -136,6 +180,51 @@ impl CombatModifiers {
             }
         }
         total.min(6)
+    }
+
+    /// Health restored per enemy kill, clamped to `0..=40`.
+    #[must_use]
+    pub fn lifesteal_on_kill(&self) -> i32 {
+        self.aggregate_sum_i32(40, |e| match e {
+            ModifierEffect::LifeStealOnKill(v) => Some(v),
+            _ => None,
+        })
+    }
+
+    /// Blue and Green mana restored per enemy kill, clamped to `0..=30`.
+    #[must_use]
+    pub fn mana_on_kill(&self) -> i32 {
+        self.aggregate_sum_i32(30, |e| match e {
+            ModifierEffect::ManaOnKill(v) => Some(v),
+            _ => None,
+        })
+    }
+
+    /// Chill duration applied to enemies on weapon hit in seconds, clamped to `0.0..=5.0`.
+    #[must_use]
+    pub fn frost_proc_secs(&self) -> f32 {
+        self.aggregate_sum_f32(5.0, |e| match e {
+            ModifierEffect::FrostProcSecs(v) => Some(v),
+            _ => None,
+        })
+    }
+
+    /// Fraction of weapon hit damage arced to a nearby secondary enemy, clamped to `0.0..=0.75`.
+    #[must_use]
+    pub fn chain_lightning_pct(&self) -> f32 {
+        self.aggregate_sum_f32(0.75, |e| match e {
+            ModifierEffect::ChainLightningPct(v) => Some(v),
+            _ => None,
+        })
+    }
+
+    /// Combined incoming damage multiplier clamped to `0.50..=2.0`.
+    #[must_use]
+    pub fn incoming_damage_multiplier(&self) -> f32 {
+        self.aggregate_product(0.50, 2.0, |e| match e {
+            ModifierEffect::IncomingDamageMultiplier(v) => Some(v),
+            _ => None,
+        })
     }
 
     /// Applies stacked modifiers onto `spec`, leaving base MVP stats untouched when empty.
@@ -239,6 +328,53 @@ mod tests {
         };
         let Ok(decoded) = ron::from_str::<CombatModifiers>(&encoded) else {
             panic!("modifiers should deserialize from RON");
+        };
+        assert_eq!(decoded, modifiers);
+    }
+
+    #[test]
+    fn synergy_and_cursed_modifiers_clamp_and_roundtrip_via_ron() {
+        let mut modifiers = CombatModifiers::default();
+        assert_eq!(modifiers.lifesteal_on_kill(), 0);
+        assert_eq!(modifiers.mana_on_kill(), 0);
+        assert_eq!(modifiers.frost_proc_secs(), 0.0);
+        assert_eq!(modifiers.chain_lightning_pct(), 0.0);
+        assert_eq!(modifiers.incoming_damage_multiplier(), 1.0);
+
+        modifiers.add(ModifierDef {
+            id: "synergy_a".to_string(),
+            label_de: "Synergie A".to_string(),
+            effects: vec![
+                ModifierEffect::LifeStealOnKill(25),
+                ModifierEffect::ManaOnKill(20),
+                ModifierEffect::FrostProcSecs(3.5),
+                ModifierEffect::ChainLightningPct(0.50),
+                ModifierEffect::IncomingDamageMultiplier(0.40),
+            ],
+        });
+        modifiers.add(ModifierDef {
+            id: "synergy_b".to_string(),
+            label_de: "Synergie B".to_string(),
+            effects: vec![
+                ModifierEffect::LifeStealOnKill(30),
+                ModifierEffect::ManaOnKill(25),
+                ModifierEffect::FrostProcSecs(4.0),
+                ModifierEffect::ChainLightningPct(0.60),
+                ModifierEffect::IncomingDamageMultiplier(0.80),
+            ],
+        });
+
+        assert_eq!(modifiers.lifesteal_on_kill(), 40);
+        assert_eq!(modifiers.mana_on_kill(), 30);
+        assert_eq!(modifiers.frost_proc_secs(), 5.0);
+        assert_eq!(modifiers.chain_lightning_pct(), 0.75);
+        assert_eq!(modifiers.incoming_damage_multiplier(), 0.50);
+
+        let Ok(encoded) = ron::to_string(&modifiers) else {
+            panic!("synergy modifiers should serialize to RON");
+        };
+        let Ok(decoded) = ron::from_str::<CombatModifiers>(&encoded) else {
+            panic!("synergy modifiers should deserialize from RON");
         };
         assert_eq!(decoded, modifiers);
     }

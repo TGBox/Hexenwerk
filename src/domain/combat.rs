@@ -809,7 +809,7 @@ impl PlayerCombatState {
         self.health - before
     }
 
-    /// Applies incoming damage to shield first, then health.
+    /// Applies incoming damage (scaled by active modifiers) to shield first, then health.
     pub fn take_damage(&mut self, amount: i32) -> PlayerDamageOutcome {
         if amount <= 0 || self.health <= 0 {
             return PlayerDamageOutcome {
@@ -819,13 +819,21 @@ impl PlayerCombatState {
             };
         }
 
-        let absorbed = self.shield.min(amount);
+        let effective_amount = if self.modifiers.is_empty() {
+            amount
+        } else {
+            ((amount as f32) * self.modifiers.incoming_damage_multiplier())
+                .round()
+                .max(1.0) as i32
+        };
+
+        let absorbed = self.shield.min(effective_amount);
         self.shield -= absorbed;
         if self.shield == 0 {
             self.shield_timer = 0.0;
         }
 
-        let remaining_dmg = amount - absorbed;
+        let remaining_dmg = effective_amount - absorbed;
         let prev_hp = self.health;
         self.health = (self.health - remaining_dmg).max(0);
 
@@ -872,11 +880,34 @@ impl PlayerCombatState {
         }
     }
 
-    /// Adds Tome-of-Overdrive charge when landing a hit (`+14%` hit, `+22%` bonus on kill).
+    /// Adds Tome-of-Overdrive charge when landing a hit (`+14%` hit, `+22%` bonus on kill)
+    /// and triggers on-kill lifesteal/mana-siphon modifiers.
     pub fn register_combat_hit(&mut self, killed: bool) {
+        self.register_combat_hit_with_scale(killed, 1.0);
+    }
+
+    /// Variant of `register_combat_hit` applying an external chamber Overdrive charge scale.
+    pub fn register_combat_hit_with_scale(&mut self, killed: bool, external_overdrive_scale: f32) {
         let bonus = if killed { 22.0 } else { 0.0 };
+        let scale = if external_overdrive_scale.is_finite() {
+            external_overdrive_scale.max(0.0)
+        } else {
+            1.0
+        };
         self.overdrive
-            .add_charge((14.0 + bonus) * self.modifiers.overdrive_charge_multiplier());
+            .add_charge((14.0 + bonus) * self.modifiers.overdrive_charge_multiplier() * scale);
+
+        if killed {
+            let heal_on_kill = self.modifiers.lifesteal_on_kill();
+            if heal_on_kill > 0 {
+                self.heal(heal_on_kill);
+            }
+            let mana_on_kill = self.modifiers.mana_on_kill();
+            if mana_on_kill > 0 {
+                self.add_mana(ManaPoolKind::Blue, mana_on_kill);
+                self.add_mana(ManaPoolKind::Green, mana_on_kill);
+            }
+        }
     }
 
     /// Activates Tome-of-Overdrive if fully charged.
@@ -1370,5 +1401,50 @@ mod tests {
             }
             other => panic!("expected scaled FrostNova, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn on_kill_siphon_and_incoming_damage_modifiers_apply() {
+        use crate::domain::modifiers::{ModifierDef, ModifierEffect};
+
+        let mut combat = PlayerCombatState::new(PlayerClass::IronPriest);
+        combat.health = 50;
+        combat.blue_mana = 10;
+        combat.green_mana = 10;
+        combat.modifiers.add(ModifierDef {
+            id: "blood_pact".to_string(),
+            label_de: "Blutpakt".to_string(),
+            effects: vec![
+                ModifierEffect::LifeStealOnKill(12),
+                ModifierEffect::ManaOnKill(15),
+                ModifierEffect::IncomingDamageMultiplier(1.25),
+            ],
+        });
+
+        // Non-kill hit does not heal or restore mana.
+        combat.register_combat_hit_with_scale(false, 1.3);
+        assert_eq!(combat.health, 50);
+        assert_eq!(combat.blue_mana, 10);
+        assert!((combat.overdrive.charge - 18.2).abs() < 1e-4);
+
+        // Kill hit restores HP and both mana pools.
+        combat.register_combat_hit_with_scale(true, 1.0);
+        assert_eq!(combat.health, 62);
+        assert_eq!(combat.blue_mana, 25);
+        assert_eq!(combat.green_mana, 25);
+
+        // Incoming damage 20 * 1.25 = 25.
+        let cursed_hit = combat.take_damage(20);
+        assert_eq!(cursed_hit.health_lost, 25);
+        assert_eq!(combat.health, 37);
+
+        // Defensive modifier stacks multiplicatively: 1.25 * 0.64 = 0.80 -> 20 * 0.8 = 16.
+        combat.modifiers.add(ModifierDef {
+            id: "ward".to_string(),
+            label_de: "Schutzrune".to_string(),
+            effects: vec![ModifierEffect::IncomingDamageMultiplier(0.64)],
+        });
+        let mitigated_hit = combat.take_damage(20);
+        assert_eq!(mitigated_hit.health_lost, 16);
     }
 }

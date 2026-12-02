@@ -1,0 +1,80 @@
+(
+    id: "chamber_alchemist_vault",
+    title_de: "Alchemie-Gewölbe",
+    ambient_color: (0.18, 0.25, 0.24),
+    ambient_brightness: 128.0,
+    fog_color: (0.04, 0.07, 0.06),
+    fog_density: 0.026,
+    player_spawn: (0.0, 0.0, 9.5),
+    player_yaw_deg: 0.0,
+    solids: [
+        // Main sunken alchemy vault floor
+        (min: (-12.0, -0.5, -12.0), max: (12.0, 0.0, 12.0), material: CryptFloor, blocks_movement: true),
+        // Vaulted obsidian ceiling
+        (min: (-12.5, 9.0, -12.5), max: (12.5, 9.6, 12.5), material: Obsidian, blocks_movement: true),
+
+        // Perimeter walls
+        (min: (-12.5, 0.0, -12.5), max: (12.5, 9.0, -12.0), material: MossyBrick, blocks_movement: true),
+        (min: (-12.5, 0.0, 12.0), max: (12.5, 9.0, 12.5), material: CathedralStone, blocks_movement: true),
+        (min: (-12.5, 0.0, -12.0), max: (-12.0, 9.0, 12.0), material: MossyBrick, blocks_movement: true),
+        (min: (12.0, 0.0, -12.0), max: (12.5, 9.0, 12.0), material: MossyBrick, blocks_movement: true),
+
+        // Raised west and east alchemy galleries (1.05 m)
+        (min: (-12.0, 0.0, -12.0), max: (-6.5, 1.05, 4.0), material: RuneStone, blocks_movement: true),
+        (min: (6.5, 0.0, -12.0), max: (12.0, 1.05, 4.0), material: RuneStone, blocks_movement: true),
+
+        // Raised north altar platform (1.05 m)
+        (min: (-6.5, 0.0, -12.0), max: (6.5, 1.05, -7.5), material: RuneStone, blocks_movement: true),
+
+        // Central 3-step staircase ascending to the north altar (0.35 m per step)
+        (min: (-3.0, 0.0, -5.5), max: (3.0, 0.35, -4.5), material: CathedralStone, blocks_movement: true),
+        (min: (-3.0, 0.0, -6.5), max: (3.0, 0.70, -5.5), material: CathedralStone, blocks_movement: true),
+        (min: (-3.0, 0.0, -7.5), max: (3.0, 1.05, -6.5), material: CathedralStone, blocks_movement: true),
+
+        // Bronze railing trims flanking the altar stair and gallery fronts
+        (min: (-6.5, 1.05, -7.8), max: (-3.0, 1.85, -7.4), material: BronzeTrim, blocks_movement: true),
+        (min: (3.0, 1.05, -7.8), max: (6.5, 1.85, -7.4), material: BronzeTrim, blocks_movement: true),
+        (min: (-6.8, 1.05, 3.6), max: (-6.4, 1.85, 4.0), material: BronzeTrim, blocks_movement: true),
+        (min: (6.4, 1.05, 3.6), max: (6.8, 1.85, 4.0), material: BronzeTrim, blocks_movement: true),
+    ],
+    lights: [
+        (position: (-9.2, 3.1, 2.2), color: (0.28, 0.96, 0.56), intensity: 260000.0, range: 16.0, flicker_amplitude: 0.12),
+        (position: (9.2, 3.1, 2.2), color: (0.28, 0.96, 0.56), intensity: 260000.0, range: 16.0, flicker_amplitude: 0.12),
+        (position: (-4.5, 3.2, -9.5), color: (1.0, 0.68, 0.24), intensity: 280000.0, range: 17.0, flicker_amplitude: 0.14),
+        (position: (4.5, 3.2, -9.5), color: (1.0, 0.68, 0.24), intensity: 280000.0, range: 17.0, flicker_amplitude: 0.14),
+    ],
+    props: [
+        (id: "vault_brazier_sw", kind: Brazier, position: (-9.2, 1.05, 2.2), scale: 1.0),
+        (id: "vault_brazier_se", kind: Brazier, position: (9.2, 1.05, 2.2), scale: 1.0),
+        (id: "vault_brazier_nw", kind: Brazier, position: (-4.5, 1.05, -9.5), scale: 1.0),
+        (id: "vault_brazier_ne", kind: Brazier, position: (4.5, 1.05, -9.5), scale: 1.0),
+        (id: "vault_mana_blue", kind: ManaCrystalBlue, position: (-4.8, 0.0, 4.0), scale: 1.0),
+        (id: "vault_mana_green", kind: ManaCrystalGreen, position: (4.8, 0.0, 4.0), scale: 1.0),
+        (id: "vault_relic_west", kind: StoneRelic, position: (-9.5, 1.05, -9.5), scale: 1.1),
+        (id: "vault_relic_east", kind: StoneRelic, position: (9.5, 1.05, -9.5), scale: 1.1),
+        (id: "vault_portal_frame_return", kind: PortalFrame, position: (0.0, 0.0, 11.2), scale: 1.2),
+    ],
+    enemies: [
+        (id: "vault_acolyte_west", kind: Acolyte, position: (-9.2, 1.05, -1.5)),
+        (id: "vault_acolyte_east", kind: Acolyte, position: (9.2, 1.05, -1.5)),
+        (id: "vault_wisp_west", kind: GargoyleWisp, position: (-4.0, 2.6, -2.0)),
+        (id: "vault_wisp_east", kind: GargoyleWisp, position: (4.0, 2.6, -2.0)),
+        (id: "vault_golem_floor", kind: IronGolem, position: (0.0, 0.0, 1.0)),
+        (id: "vault_golem_altar", kind: IronGolem, position: (0.0, 1.05, -9.8)),
+    ],
+    seal_reward: None,
+    portals: [
+        (
+            id: "portal_return_hub",
+            label_de: "Sanktuarium",
+            target_room: "sanctuary_hub",
+            position: (0.0, 1.5, 11.0),
+            half_extents: (1.8, 2.0, 1.5),
+            required_seals: 0,
+        ),
+    ],
+    connectors: [
+        (id: "south_vault_gate", position: (0.0, 0.0, 12.0), facing: South, width: 3.6, height: 4.0),
+        (id: "north_vault_gate", position: (0.0, 1.05, -12.0), facing: North, width: 3.6, height: 4.0),
+    ],
+)

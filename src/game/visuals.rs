@@ -2278,8 +2278,8 @@ impl Canvas {
                 let n = (hash_px(x as u32, y as u32, seed) % 1000) as f32 / 1000.0;
                 let grad = 1.0 - top_dark * (1.0 - y as f32 / self.h as f32);
                 let k = grad * (1.0 - grime * 0.5 + grime * n);
-                for ch in 0..3 {
-                    self.px[i][ch] = (self.px[i][ch] as f32 * k).clamp(0.0, 255.0) as u8;
+                for ch in self.px[i].iter_mut().take(3) {
+                    *ch = (*ch as f32 * k).clamp(0.0, 255.0) as u8;
                 }
             }
         }
@@ -2800,7 +2800,12 @@ mod tests {
 
             let mut opaque = 0;
             let mut glowing = 0;
-            for (px, gl) in albedo.chunks_exact(4).zip(mask.chunks_exact(4)) {
+            for (px, gl) in albedo
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(mask.as_chunks::<4>().0.iter())
+            {
                 let lit = gl[0] > 0 || gl[1] > 0 || gl[2] > 0;
                 if px[3] > 0 {
                     opaque += 1;
