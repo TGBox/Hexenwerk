@@ -8,7 +8,7 @@ use crate::domain::collision::CollisionWorld;
 use crate::domain::combat::{HealthPool, ManaPoolKind};
 use crate::domain::level::{PropSpawnDef, PropVisualKind, RoomDefinition};
 use crate::domain::progression::CampaignProgress;
-use crate::domain::roguelite::RunState;
+use crate::domain::roguelite::{ChamberMutator, RunState};
 use crate::game::combat::{CombatTarget, ManaPickup, WingSealPickup};
 use crate::game::enemy::EnemyAgent;
 use crate::game::player::{PlayerCamera, PlayerMotor};
@@ -117,13 +117,19 @@ fn process_room_transition(
     }
 
     if let Ok(mut fog) = camera_query.single_mut() {
-        fog.color = Color::srgb(
-            definition.fog_color[0],
-            definition.fog_color[1],
-            definition.fog_color[2],
-        );
+        let mut fog_r = definition.fog_color[0];
+        let mut fog_g = definition.fog_color[1];
+        let mut fog_b = definition.fog_color[2];
+        let mut fog_density = definition.fog_density;
+        if run_state.0.active && run_state.0.current_mutator() == ChamberMutator::BloodEclipse {
+            fog_r = (fog_r + 0.07).min(1.0);
+            fog_g *= 0.65;
+            fog_b *= 0.65;
+            fog_density *= 1.35;
+        }
+        fog.color = Color::srgb(fog_r, fog_g, fog_b);
         fog.falloff = FogFalloff::Exponential {
-            density: definition.fog_density,
+            density: fog_density,
         };
     }
 
@@ -136,6 +142,20 @@ fn process_room_transition(
     feedback.hitmarker_timer = 0.0;
     feedback.combat_notice = None;
     feedback.combat_notice_timer = 0.0;
+
+    if run_state.0.active {
+        let mutator = run_state.0.current_mutator();
+        if mutator != ChamberMutator::Standard {
+            feedback.set_notice(
+                format!(
+                    "{}: {}",
+                    mutator.display_name_de(),
+                    mutator.description_de()
+                ),
+                4.0,
+            );
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

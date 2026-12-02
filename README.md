@@ -2,8 +2,8 @@
 
 Eine eigenständige Rust-Adaption im Geiste von *Heretic* und *Hexen* – umgesetzt mit **Bevy 0.20**, modularen `RON`-Räumen und einem jederzeit umschaltbaren **Dual-Visual-Modus** (*2.5D-Sprites* ↔ *Low-Poly-3D*).
 
-> **Aktueller Stand: Stufe 2 – Meilenstein R1 (Roguelite-Modus & Runen-Synergien)**
-> Deterministische **Seeded-Roguelite-Runs** (3 eskalierende Kammern + *Boss-Altar*) mit konfigurierbarem Seed und wählbaren **Runen-/Alchemie-Relikten** nach jeder geräumten Kammer (`CombatModifiers`), parallel zur vollständigen 4-Raum-Kampagne aus Stufe 1 (*Sanktuarium*, *Katakomben*, *Glockenturm*, *Boss-Altar*), **Dual-Visual-Modus** (`F2`), Retro-SFX inklusive `.ogg`/`.wav`-Overrides, Einstellungsmenü und lokaler Persistenz ([Modding-Leitfaden](docs/modding-and-assets.md)).
+> **Aktueller Stand: Stufe 2 – Meilenstein R2 (Erweiterter Roguelite-Modus, Kammer-Mutatoren & Runen-Synergien)**
+> Deterministische **Seeded-Roguelite-Runs** über einen 5-Kammern-Pool (*Katakomben*, *Glockenturm*, *Alchemie-Gewölbe*, *Runen-Bibliothek*, *Krypta-Brücke* + *Boss-Altar*) mit **Kammer-Mutatoren** (*Elite-Prüfung*, *Arkane Leylinie*, *Blut-Finsternis*), 15 wählbaren **Runen-/Alchemie-Relikten** inkl. Lebensraub, Mana-Siphon, Frost-Procs, Kettenblitz und Fluch-Pakten (`CombatModifiers`) sowie persistenter Run-Bilanz (`roguelite_stats.ron`), parallel zur 4-Raum-Kampagne aus Stufe 1, **Dual-Visual-Modus** (`F2`), Kreatur-SFX & -Präsenz, Retro-SFX inklusive `.ogg`/`.wav`-Overrides und Einstellungsmenü ([Modding-Leitfaden](docs/modding-and-assets.md)).
 
 ## Voraussetzungen
 
@@ -16,7 +16,7 @@ Eine eigenständige Rust-Adaption im Geiste von *Heretic* und *Hexen* – umgese
 cargo run
 ```
 
-## Steuerung (Stufe 2 – R1)
+## Steuerung (Stufe 2 – R2)
 
 - `WASD` / Pfeiltasten: Bewegen
 - `Maus`: Umsehen
@@ -44,6 +44,9 @@ Hexenwerk/
 ├── assets/
 │   └── rooms/
 │       ├── boss_altar.ron
+│       ├── chamber_alchemist_vault.ron
+│       ├── chamber_crypt_bridge.ron
+│       ├── chamber_rune_library.ron
 │       ├── sanctuary_hub.ron
 │       ├── wing_belfry.ron
 │       └── wing_catacombs.ron
@@ -68,6 +71,7 @@ Hexenwerk/
 │   │   ├── audio.rs
 │   │   ├── combat.rs
 │   │   ├── enemy.rs
+│   │   ├── enemy_fx.rs
 │   │   ├── hud.rs
 │   │   ├── level_loader.rs
 │   │   ├── mod.rs

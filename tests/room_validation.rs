@@ -1,5 +1,6 @@
 //! Integration tests validating authored RON room files against the collision solver.
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use hexenwerk::domain::collision::{CollisionWorld, CylinderCollider};
@@ -7,6 +8,7 @@ use hexenwerk::domain::combat::{ray_intersect_cylinder, TargetCylinder};
 use hexenwerk::domain::enemy::{enemy_spec, EnemyKind};
 use hexenwerk::domain::level::{PropVisualKind, RoomDefinition};
 use hexenwerk::domain::progression::WingSealId;
+use hexenwerk::domain::roguelite::{RunBlueprint, ROGUELITE_CHAMBER_POOL};
 
 #[test]
 fn sanctuary_hub_loads_validates_and_supports_spawn() {
@@ -293,4 +295,103 @@ fn all_authored_rooms_have_compatible_stage2_connectors() {
             .is_empty(),
         "belfry north_bell_gate should match catacombs south_return_gate"
     );
+
+    let vault = RoomDefinition::load_from_file(&base.join("chamber_alchemist_vault.ron"))
+        .expect("chamber_alchemist_vault.ron should be valid");
+    let library = RoomDefinition::load_from_file(&base.join("chamber_rune_library.ron"))
+        .expect("chamber_rune_library.ron should be valid");
+    let bridge = RoomDefinition::load_from_file(&base.join("chamber_crypt_bridge.ron"))
+        .expect("chamber_crypt_bridge.ron should be valid");
+
+    for chamber in [&vault, &library, &bridge] {
+        assert!(!chamber.connectors.is_empty());
+        assert!(
+            !chamber.find_compatible_connectors(&boss, 0.05).is_empty(),
+            "{} north gate should match boss south_sanctum_gate",
+            chamber.id
+        );
+        assert!(
+            !catacombs
+                .find_compatible_connectors(chamber, 0.05)
+                .is_empty(),
+            "catacombs north_crypt_gate should match {} south gate",
+            chamber.id
+        );
+    }
+    assert!(!vault.find_compatible_connectors(&library, 0.05).is_empty());
+    assert!(!library.find_compatible_connectors(&bridge, 0.05).is_empty());
+    assert!(!bridge.find_compatible_connectors(&vault, 0.05).is_empty());
+}
+
+fn assert_roguelite_chamber_valid(
+    room_id: &str,
+    expected_enemies: usize,
+    stair_start: [f32; 3],
+    stair_steps: usize,
+    expected_dais_y: f32,
+) {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("assets/rooms")
+        .join(format!("{room_id}.ron"));
+    let room = RoomDefinition::load_from_file(&path)
+        .unwrap_or_else(|e| panic!("{room_id}.ron should be valid: {e}"));
+
+    assert_eq!(room.id, room_id);
+    assert!(room.seal_reward.is_none());
+    assert_eq!(room.enemies.len(), expected_enemies);
+    for kind in EnemyKind::STANDARD {
+        assert!(
+            room.enemies.iter().any(|e| e.kind == kind),
+            "{room_id} must spawn enemy archetype {kind:?}"
+        );
+    }
+    assert!(room
+        .portals
+        .iter()
+        .any(|p| p.target_room == "sanctuary_hub" && p.required_seals == 0));
+
+    let world = CollisionWorld::from_room(&room);
+    let collider = CylinderCollider::default();
+    let spawn_res = world.move_and_slide(room.player_spawn, [0.0, -5.0, 0.0], collider, 1.0 / 60.0);
+    assert!(spawn_res.grounded, "{room_id} spawn must rest on floor");
+
+    let mut pos = stair_start;
+    for _ in 0..stair_steps {
+        let step = world.move_and_slide(pos, [0.0, -2.0, -5.0], collider, 1.0 / 60.0);
+        pos = step.position;
+    }
+    assert!(
+        (pos[1] - expected_dais_y).abs() < 0.05,
+        "{room_id}: expected player on {expected_dais_y:.2} m platform, got y={}",
+        pos[1]
+    );
+}
+
+#[test]
+fn stage2_roguelite_chambers_validate_and_stairs_work() {
+    assert_roguelite_chamber_valid("chamber_alchemist_vault", 6, [0.0, 0.0, -3.8], 120, 1.05);
+    assert_roguelite_chamber_valid("chamber_rune_library", 6, [0.0, 0.0, -4.2], 150, 1.40);
+    assert_roguelite_chamber_valid("chamber_crypt_bridge", 6, [0.0, 0.0, 10.2], 120, 1.05);
+}
+
+#[test]
+fn roguelite_blueprints_validate_across_all_pool_rooms_and_boss() {
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/rooms");
+    let mut rooms = HashMap::new();
+    for (room_id, _) in ROGUELITE_CHAMBER_POOL {
+        let def = RoomDefinition::load_from_file(&base.join(format!("{room_id}.ron")))
+            .unwrap_or_else(|e| panic!("{room_id}.ron should load: {e}"));
+        rooms.insert(room_id.to_string(), def);
+    }
+    let boss = RoomDefinition::load_from_file(&base.join("boss_altar.ron"))
+        .expect("boss_altar.ron should load");
+    rooms.insert("boss_altar".to_string(), boss);
+
+    for seed in [1_u64, 42, 1337, 4242, 99_999] {
+        let bp = RunBlueprint::generate(seed, 3);
+        assert!(
+            bp.validate_rooms(&rooms),
+            "blueprint for seed {seed} must reference valid rooms with Stage 2 connectors"
+        );
+    }
 }

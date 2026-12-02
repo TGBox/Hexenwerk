@@ -104,6 +104,14 @@ fn step_enemies(
     };
 
     let dt = time.delta_secs().min(0.05);
+    let enemy_dmg_scale = if run_state.0.active {
+        run_state
+            .0
+            .current_spec()
+            .map_or(1.0, |s| s.enemy_damage_scale)
+    } else {
+        1.0
+    };
     let player_pos = player_tf.translation;
     let player_eye = player_pos + Vec3::new(0.0, 1.45, 0.0);
 
@@ -232,10 +240,11 @@ fn step_enemies(
         }
 
         if out.perform_attack {
+            let scaled_damage = ((spec.damage as f32) * enemy_dmg_scale).round().max(1.0) as i32;
             match spec.attack {
                 EnemyAttackKind::Melee { range } => {
                     if tf.translation.distance(player_pos) <= range + 0.4 && has_los {
-                        let outcome = player_combat.0.take_damage(spec.damage);
+                        let outcome = player_combat.0.take_damage(scaled_damage);
                         feedback.register_player_damage(0.36);
                         sfx.write(PlaySfx::new(SfxId::PlayerHurt));
                         let boss_already_cleared = room.definition.id == "boss_altar"
@@ -263,7 +272,7 @@ fn step_enemies(
                     commands.entity(proj).insert(EnemyProjectile {
                         velocity: dir * speed,
                         radius,
-                        damage: spec.damage,
+                        damage: scaled_damage,
                         remaining_secs: 4.0,
                     });
                 }
@@ -296,7 +305,7 @@ fn step_enemies(
                         commands.entity(proj).insert(EnemyProjectile {
                             velocity: Vec3::from_array(d) * speed,
                             radius,
-                            damage: spec.damage,
+                            damage: scaled_damage,
                             remaining_secs: 4.5,
                         });
                     }

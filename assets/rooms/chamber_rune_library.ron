@@ -1,0 +1,83 @@
+(
+    id: "chamber_rune_library",
+    title_de: "Runen-Bibliothek",
+    ambient_color: (0.20, 0.22, 0.36),
+    ambient_brightness: 132.0,
+    fog_color: (0.04, 0.04, 0.09),
+    fog_density: 0.023,
+    player_spawn: (0.0, 0.0, 10.5),
+    player_yaw_deg: 0.0,
+    solids: [
+        // Main library floor
+        (min: (-10.5, -0.5, -13.0), max: (10.5, 0.0, 13.0), material: CryptFloor, blocks_movement: true),
+        // High gothic ceiling
+        (min: (-11.0, 10.5, -13.5), max: (11.0, 11.1, 13.5), material: Obsidian, blocks_movement: true),
+
+        // Perimeter walls
+        (min: (-11.0, 0.0, -13.5), max: (11.0, 10.5, -13.0), material: CathedralStone, blocks_movement: true),
+        (min: (-11.0, 0.0, 13.0), max: (11.0, 10.5, 13.5), material: CathedralStone, blocks_movement: true),
+        (min: (-11.0, 0.0, -13.0), max: (-10.5, 10.5, 13.0), material: DarkWood, blocks_movement: true),
+        (min: (10.5, 0.0, -13.0), max: (11.0, 10.5, 13.0), material: DarkWood, blocks_movement: true),
+
+        // Four tall book-monolith stacks forming flanking aisles
+        (min: (-6.2, 0.0, 2.0), max: (-4.4, 5.2, 4.5), material: DarkWood, blocks_movement: true),
+        (min: (-6.3, 5.2, 1.9), max: (-4.3, 5.8, 4.6), material: RuneStone, blocks_movement: true),
+        (min: (4.4, 0.0, 2.0), max: (6.2, 5.2, 4.5), material: DarkWood, blocks_movement: true),
+        (min: (4.3, 5.2, 1.9), max: (6.3, 5.8, 4.6), material: RuneStone, blocks_movement: true),
+        (min: (-6.2, 0.0, -4.5), max: (-4.4, 5.2, -2.0), material: DarkWood, blocks_movement: true),
+        (min: (-6.3, 5.2, -4.6), max: (-4.3, 5.8, -1.9), material: RuneStone, blocks_movement: true),
+        (min: (4.4, 0.0, -4.5), max: (6.2, 5.2, -2.0), material: DarkWood, blocks_movement: true),
+        (min: (4.3, 5.2, -4.6), max: (6.3, 5.8, -1.9), material: RuneStone, blocks_movement: true),
+
+        // 4-step staircase ascending to the northern scriptorium gallery (0.35 m per step -> 1.40 m)
+        (min: (-2.8, 0.0, -6.0), max: (2.8, 0.35, -5.0), material: CathedralStone, blocks_movement: true),
+        (min: (-2.8, 0.0, -7.0), max: (2.8, 0.70, -6.0), material: CathedralStone, blocks_movement: true),
+        (min: (-2.8, 0.0, -8.0), max: (2.8, 1.05, -7.0), material: CathedralStone, blocks_movement: true),
+        (min: (-2.8, 0.0, -9.0), max: (2.8, 1.40, -8.0), material: CathedralStone, blocks_movement: true),
+
+        // Northern scriptorium gallery and bronze railings
+        (min: (-10.5, 0.0, -13.0), max: (10.5, 1.40, -9.0), material: RuneStone, blocks_movement: true),
+        (min: (-10.5, 1.40, -9.2), max: (-2.8, 2.20, -8.8), material: BronzeTrim, blocks_movement: true),
+        (min: (2.8, 1.40, -9.2), max: (10.5, 2.20, -8.8), material: BronzeTrim, blocks_movement: true),
+    ],
+    lights: [
+        (position: (-8.2, 2.3, 6.0), color: (0.42, 0.78, 1.0), intensity: 260000.0, range: 16.0, flicker_amplitude: 0.11),
+        (position: (8.2, 2.3, 6.0), color: (0.72, 0.48, 1.0), intensity: 260000.0, range: 16.0, flicker_amplitude: 0.11),
+        (position: (-5.5, 3.6, -10.8), color: (1.0, 0.78, 0.38), intensity: 290000.0, range: 18.0, flicker_amplitude: 0.13),
+        (position: (5.5, 3.6, -10.8), color: (1.0, 0.78, 0.38), intensity: 290000.0, range: 18.0, flicker_amplitude: 0.13),
+    ],
+    props: [
+        (id: "library_brazier_sw", kind: Brazier, position: (-8.2, 0.0, 6.0), scale: 1.0),
+        (id: "library_brazier_se", kind: Brazier, position: (8.2, 0.0, 6.0), scale: 1.0),
+        (id: "library_brazier_nw", kind: Brazier, position: (-5.5, 1.40, -10.8), scale: 1.0),
+        (id: "library_brazier_ne", kind: Brazier, position: (5.5, 1.40, -10.8), scale: 1.0),
+        (id: "library_mana_blue", kind: ManaCrystalBlue, position: (-8.2, 0.0, -3.2), scale: 1.0),
+        (id: "library_mana_green", kind: ManaCrystalGreen, position: (8.2, 0.0, -3.2), scale: 1.0),
+        (id: "library_statue_west", kind: AcolyteStatue, position: (-8.2, 1.40, -11.2), scale: 1.1),
+        (id: "library_statue_east", kind: AcolyteStatue, position: (8.2, 1.40, -11.2), scale: 1.1),
+        (id: "library_portal_frame_return", kind: PortalFrame, position: (0.0, 0.0, 12.2), scale: 1.2),
+    ],
+    enemies: [
+        (id: "library_acolyte_west", kind: Acolyte, position: (-8.2, 0.0, 0.0)),
+        (id: "library_acolyte_east", kind: Acolyte, position: (8.2, 0.0, 0.0)),
+        (id: "library_acolyte_gallery", kind: Acolyte, position: (0.0, 1.40, -11.0)),
+        (id: "library_wisp_west", kind: GargoyleWisp, position: (-3.2, 3.0, -1.0)),
+        (id: "library_wisp_east", kind: GargoyleWisp, position: (3.2, 3.0, -1.0)),
+        (id: "library_golem_nave", kind: IronGolem, position: (0.0, 0.0, 0.5)),
+    ],
+    seal_reward: None,
+    portals: [
+        (
+            id: "portal_return_hub",
+            label_de: "Sanktuarium",
+            target_room: "sanctuary_hub",
+            position: (0.0, 1.5, 12.0),
+            half_extents: (1.8, 2.0, 1.5),
+            required_seals: 0,
+        ),
+    ],
+    connectors: [
+        (id: "south_library_gate", position: (0.0, 0.0, 13.0), facing: South, width: 3.6, height: 4.0),
+        (id: "north_library_gate", position: (0.0, 1.40, -13.0), facing: North, width: 3.6, height: 4.0),
+    ],
+)

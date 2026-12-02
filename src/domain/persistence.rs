@@ -13,6 +13,8 @@ use crate::domain::progression::CampaignProgress;
 
 /// Current schema version stamped into serialized settings and campaign saves.
 pub const SAVE_SCHEMA_VERSION: u32 = 1;
+/// Maximum number of recent Roguelite runs retained in `roguelite_stats.ron`.
+pub const MAX_RUN_HISTORY: usize = 10;
 
 const MIN_SENSITIVITY: f32 = 0.25;
 const MAX_SENSITIVITY: f32 = 3.0;
@@ -199,6 +201,94 @@ impl CampaignSave {
     }
 }
 
+/// Summary record of a completed or fallen Stage 2 Roguelite run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunHistoryEntry {
+    /// Seed used to generate the run.
+    pub seed: u64,
+    /// Hero class played during the run.
+    pub class: PlayerClass,
+    /// True if the Boss Altar was conquered.
+    pub victory: bool,
+    /// Number of chambers cleared before victory or defeat.
+    pub chambers_cleared: u8,
+    /// Total chambers in the run blueprint.
+    pub total_chambers: u8,
+    /// Active run duration in whole seconds.
+    pub duration_secs: u32,
+    /// Number of rune/alchemy relics collected during the run.
+    pub relic_count: u8,
+}
+
+/// Persistent aggregate Roguelite statistics and bounded run history.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RogueliteStats {
+    /// Schema version checked when loading from disk.
+    #[serde(default = "default_schema_version")]
+    pub schema_version: u32,
+    /// Total finished Roguelite runs (victories + defeats).
+    #[serde(default)]
+    pub total_runs: u32,
+    /// Total Roguelite runs won.
+    #[serde(default)]
+    pub victories: u32,
+    /// Active consecutive victory streak.
+    #[serde(default)]
+    pub current_streak: u32,
+    /// Best recorded consecutive victory streak.
+    #[serde(default)]
+    pub best_streak: u32,
+    /// Shortest victorious run duration in seconds, if any victory exists.
+    #[serde(default)]
+    pub fastest_victory_secs: Option<u32>,
+    /// Most recent runs ordered newest-first (capped to `MAX_RUN_HISTORY`).
+    #[serde(default)]
+    pub recent_runs: Vec<RunHistoryEntry>,
+}
+
+impl Default for RogueliteStats {
+    fn default() -> Self {
+        Self {
+            schema_version: SAVE_SCHEMA_VERSION,
+            total_runs: 0,
+            victories: 0,
+            current_streak: 0,
+            best_streak: 0,
+            fastest_victory_secs: None,
+            recent_runs: Vec::new(),
+        }
+    }
+}
+
+impl RogueliteStats {
+    /// Normalizes schema metadata, streak invariants, and history length.
+    #[must_use]
+    pub fn sanitized(mut self) -> Self {
+        self.schema_version = SAVE_SCHEMA_VERSION;
+        self.best_streak = self.best_streak.max(self.current_streak);
+        self.recent_runs.truncate(MAX_RUN_HISTORY);
+        self
+    }
+
+    /// Records a finished Roguelite run, updating totals, streaks, fastest time, and history.
+    pub fn record_run(&mut self, entry: RunHistoryEntry) {
+        self.total_runs = self.total_runs.saturating_add(1);
+        if entry.victory {
+            self.victories = self.victories.saturating_add(1);
+            self.current_streak = self.current_streak.saturating_add(1);
+            self.best_streak = self.best_streak.max(self.current_streak);
+            self.fastest_victory_secs = Some(
+                self.fastest_victory_secs
+                    .map_or(entry.duration_secs, |best| best.min(entry.duration_secs)),
+            );
+        } else {
+            self.current_streak = 0;
+        }
+        self.recent_runs.insert(0, entry);
+        self.recent_runs.truncate(MAX_RUN_HISTORY);
+    }
+}
+
 /// Returns the platform-appropriate local data directory for Hexenwerk saves and settings.
 #[must_use]
 pub fn default_save_dir() -> PathBuf {
@@ -241,6 +331,12 @@ pub fn settings_file_path(dir: &Path) -> PathBuf {
 #[must_use]
 pub fn campaign_save_path(dir: &Path) -> PathBuf {
     dir.join("campaign_save.ron")
+}
+
+/// Returns the Roguelite statistics file path inside `dir`.
+#[must_use]
+pub fn roguelite_stats_path(dir: &Path) -> PathBuf {
+    dir.join("roguelite_stats.ron")
 }
 
 fn append_suffix(path: &Path, suffix: &str) -> PathBuf {
@@ -409,6 +505,17 @@ pub fn load_campaign_or_default(path: &Path) -> CampaignSave {
     try_load_campaign(path).unwrap_or_default()
 }
 
+/// Atomically writes `RogueliteStats` to `path`, maintaining a `.bak` backup.
+pub fn save_roguelite_stats(path: &Path, stats: &RogueliteStats) -> Result<(), HexenwerkError> {
+    let clean = stats.clone().sanitized();
+    write_ron_atomic(path, &clean)
+}
+
+/// Loads `RogueliteStats` from `path` (or `.bak` backup on corruption), returning defaults if absent.
+pub fn try_load_roguelite_stats(path: &Path) -> Result<RogueliteStats, HexenwerkError> {
+    load_ron_with_backup(path, |s| s.schema_version, RogueliteStats::sanitized)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -505,5 +612,67 @@ mod tests {
         let full = slider_to_linear_gain(1.0);
         assert!(low > 0.0 && low < mid && mid < full);
         assert!((full - 1.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn roguelite_stats_tracks_streaks_fastest_time_cap_and_backup() {
+        let dir = unique_test_dir("roguelite_stats");
+        let path = roguelite_stats_path(&dir);
+
+        let mut stats = RogueliteStats::default();
+        stats.record_run(RunHistoryEntry {
+            seed: 100,
+            class: PlayerClass::IronPriest,
+            victory: true,
+            chambers_cleared: 4,
+            total_chambers: 4,
+            duration_secs: 240,
+            relic_count: 3,
+        });
+        stats.record_run(RunHistoryEntry {
+            seed: 101,
+            class: PlayerClass::RuneWitch,
+            victory: true,
+            chambers_cleared: 4,
+            total_chambers: 4,
+            duration_secs: 185,
+            relic_count: 3,
+        });
+        assert_eq!(stats.total_runs, 2);
+        assert_eq!(stats.victories, 2);
+        assert_eq!(stats.current_streak, 2);
+        assert_eq!(stats.best_streak, 2);
+        assert_eq!(stats.fastest_victory_secs, Some(185));
+        assert!(save_roguelite_stats(&path, &stats).is_ok());
+
+        // Recording a defeat resets current_streak while preserving best_streak, then cap history.
+        for idx in 0..12_u64 {
+            stats.record_run(RunHistoryEntry {
+                seed: 200 + idx,
+                class: PlayerClass::IronPriest,
+                victory: false,
+                chambers_cleared: 1,
+                total_chambers: 4,
+                duration_secs: 60,
+                relic_count: 1,
+            });
+        }
+        assert_eq!(stats.total_runs, 14);
+        assert_eq!(stats.victories, 2);
+        assert_eq!(stats.current_streak, 0);
+        assert_eq!(stats.best_streak, 2);
+        assert_eq!(stats.recent_runs.len(), MAX_RUN_HISTORY);
+        assert_eq!(stats.recent_runs[0].seed, 211);
+        assert!(save_roguelite_stats(&path, &stats).is_ok());
+
+        // Corrupt primary and ensure `.bak` (2 victories) recovers cleanly.
+        assert!(fs::write(&path, "not_valid_ron(((").is_ok());
+        let Ok(recovered) = try_load_roguelite_stats(&path) else {
+            panic!("roguelite stats backup recovery should succeed");
+        };
+        assert_eq!(recovered.victories, 2);
+        assert_eq!(recovered.fastest_victory_secs, Some(185));
+
+        let _ = fs::remove_dir_all(dir);
     }
 }

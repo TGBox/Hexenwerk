@@ -4,10 +4,107 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::domain::combat::ArtifactKind;
 use crate::domain::level::RoomDefinition;
 use crate::domain::modifiers::{ModifierDef, ModifierEffect};
 
 const DEFAULT_SEED_NONZERO: u64 = 0x9E37_79B9_7F4A_7C15;
+
+/// Authoritative Stage 2 Roguelite combat chamber pool `(room_id, localized_name_de)`.
+pub const ROGUELITE_CHAMBER_POOL: [(&str, &str); 5] = [
+    ("wing_catacombs", "Katakomben"),
+    ("wing_belfry", "Glockenturm"),
+    ("chamber_alchemist_vault", "Alchemie-Gewölbe"),
+    ("chamber_rune_library", "Runen-Bibliothek"),
+    ("chamber_crypt_bridge", "Krypta-Brücke"),
+];
+
+/// Environmental and combat mutator applied to a generated Roguelite chamber.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub enum ChamberMutator {
+    /// Unmodified baseline combat chamber.
+    #[default]
+    Standard,
+    /// Tougher enemies with guaranteed Rare+ relic roll and bonus artifact on clear.
+    EliteGauntlet,
+    /// Mana crystals yield double mana while enemies hit harder.
+    ArcaneLeyline,
+    /// Dense crimson fog, faster Overdrive charge, and deadlier enemy attacks.
+    BloodEclipse,
+}
+
+impl ChamberMutator {
+    /// Localized German title shown in chamber headers and notices.
+    #[must_use]
+    pub const fn display_name_de(self) -> &'static str {
+        match self {
+            Self::Standard => "Standard",
+            Self::EliteGauntlet => "Elite-Prüfung",
+            Self::ArcaneLeyline => "Arkane Leylinie",
+            Self::BloodEclipse => "Blut-Finsternis",
+        }
+    }
+
+    /// Concise German tactical description surfaced on chamber entry.
+    #[must_use]
+    pub const fn description_de(self) -> &'static str {
+        match self {
+            Self::Standard => "Reguläre Prüfungskammer",
+            Self::EliteGauntlet => "+25 % Gegner-LP · Garantierte seltene Rune + Artefakt",
+            Self::ArcaneLeyline => "Doppeltes Mana aus Kristallen · +15 % Gegnerschaden",
+            Self::BloodEclipse => "+30 % Overdrive-Ladung · +20 % Gegnerschaden · Dichter Nebel",
+        }
+    }
+
+    /// Enemy hit-point multiplier contributed by this mutator.
+    #[must_use]
+    pub const fn hp_multiplier(self) -> f32 {
+        match self {
+            Self::EliteGauntlet => 1.25,
+            Self::Standard | Self::ArcaneLeyline | Self::BloodEclipse => 1.0,
+        }
+    }
+
+    /// Enemy attack damage multiplier contributed by this mutator.
+    #[must_use]
+    pub const fn damage_multiplier(self) -> f32 {
+        match self {
+            Self::ArcaneLeyline => 1.15,
+            Self::BloodEclipse => 1.20,
+            Self::Standard | Self::EliteGauntlet => 1.0,
+        }
+    }
+
+    /// External Overdrive charge multiplier granted inside this chamber.
+    #[must_use]
+    pub const fn overdrive_charge_scale(self) -> f32 {
+        match self {
+            Self::BloodEclipse => 1.30,
+            Self::Standard | Self::EliteGauntlet | Self::ArcaneLeyline => 1.0,
+        }
+    }
+
+    /// Multiplier applied to mana crystal pickups inside this chamber.
+    #[must_use]
+    pub const fn mana_pickup_multiplier(self) -> i32 {
+        match self {
+            Self::ArcaneLeyline => 2,
+            Self::Standard | Self::EliteGauntlet | Self::BloodEclipse => 1,
+        }
+    }
+
+    /// Whether clearing this chamber guarantees at least one Rare or Eldritch relic choice.
+    #[must_use]
+    pub const fn guarantees_rare_reward(self) -> bool {
+        matches!(self, Self::EliteGauntlet)
+    }
+
+    /// Whether clearing this chamber awards a bonus portable artifact.
+    #[must_use]
+    pub const fn grants_bonus_artifact(self) -> bool {
+        matches!(self, Self::EliteGauntlet)
+    }
+}
 
 /// Deterministic SplitMix64 pseudorandom generator for reproducible Roguelite seeds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -204,6 +301,79 @@ pub fn relic_catalog() -> Vec<RelicEntry> {
             rarity: RelicRarity::Eldritch,
             description_de: "+35 % Schaden, +1 Projektil, -15 % Manakosten",
         },
+        RelicEntry {
+            modifier: ModifierDef {
+                id: "vampiric_sigil".to_string(),
+                label_de: "Blutsauger-Siegel".to_string(),
+                effects: vec![
+                    ModifierEffect::LifeStealOnKill(8),
+                    ModifierEffect::WeaponDamageMultiplier(1.10),
+                ],
+            },
+            rarity: RelicRarity::Rare,
+            description_de: "+8 LP pro Kill, +10 % Waffenschaden",
+        },
+        RelicEntry {
+            modifier: ModifierDef {
+                id: "soul_siphon".to_string(),
+                label_de: "Seelensog-Kelch".to_string(),
+                effects: vec![
+                    ModifierEffect::ManaOnKill(12),
+                    ModifierEffect::ManaCostMultiplier(0.88),
+                ],
+            },
+            rarity: RelicRarity::Rare,
+            description_de: "+12 Blau-/Grün-Mana pro Kill, -12 % Manakosten",
+        },
+        RelicEntry {
+            modifier: ModifierDef {
+                id: "rime_brand".to_string(),
+                label_de: "Raureif-Brandmal".to_string(),
+                effects: vec![
+                    ModifierEffect::FrostProcSecs(2.2),
+                    ModifierEffect::ArtifactPotencyMultiplier(1.20),
+                ],
+            },
+            rarity: RelicRarity::Rare,
+            description_de: "Waffentreffer verlangsamen Gegner (2,2 s), +20 % Artefakte",
+        },
+        RelicEntry {
+            modifier: ModifierDef {
+                id: "iron_bastion_rune".to_string(),
+                label_de: "Runen-Bollwerk".to_string(),
+                effects: vec![
+                    ModifierEffect::IncomingDamageMultiplier(0.82),
+                    ModifierEffect::ArtifactPotencyMultiplier(1.25),
+                ],
+            },
+            rarity: RelicRarity::Rare,
+            description_de: "-18 % erlittener Schaden, +25 % Artefakt-Stärke",
+        },
+        RelicEntry {
+            modifier: ModifierDef {
+                id: "storm_conduit".to_string(),
+                label_de: "Sturmleiter-Rune".to_string(),
+                effects: vec![
+                    ModifierEffect::ChainLightningPct(0.45),
+                    ModifierEffect::OverdriveChargeMultiplier(1.25),
+                ],
+            },
+            rarity: RelicRarity::Eldritch,
+            description_de: "Treffer springen als Kettenblitz (45 %) über, +25 % Overdrive",
+        },
+        RelicEntry {
+            modifier: ModifierDef {
+                id: "hex_blood_pact".to_string(),
+                label_de: "Blutpakt des Hexers".to_string(),
+                effects: vec![
+                    ModifierEffect::WeaponDamageMultiplier(1.55),
+                    ModifierEffect::LifeStealOnKill(10),
+                    ModifierEffect::IncomingDamageMultiplier(1.25),
+                ],
+            },
+            rarity: RelicRarity::Eldritch,
+            description_de: "FLUCH: +55 % Schaden & +10 LP/Kill, aber +25 % erlittener Schaden",
+        },
     ]
 }
 
@@ -216,8 +386,12 @@ pub struct RunStageSpec {
     pub room_id: String,
     /// Localized German HUD title for this chamber.
     pub title_de: String,
+    /// Active chamber mutator governing risk/reward modifiers.
+    pub mutator: ChamberMutator,
     /// Enemy hit-point multiplier applied at spawn time (`1.0` nominal).
     pub enemy_hp_scale: f32,
+    /// Enemy attack damage multiplier applied at runtime (`1.0` nominal).
+    pub enemy_damage_scale: f32,
     /// Whether clearing this chamber completes the Roguelite run (`boss_altar`).
     pub is_boss_stage: bool,
 }
@@ -231,39 +405,79 @@ pub struct RunBlueprint {
     pub stages: Vec<RunStageSpec>,
 }
 
+fn shuffle_pool<'a>(pool: &mut [(&'a str, &'a str)], rng: &mut SeededRng) {
+    for i in (1..pool.len()).rev() {
+        let j = rng.next_usize(i + 1);
+        pool.swap(i, j);
+    }
+}
+
 impl RunBlueprint {
     /// Generates a deterministic Roguelite blueprint with `combat_chambers` wing encounters plus the Boss Altar.
     #[must_use]
     pub fn generate(seed: u64, combat_chambers: usize) -> Self {
         let mut rng = SeededRng::new(seed);
         let chamber_count = combat_chambers.max(1);
-        let candidates = [
-            ("wing_catacombs", "Katakomben"),
-            ("wing_belfry", "Glockenturm"),
-        ];
+        let mut pool = ROGUELITE_CHAMBER_POOL;
+        shuffle_pool(&mut pool, &mut rng);
 
         let mut stages = Vec::with_capacity(chamber_count + 1);
-        let mut prev_idx: Option<usize> = None;
-        let mut same_streak = 0_u8;
+        let mut pool_cursor = 0_usize;
+        let mut last_room_id: Option<&str> = None;
+        let mut prev_non_standard_mutator: Option<ChamberMutator> = None;
+
+        let mutator_options = [
+            ChamberMutator::Standard,
+            ChamberMutator::EliteGauntlet,
+            ChamberMutator::ArcaneLeyline,
+            ChamberMutator::BloodEclipse,
+        ];
+        let mutator_weights = [25_u32, 30, 25, 20];
 
         for idx in 0..chamber_count {
-            let mut pick = rng.next_usize(candidates.len());
-            if prev_idx == Some(pick) && same_streak >= 1 {
-                pick = (pick + 1) % candidates.len();
+            if pool_cursor >= pool.len() {
+                shuffle_pool(&mut pool, &mut rng);
+                if Some(pool[0].0) == last_room_id && pool.len() > 1 {
+                    pool.swap(0, 1);
+                }
+                pool_cursor = 0;
             }
-            if prev_idx == Some(pick) {
-                same_streak = same_streak.saturating_add(1);
-            } else {
-                prev_idx = Some(pick);
-                same_streak = 1;
-            }
+            let (room_id, room_name) = pool[pool_cursor];
+            pool_cursor += 1;
+            last_room_id = Some(room_id);
 
-            let (room_id, room_name) = candidates[pick];
+            let mutator = if idx == 0 {
+                ChamberMutator::Standard
+            } else {
+                let mut picked =
+                    mutator_options[rng.weighted_pick_index(&mutator_weights).unwrap_or(0)];
+                if picked != ChamberMutator::Standard && Some(picked) == prev_non_standard_mutator {
+                    picked =
+                        mutator_options[rng.weighted_pick_index(&mutator_weights).unwrap_or(0)];
+                }
+                if picked != ChamberMutator::Standard {
+                    prev_non_standard_mutator = Some(picked);
+                }
+                picked
+            };
+
+            let title_de = if mutator == ChamberMutator::Standard {
+                format!("Kammer {}: {room_name}", idx + 1)
+            } else {
+                format!(
+                    "Kammer {}: {room_name} [{}]",
+                    idx + 1,
+                    mutator.display_name_de()
+                )
+            };
+
             stages.push(RunStageSpec {
                 stage_index: idx,
                 room_id: room_id.to_string(),
-                title_de: format!("Kammer {}: {room_name}", idx + 1),
-                enemy_hp_scale: 1.0 + 0.15 * (idx as f32),
+                title_de,
+                mutator,
+                enemy_hp_scale: (1.0 + 0.15 * (idx as f32)) * mutator.hp_multiplier(),
+                enemy_damage_scale: mutator.damage_multiplier(),
                 is_boss_stage: false,
             });
         }
@@ -272,7 +486,9 @@ impl RunBlueprint {
             stage_index: chamber_count,
             room_id: "boss_altar".to_string(),
             title_de: "Endkammer: Boss-Altar".to_string(),
+            mutator: ChamberMutator::Standard,
             enemy_hp_scale: 1.15,
+            enemy_damage_scale: 1.0,
             is_boss_stage: true,
         });
 
@@ -289,6 +505,17 @@ impl RunBlueprint {
                     .is_some_and(|r| !r.connectors.is_empty())
             })
     }
+}
+
+/// Outcome returned when claiming a post-chamber Roguelite reward.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClaimedReward {
+    /// Selected rune/alchemy relic applied to `PlayerCombatState.modifiers`.
+    pub relic: RelicEntry,
+    /// Next chamber room identifier, if any remains in the run.
+    pub next_room: Option<String>,
+    /// Bonus portable artifact granted by an `EliteGauntlet` chamber clear.
+    pub bonus_artifact: Option<ArtifactKind>,
 }
 
 /// Active runtime state of a Roguelite run.
@@ -308,6 +535,10 @@ pub struct RunState {
     pub stage_cleared: bool,
     /// Countdown timer in seconds before opening the post-chamber reward screen.
     pub awaiting_reward_delay: f32,
+    /// Total active combat time accumulated across the run in seconds.
+    pub elapsed_secs: f32,
+    /// Guard ensuring victory/defeat is recorded into `RogueliteStats` at most once per run.
+    pub outcome_recorded: bool,
 }
 
 impl RunState {
@@ -322,6 +553,8 @@ impl RunState {
             picked_relic_ids: Vec::new(),
             stage_cleared: false,
             awaiting_reward_delay: 0.0,
+            elapsed_secs: 0.0,
+            outcome_recorded: false,
         }
     }
 
@@ -337,6 +570,13 @@ impl RunState {
         self.blueprint
             .as_ref()
             .and_then(|bp| bp.stages.get(self.current_stage))
+    }
+
+    /// Returns the mutator active in the current chamber (`Standard` when inactive).
+    #[must_use]
+    pub fn current_mutator(&self) -> ChamberMutator {
+        self.current_spec()
+            .map_or(ChamberMutator::Standard, |spec| spec.mutator)
     }
 
     /// Total number of chambers in the active run (`0` when inactive).
@@ -368,6 +608,23 @@ impl RunState {
         }
 
         let mut chosen = Vec::with_capacity(3);
+        if self.current_mutator().guarantees_rare_reward() {
+            let rare_indices: Vec<usize> = pool
+                .iter()
+                .enumerate()
+                .filter_map(|(i, entry)| (entry.rarity != RelicRarity::Common).then_some(i))
+                .collect();
+            if !rare_indices.is_empty() {
+                let rare_weights: Vec<u32> = rare_indices
+                    .iter()
+                    .map(|&i| pool[i].rarity.weight())
+                    .collect();
+                let picked_rare = rng.weighted_pick_index(&rare_weights).unwrap_or(0);
+                let pool_idx = rare_indices[picked_rare];
+                chosen.push(pool.swap_remove(pool_idx));
+            }
+        }
+
         while chosen.len() < 3 && !pool.is_empty() {
             let weights: Vec<u32> = pool.iter().map(|entry| entry.rarity.weight()).collect();
             let pick_idx = rng.weighted_pick_index(&weights).unwrap_or(0);
@@ -376,12 +633,25 @@ impl RunState {
         self.pending_rewards = chosen;
     }
 
-    /// Claims reward `index`, advances to the next stage, and returns `(relic, next_room_id)`.
-    pub fn claim_reward(&mut self, index: usize) -> Option<(RelicEntry, Option<String>)> {
+    /// Claims reward `index`, advances to the next stage, and returns a `ClaimedReward`.
+    pub fn claim_reward(&mut self, index: usize) -> Option<ClaimedReward> {
         if index >= self.pending_rewards.len() {
             return None;
         }
         let relic = self.pending_rewards[index].clone();
+        let cleared_mutator = self.current_mutator();
+        let cleared_stage_idx = self.current_stage;
+        let bonus_artifact = if cleared_mutator.grants_bonus_artifact() {
+            let candidates = [
+                ArtifactKind::QuartzFlask,
+                ArtifactKind::AegisSeal,
+                ArtifactKind::FrostUrn,
+            ];
+            Some(candidates[cleared_stage_idx % candidates.len()])
+        } else {
+            None
+        };
+
         self.picked_relic_ids.push(relic.modifier.id.clone());
         self.pending_rewards.clear();
         self.stage_cleared = false;
@@ -389,7 +659,11 @@ impl RunState {
         self.current_stage = self.current_stage.saturating_add(1);
 
         let next_room = self.current_spec().map(|s| s.room_id.clone());
-        Some((relic, next_room))
+        Some(ClaimedReward {
+            relic,
+            next_room,
+            bonus_artifact,
+        })
     }
 
     /// Resets Roguelite state back to inactive Hub Campaign mode.
@@ -403,12 +677,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn seeded_blueprint_is_deterministic_and_ends_with_boss() {
+    fn seeded_blueprint_is_deterministic_non_repeating_and_ends_with_boss() {
         let bp_a = RunBlueprint::generate(4242, 3);
         let bp_b = RunBlueprint::generate(4242, 3);
         assert_eq!(bp_a, bp_b);
         assert_eq!(bp_a.stages.len(), 4);
         assert!(bp_a.stages[0..3].iter().all(|s| !s.is_boss_stage));
+        assert_eq!(bp_a.stages[0].mutator, ChamberMutator::Standard);
+
+        let combat_rooms: std::collections::HashSet<&str> = bp_a.stages[0..3]
+            .iter()
+            .map(|s| s.room_id.as_str())
+            .collect();
+        assert_eq!(
+            combat_rooms.len(),
+            3,
+            "3-chamber run must pick 3 distinct arenas from the 5-room pool"
+        );
+
+        let bp_five = RunBlueprint::generate(7777, 5);
+        let five_rooms: std::collections::HashSet<&str> = bp_five.stages[0..5]
+            .iter()
+            .map(|s| s.room_id.as_str())
+            .collect();
+        assert_eq!(
+            five_rooms.len(),
+            5,
+            "5-chamber run must cover all 5 authored arenas without repeats"
+        );
+
         let Some(last) = bp_a.stages.last() else {
             panic!("blueprint must contain boss stage");
         };
@@ -432,13 +729,45 @@ mod tests {
             .collect();
         assert_eq!(ids.len(), 3);
 
-        let Some((picked, next_room)) = state.claim_reward(1) else {
+        let Some(claimed) = state.claim_reward(1) else {
             panic!("claiming reward index 1 should succeed");
         };
-        assert!(next_room.is_some());
+        assert!(claimed.next_room.is_some());
+        assert_eq!(claimed.bonus_artifact, None);
         assert_eq!(state.current_stage, 1);
         assert!(state.pending_rewards.is_empty());
-        assert_eq!(state.picked_relic_ids, vec![picked.modifier.id]);
+        assert_eq!(state.picked_relic_ids, vec![claimed.relic.modifier.id]);
+    }
+
+    #[test]
+    fn elite_gauntlet_guarantees_rare_plus_relic_and_bonus_artifact() {
+        let mut state = RunState::start_new_run(1337);
+        if let Some(bp) = state.blueprint.as_mut() {
+            bp.stages[0].mutator = ChamberMutator::EliteGauntlet;
+        }
+        state.roll_reward_choices();
+        assert_eq!(state.pending_rewards.len(), 3);
+        assert!(
+            state
+                .pending_rewards
+                .iter()
+                .any(|r| r.rarity != RelicRarity::Common),
+            "EliteGauntlet must guarantee at least one Rare or Eldritch relic"
+        );
+
+        let Some(claimed) = state.claim_reward(0) else {
+            panic!("claiming reward from EliteGauntlet should succeed");
+        };
+        assert!(claimed.bonus_artifact.is_some());
+    }
+
+    #[test]
+    fn relic_catalog_has_fifteen_unique_entries() {
+        let catalog = relic_catalog();
+        assert_eq!(catalog.len(), 15);
+        let ids: std::collections::HashSet<&str> =
+            catalog.iter().map(|r| r.modifier.id.as_str()).collect();
+        assert_eq!(ids.len(), 15);
     }
 
     #[test]

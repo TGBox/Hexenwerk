@@ -15,13 +15,13 @@ use crate::domain::combat::{
 };
 use crate::domain::persistence::UserSettings;
 use crate::domain::progression::CampaignProgress;
-use crate::domain::roguelite::{RelicRarity, RunState, SeededRng};
+use crate::domain::roguelite::{ChamberMutator, ClaimedReward, RelicRarity, RunState, SeededRng};
 use crate::game::audio::PlaySfx;
 use crate::game::player::{toggle_window_mode, window_mode_label_de};
 use crate::game::state::{
     ActiveRoom, AppState, BossHudState, CampaignProgressRes, CombatFeedbackState, InteractionHint,
-    PlayerCombat, RoomTransitionRequest, RunStateRes, SelectedRunSeed, SettingsReturnTarget,
-    UserSettingsRes, VisualMode, WeaponBobState,
+    PlayerCombat, RogueliteStatsRes, RoomTransitionRequest, RunStateRes, SelectedRunSeed,
+    SettingsReturnTarget, UserSettingsRes, VisualMode, WeaponBobState,
 };
 use crate::game::visuals::{Viewmodel2d, VisualRegistry};
 
@@ -253,11 +253,28 @@ fn display_mode_label(window: Option<&Window>) -> &'static str {
     }
 }
 
+fn format_duration_mm_ss(total_secs: u32) -> String {
+    let mins = total_secs / 60;
+    let secs = total_secs % 60;
+    format!("{mins:02}:{secs:02}")
+}
+
+fn format_active_relics(player_combat: &PlayerCombatState) -> String {
+    let names: Vec<&str> = player_combat
+        .modifiers
+        .modifiers
+        .iter()
+        .map(|m| m.label_de.as_str())
+        .collect();
+    format!("Aktive Runen: {}", names.join(", "))
+}
+
 fn spawn_main_menu(
     mut commands: Commands,
     visual_mode: Res<VisualMode>,
     player_combat: Res<PlayerCombat>,
     progress: Res<CampaignProgressRes>,
+    roguelite_stats: Res<RogueliteStatsRes>,
     selected_seed: Res<SelectedRunSeed>,
     window_query: Query<&Window, With<PrimaryWindow>>,
 ) {
@@ -326,6 +343,24 @@ fn spawn_main_menu(
                             ..default()
                         },
                         TextColor(TEXT_GOLD),
+                    ));
+                }
+                if roguelite_stats.0.total_runs > 0 {
+                    let s = &roguelite_stats.0;
+                    let best_suffix = s.fastest_victory_secs.map_or_else(String::new, |secs| {
+                        format!(" · Bestzeit: {}", format_duration_mm_ss(secs))
+                    });
+                    let stats_line = format!(
+                        "Roguelite-Bilanz: {}/{} Siege · Serie: {} (Best: {}){best_suffix}",
+                        s.victories, s.total_runs, s.current_streak, s.best_streak
+                    );
+                    panel.spawn((
+                        Text::new(stats_line),
+                        TextFont {
+                            font_size: FontSize::Px(13.5),
+                            ..default()
+                        },
+                        TextColor(TEXT_PARCHMENT),
                     ));
                 }
 
@@ -676,6 +711,7 @@ fn spawn_pause_menu(
     mut commands: Commands,
     visual_mode: Res<VisualMode>,
     player_combat: Res<PlayerCombat>,
+    run_state: Res<RunStateRes>,
     window_query: Query<&Window, With<PrimaryWindow>>,
 ) {
     let mode_label = format!("Grafikmodus: {}", visual_mode.display_name_de());
@@ -716,6 +752,16 @@ fn spawn_pause_menu(
                     },
                     TextColor(TEXT_GOLD),
                 ));
+                if run_state.0.active && !player_combat.0.modifiers.is_empty() {
+                    panel.spawn((
+                        Text::new(format_active_relics(&player_combat.0)),
+                        TextFont {
+                            font_size: FontSize::Px(13.5),
+                            ..default()
+                        },
+                        TextColor(TEXT_PARCHMENT),
+                    ));
+                }
                 spawn_menu_button(
                     panel,
                     "Weiterspielen",
@@ -763,10 +809,15 @@ fn spawn_pause_menu(
         });
 }
 
-fn spawn_defeated_menu(mut commands: Commands, run_state: Res<RunStateRes>) {
+fn spawn_defeated_menu(
+    mut commands: Commands,
+    run_state: Res<RunStateRes>,
+    player_combat: Res<PlayerCombat>,
+) {
     let subtitle = if run_state.0.active {
+        let elapsed = format_duration_mm_ss(run_state.0.elapsed_secs.round().max(0.0) as u32);
         format!(
-            "Dein Roguelite-Run (Seed #{}) endete in Kammer {}/{}.",
+            "Dein Roguelite-Run (Seed #{}) endete in Kammer {}/{} ({elapsed}).",
             run_state.0.seed().unwrap_or(0),
             run_state.0.current_stage + 1,
             run_state.0.total_stages()
@@ -817,6 +868,16 @@ fn spawn_defeated_menu(mut commands: Commands, run_state: Res<RunStateRes>) {
                     },
                     TextColor(TEXT_MUTED),
                 ));
+                if run_state.0.active && !player_combat.0.modifiers.is_empty() {
+                    panel.spawn((
+                        Text::new(format_active_relics(&player_combat.0)),
+                        TextFont {
+                            font_size: FontSize::Px(13.5),
+                            ..default()
+                        },
+                        TextColor(TEXT_PARCHMENT),
+                    ));
+                }
                 if run_state.0.active {
                     spawn_menu_button(
                         panel,
@@ -887,10 +948,17 @@ fn spawn_run_reward_menu(mut commands: Commands, run_state: Res<RunStateRes>) {
                     },
                     TextColor(TEXT_GOLD),
                 ));
-                panel.spawn((
-                    Text::new(format!(
+                let reward_prompt = if run_state.0.current_mutator() == ChamberMutator::EliteGauntlet {
+                    format!(
+                        "Elite-Kammer {stage_num}/{total} geräumt (Seed #{seed}) – Seltene Rune garantiert + Bonus-Artefakt!"
+                    )
+                } else {
+                    format!(
                         "Kammer {stage_num}/{total} geräumt (Seed #{seed}) – Wähle 1 Synergie (+25 LP & +25 Mana):"
-                    )),
+                    )
+                };
+                panel.spawn((
+                    Text::new(reward_prompt),
                     TextFont {
                         font_size: FontSize::Px(15.0),
                         ..default()
@@ -975,12 +1043,14 @@ fn spawn_victory_menu(
         "TRIUMPH IM SANKTUARIUM"
     };
     let subtitle = if is_roguelite {
+        let elapsed = format_duration_mm_ss(run_state.0.elapsed_secs.round().max(0.0) as u32);
         format!(
-            "{} – Seed #{} · {}/{} Kammern · {} aktive Runen.",
+            "{} – Seed #{} · {}/{} Kammern · {} · {} aktive Runen.",
             player_combat.0.class.display_name_de(),
             run_state.0.seed().unwrap_or(0),
             run_state.0.total_stages(),
             run_state.0.total_stages(),
+            elapsed,
             player_combat.0.modifiers.len(),
         )
     } else {
@@ -1034,6 +1104,16 @@ fn spawn_victory_menu(
                     },
                     TextColor(TEXT_PARCHMENT),
                 ));
+                if is_roguelite && !player_combat.0.modifiers.is_empty() {
+                    panel.spawn((
+                        Text::new(format_active_relics(&player_combat.0)),
+                        TextFont {
+                            font_size: FontSize::Px(13.5),
+                            ..default()
+                        },
+                        TextColor(TEXT_MUTED),
+                    ));
+                }
                 if is_roguelite {
                     spawn_menu_button(
                         panel,
@@ -1083,8 +1163,14 @@ fn format_progress_line(
     relic_count: usize,
 ) -> String {
     if run_state.active {
+        let mutator = run_state.current_mutator();
+        let mutator_suffix = if mutator == ChamberMutator::Standard {
+            String::new()
+        } else {
+            format!(" · {}", mutator.display_name_de())
+        };
         format!(
-            "Run #{} · Kammer {}/{} · Runen: {}",
+            "Run #{} · Kammer {}/{} · Runen: {}{mutator_suffix}",
             run_state.seed().unwrap_or(0),
             run_state.current_stage + 1,
             run_state.total_stages(),
@@ -1748,14 +1834,25 @@ fn on_menu_button_activate(
             flow.selected_seed.0 = 100_000 + (rng.next_u64() % 900_000);
         }
         MenuAction::PickRunReward(idx) => {
-            if let Some((relic, next_room)) = flow.run_state.0.claim_reward(idx) {
+            if let Some(ClaimedReward {
+                relic,
+                next_room,
+                bonus_artifact,
+            }) = flow.run_state.0.claim_reward(idx)
+            {
                 let label = relic.modifier.label_de.clone();
                 fx.player_combat.0.modifiers.add(relic.modifier);
                 fx.player_combat.0.heal(25);
                 fx.player_combat.0.add_mana(ManaPoolKind::Blue, 25);
                 fx.player_combat.0.add_mana(ManaPoolKind::Green, 25);
+                let bonus_note = if let Some(art) = bonus_artifact {
+                    fx.player_combat.0.artifacts.add(art, 1);
+                    format!(" (+1 {})", art.display_name_de())
+                } else {
+                    String::new()
+                };
                 fx.feedback
-                    .set_notice(format!("Rune erhalten: {label}!"), 2.8);
+                    .set_notice(format!("Rune erhalten: {label}!{bonus_note}"), 2.8);
                 fx.sfx.write(PlaySfx::new(SfxId::WingSealPickup));
                 if let Some(room_id) = next_room {
                     flow.room_transition.0 = Some(room_id);

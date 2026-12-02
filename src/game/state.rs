@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use crate::domain::collision::CollisionWorld;
 use crate::domain::combat::{PlayerClass, PlayerCombatState};
 use crate::domain::level::RoomDefinition;
-use crate::domain::persistence::{UserSettings, VisualModePreference};
+use crate::domain::persistence::{RogueliteStats, UserSettings, VisualModePreference};
 use crate::domain::progression::CampaignProgress;
 use crate::domain::roguelite::RunState;
 
@@ -208,6 +208,10 @@ pub struct RoomScoped;
 /// Active Stage 2 Roguelite run state controlling procedural chamber flow and rewards.
 #[derive(Resource, Debug, Default, Clone)]
 pub struct RunStateRes(pub RunState);
+
+/// Persistent Stage 2 Roguelite aggregate statistics and run history.
+#[derive(Resource, Debug, Default, Clone)]
+pub struct RogueliteStatsRes(pub RogueliteStats);
 
 /// Seed configured in the Main Menu when launching a new Roguelite run.
 #[derive(Resource, Debug, Clone, Copy)]
