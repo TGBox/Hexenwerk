@@ -10,6 +10,7 @@ pub mod enemy;
 pub mod error;
 pub mod level;
 pub mod modifiers;
+pub mod music_synth;
 pub mod persistence;
 pub mod progression;
 pub mod roguelite;

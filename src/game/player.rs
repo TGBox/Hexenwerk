@@ -65,6 +65,8 @@ pub struct PlayerMotor {
     pub pitch: f32,
     /// True while resting on solid ground.
     pub grounded: bool,
+    /// Transient camera dip in meters triggered upon landing from a fall or jump.
+    pub landing_dip: f32,
     /// Upright cylinder collision parameters.
     pub collider: CylinderCollider,
 }
@@ -164,6 +166,7 @@ fn spawn_player(
                 yaw,
                 pitch: 0.0,
                 grounded: true,
+                landing_dip: 0.0,
                 collider: CylinderCollider::default(),
             },
             Transform::from_translation(spawn_pos).with_rotation(Quat::from_rotation_y(yaw)),
@@ -209,16 +212,27 @@ fn handle_pause_input(
 }
 
 fn sync_camera_fov_from_settings(
+    time: Res<Time<Real>>,
     settings: Res<UserSettingsRes>,
+    player_combat: Res<PlayerCombat>,
     mut cameras: Query<&mut Projection, With<PlayerCamera>>,
 ) {
-    if !settings.is_changed() {
-        return;
-    }
-    let fov_rad = settings.0.fov_deg.to_radians();
+    let overdrive_bonus = if player_combat.0.overdrive.is_active() {
+        if settings.0.reduced_screen_shake {
+            1.5
+        } else {
+            5.0
+        }
+    } else {
+        0.0
+    };
+    let target_rad = (settings.0.fov_deg + overdrive_bonus).to_radians();
+    let blend = (time.delta_secs() * 8.0).clamp(0.0, 1.0);
     for mut projection in &mut cameras {
         if let Projection::Perspective(ref mut persp) = *projection {
-            persp.fov = fov_rad;
+            if (persp.fov - target_rad).abs() > 1e-4 {
+                persp.fov += (target_rad - persp.fov) * blend;
+            }
         }
     }
 }
@@ -270,7 +284,7 @@ fn player_look_and_move(
     mouse_motion: Res<AccumulatedMouseMotion>,
     active_room: Option<Res<ActiveRoom>>,
     player_combat: Res<PlayerCombat>,
-    feedback: Res<CombatFeedbackState>,
+    mut feedback: ResMut<CombatFeedbackState>,
     settings: Res<UserSettingsRes>,
     mut bob_state: ResMut<WeaponBobState>,
     mut player_query: PlayerTransformQuery<'_, '_>,
@@ -292,16 +306,25 @@ fn player_look_and_move(
     motor.yaw -= delta.x * sens;
     motor.pitch = (motor.pitch - delta.y * sens).clamp(-MAX_PITCH, MAX_PITCH);
 
+    let shake_scale = if settings.0.reduced_screen_shake {
+        0.25
+    } else {
+        1.0
+    };
     // Apply decaying quadratic trauma shake only to the camera offset, never to the player collider.
     let shake = feedback.camera_trauma * feedback.camera_trauma;
     let shake_t = feedback.shake_time;
-    let shake_x = 0.045 * shake * (shake_t * 1.7).sin();
-    let shake_y = 0.045 * shake * (shake_t * 2.3).cos();
-    let shake_roll = 0.032 * shake * (shake_t * 1.1).sin();
-    let shake_pitch = 0.025 * shake;
+    let shake_x = 0.045 * shake * shake_scale * (shake_t * 1.7).sin();
+    let shake_y = 0.045 * shake * shake_scale * (shake_t * 2.3).cos();
+    let shake_roll = 0.032 * shake * shake_scale * (shake_t * 1.1).sin();
+    let shake_pitch = 0.025 * shake * shake_scale;
 
     player_tf.rotation = Quat::from_rotation_y(motor.yaw);
-    cam_tf.translation = Vec3::new(shake_x, EYE_HEIGHT + shake_y, 0.0);
+    cam_tf.translation = Vec3::new(
+        shake_x,
+        EYE_HEIGHT - motor.landing_dip * shake_scale + shake_y,
+        0.0,
+    );
     cam_tf.rotation =
         Quat::from_rotation_x(motor.pitch + shake_pitch) * Quat::from_rotation_z(shake_roll);
 
@@ -333,6 +356,8 @@ fn player_look_and_move(
     }
 
     let dt = time.delta_secs().min(0.05);
+    let was_grounded = motor.grounded;
+    let impact_vy = motor.velocity[1];
     motor.velocity[1] -= GRAVITY * dt;
 
     let pos = [
@@ -347,6 +372,12 @@ fn player_look_and_move(
     player_tf.translation = Vec3::from_array(step.position);
     motor.velocity = step.velocity;
     motor.grounded = step.grounded;
+
+    if !was_grounded && step.grounded && impact_vy < -3.0 {
+        motor.landing_dip = (impact_vy.abs() * 0.016).min(0.16);
+        feedback.add_trauma(0.06 * shake_scale);
+    }
+    motor.landing_dip *= (1.0 - dt * 14.0).clamp(0.0, 1.0);
 
     // Update shared viewmodel bobbing and weapon attack animation for both 2D and 3D modes.
     let speed_ratio = if motor.grounded {

@@ -2,8 +2,8 @@
 
 Eine eigenständige Rust-Adaption im Geiste von *Heretic* und *Hexen* – umgesetzt mit **Bevy 0.20**, modularen `RON`-Räumen und einem jederzeit umschaltbaren **Dual-Visual-Modus** (*2.5D-Sprites* ↔ *Low-Poly-3D*).
 
-> **Aktueller Stand: Stufe 2 – Meilenstein R5 (Verbundene Etagen & Altar der Ewigkeit)**
-> Live-**Connector-Stitching** (2–3 verbundene `RON`-Hallen pro Roguelite-Kammer samt ausgemeißelten Torbögen & HUD-Etagen-Minimap/Kompass), **Altar der Ewigkeit** (Meta-Progression über *Seelen-Essenz*, 5 dauerhafte 3-Stufen-Upgrades & wählbare **Fluchstufen 1–5**), **3 Heldenklassen** (*Eisen-Priester*, *Runen-Hexe* & *Schattenjäger*), **Endlos-Modus („Tiefer Abstieg“)**, **Tages-Seed**, **verzweigter Pfadwahl**, **Alchemie-Schrein**, **21 Relikten**, **Run-Chronik** und **Roster 2.0** ([Modding-Leitfaden](docs/modding-and-assets.md)).
+> **Aktueller Stand: v0.10.0 – Adaptives Audio, Game Feel & Dark-Fantasy-Pixel-Art**
+> Adaptives **Musik- & Ambience-System** (4 synchronisierte Ebenen: *Sanktuarium*, *Kampf*, *Boss* & *Overdrive* inkl. Sidechain-Ducking), spürbares **Game Feel** (Echtzeit-Hit-Stop, Richtungs-Trefferanzeige am Bildschirmrand, Lande-Kameraimpuls, Overdrive-FOV-Kick & Barrierefreiheit „Kamera-Wucht: Reduziert“), überarbeitete **64×64-Texturen, 48×48-Requisiten mit selektiven Leuchtmasken & 96×96-Waffen-Viewmodels** sowie modularisiertes HUD/Visuals. Basierend auf Stufe 2 – Meilenstein R5 (*Connector-Stitching*, *Altar der Ewigkeit*, *Fluchstufen 1–5*, *3 Heldenklassen*, *Endlos-Modus*, *Tages-Seed*, *Alchemie-Schrein* & *21 Relikte*, [Modding-Leitfaden](docs/modding-and-assets.md)).
 
 ## Voraussetzungen
 
@@ -64,6 +64,7 @@ Hexenwerk/
 │   │   ├── level.rs
 │   │   ├── mod.rs
 │   │   ├── modifiers.rs
+│   │   ├── music_synth.rs
 │   │   ├── persistence.rs
 │   │   ├── progression.rs
 │   │   └── roguelite.rs
@@ -72,13 +73,13 @@ Hexenwerk/
 │   │   ├── combat.rs
 │   │   ├── enemy.rs
 │   │   ├── enemy_fx.rs
-│   │   ├── hud.rs
+│   │   ├── hud/
 │   │   ├── level_loader.rs
 │   │   ├── mod.rs
 │   │   ├── persistence.rs
 │   │   ├── player.rs
 │   │   ├── state.rs
-│   │   └── visuals.rs
+│   │   └── visuals/
 │   ├── lib.rs
 │   └── main.rs
 ├── tests/
