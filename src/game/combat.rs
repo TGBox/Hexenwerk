@@ -20,7 +20,7 @@ use crate::game::enemy_fx::DyingEnemy;
 use crate::game::player::{PlayerCamera, PlayerMotor};
 use crate::game::state::{
     ActiveRoom, AppState, BossHudState, CampaignProgressRes, CombatFeedbackState, PlayerCombat,
-    RunStateRes, UserSettingsRes, VisualMode,
+    RoomTransitionRequest, RunStateRes, UserSettingsRes, VisualMode,
 };
 use crate::game::visuals::{
     GroundZoneStyle, Viewmodel2d, Viewmodel3d, Viewmodel3dWeapon, VisualRegistry,
@@ -1491,12 +1491,18 @@ fn update_wing_seal_pickups(
 fn update_roguelite_chamber_clear(
     time: Res<Time>,
     mut run_state: ResMut<RunStateRes>,
+    (room_transition, active_room): (Res<RoomTransitionRequest>, Option<Res<ActiveRoom>>),
     mut feedback: ResMut<CombatFeedbackState>,
     mut next_state: ResMut<NextState<AppState>>,
     mut sfx: MessageWriter<PlaySfx>,
     enemies_query: AliveEnemyQuery<'_, '_>,
 ) {
-    if !run_state.0.active {
+    if !run_state.0.active || room_transition.0.is_some() {
+        return;
+    }
+    let expected_room_id = run_state.0.current_spec().map(|s| s.room_id.as_str());
+    let loaded_room_id = active_room.as_deref().map(|r| r.definition.id.as_str());
+    if expected_room_id.is_none() || loaded_room_id != expected_room_id {
         return;
     }
     run_state.0.elapsed_secs += time.delta_secs();

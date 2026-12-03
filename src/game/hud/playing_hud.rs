@@ -4,7 +4,7 @@ use std::f32::consts::PI;
 
 use bevy::prelude::*;
 
-use crate::domain::combat::{ArtifactKind, ManaPoolKind};
+use crate::domain::combat::{ArtifactKind, ManaPoolKind, PlayerCombatState};
 use crate::domain::modifiers::{duo_synergy_spec, DuoSynergyId};
 use crate::domain::persistence::ascension_spec;
 use crate::domain::progression::CampaignProgress;
@@ -571,10 +571,13 @@ pub(super) fn spawn_playing_hud(
                     TextColor(TEXT_GOLD),
                 ));
 
+                let (hp_pct, blue_pct, green_pct, od_pct, dash_pct) =
+                    vital_bar_percentages(combat);
                 spawn_vital_bar(
                     vitals,
                     &fonts,
                     HP_FILL,
+                    hp_pct,
                     HealthBarFill,
                     HealthValueText,
                     format_health_label(combat),
@@ -583,6 +586,7 @@ pub(super) fn spawn_playing_hud(
                     vitals,
                     &fonts,
                     BLUE_MANA_FILL,
+                    blue_pct,
                     BlueManaBarFill,
                     BlueManaValueText,
                     format!("Blau {}/{}", combat.blue_mana, combat.max_blue_mana),
@@ -591,6 +595,7 @@ pub(super) fn spawn_playing_hud(
                     vitals,
                     &fonts,
                     GREEN_MANA_FILL,
+                    green_pct,
                     GreenManaBarFill,
                     GreenManaValueText,
                     format!("Grün {}/{}", combat.green_mana, combat.max_green_mana),
@@ -599,6 +604,7 @@ pub(super) fn spawn_playing_hud(
                     vitals,
                     &fonts,
                     OVERDRIVE_FILL,
+                    od_pct,
                     OverdriveBarFill,
                     OverdriveValueText,
                     format_overdrive_label(&combat.overdrive),
@@ -607,6 +613,7 @@ pub(super) fn spawn_playing_hud(
                     vitals,
                     &fonts,
                     DASH_FILL,
+                    dash_pct,
                     DashBarFill,
                     DashValueText,
                     format_dash_label(combat),
@@ -777,10 +784,22 @@ pub(super) fn spawn_playing_hud(
         });
 }
 
+fn vital_bar_percentages(state: &PlayerCombatState) -> (f32, f32, f32, f32, f32) {
+    let hp_pct = ((state.health as f32 / state.max_health.max(1) as f32) * 100.0).clamp(0.0, 100.0);
+    let blue_pct =
+        ((state.blue_mana as f32 / state.max_blue_mana.max(1) as f32) * 100.0).clamp(0.0, 100.0);
+    let green_pct =
+        ((state.green_mana as f32 / state.max_green_mana.max(1) as f32) * 100.0).clamp(0.0, 100.0);
+    let od_pct = (state.overdrive.fill_ratio() * 100.0).clamp(0.0, 100.0);
+    let dash_pct = (state.dash_ready_ratio() * 100.0).clamp(0.0, 100.0);
+    (hp_pct, blue_pct, green_pct, od_pct, dash_pct)
+}
+
 fn spawn_vital_bar<F: Component, T: Component>(
     parent: &mut ChildSpawnerCommands,
     fonts: &UiFonts,
     fill_color: Color,
+    initial_pct: f32,
     fill_marker: F,
     text_marker: T,
     initial_label: String,
@@ -806,7 +825,7 @@ fn spawn_vital_bar<F: Component, T: Component>(
                     left: Val::Px(0.0),
                     top: Val::Px(0.0),
                     bottom: Val::Px(0.0),
-                    width: Val::Percent(100.0),
+                    width: Val::Percent(initial_pct.clamp(0.0, 100.0)),
                     ..default()
                 },
                 BackgroundColor(fill_color),
@@ -1026,10 +1045,11 @@ pub(super) type VitalFillSet<'w, 's> = ParamSet<
 
 pub(super) fn update_hud_combat_vitals(
     player_combat: Res<PlayerCombat>,
+    added_hud: Query<(), Added<PlayingHudRoot>>,
     mut texts: VitalTextSet<'_, '_>,
     mut fills: VitalFillSet<'_, '_>,
 ) {
-    if !player_combat.is_changed() {
+    if !player_combat.is_changed() && added_hud.is_empty() {
         return;
     }
     let state = &player_combat.0;
@@ -1052,13 +1072,7 @@ pub(super) fn update_hud_combat_vitals(
         text.0 = format_dash_label(state);
     }
 
-    let hp_pct = ((state.health as f32 / state.max_health.max(1) as f32) * 100.0).clamp(0.0, 100.0);
-    let blue_pct =
-        ((state.blue_mana as f32 / state.max_blue_mana.max(1) as f32) * 100.0).clamp(0.0, 100.0);
-    let green_pct =
-        ((state.green_mana as f32 / state.max_green_mana.max(1) as f32) * 100.0).clamp(0.0, 100.0);
-    let od_pct = (state.overdrive.fill_ratio() * 100.0).clamp(0.0, 100.0);
-    let dash_pct = (state.dash_ready_ratio() * 100.0).clamp(0.0, 100.0);
+    let (hp_pct, blue_pct, green_pct, od_pct, dash_pct) = vital_bar_percentages(state);
 
     for mut node in &mut fills.p0() {
         node.width = Val::Percent(hp_pct);
@@ -1079,6 +1093,7 @@ pub(super) fn update_hud_combat_vitals(
 
 pub(super) fn update_hud_weapon_slots(
     player_combat: Res<PlayerCombat>,
+    added_hud: Query<(), Added<PlayingHudRoot>>,
     mut box_query: Query<(&WeaponSlotBox, &mut BackgroundColor, &mut BorderColor)>,
     mut slot_text_query: Query<
         (&WeaponSlotText, &mut Text, &mut TextColor),
@@ -1086,7 +1101,7 @@ pub(super) fn update_hud_weapon_slots(
     >,
     mut artifact_text_query: Query<&mut Text, (With<ArtifactStripText>, Without<WeaponSlotText>)>,
 ) {
-    if !player_combat.is_changed() {
+    if !player_combat.is_changed() && added_hud.is_empty() {
         return;
     }
     let state = &player_combat.0;
@@ -1742,5 +1757,63 @@ pub(super) fn update_run_inspect_overlay(
         if text.0 != relics_line {
             text.0 = relics_line.clone();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::combat::PlayerClass;
+
+    #[test]
+    fn initial_vital_bar_percentages_reflect_starting_mana_and_overdrive() {
+        let iron_priest = PlayerCombatState::new(PlayerClass::IronPriest);
+        let (hp, blue, green, od, dash) = vital_bar_percentages(&iron_priest);
+        assert!((hp - 100.0).abs() < 0.01);
+        assert!((blue - 80.0).abs() < 0.01);
+        assert!((green - 60.0).abs() < 0.01);
+        assert!((od - 0.0).abs() < 0.01);
+        assert!((dash - 100.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn playing_hud_spawns_vital_bars_with_actual_initial_widths() {
+        let mut app = App::new();
+        app.init_resource::<UiFonts>()
+            .init_resource::<PlayerCombat>()
+            .init_resource::<CampaignProgressRes>()
+            .init_resource::<RunStateRes>()
+            .init_resource::<BossHudState>()
+            .init_resource::<VisualMode>()
+            .init_resource::<AutomapVisible>()
+            .add_systems(Startup, spawn_playing_hud);
+
+        app.update();
+
+        let world = app.world_mut();
+        let hp_w = world
+            .query_filtered::<&Node, With<HealthBarFill>>()
+            .single(world)
+            .expect("HealthBarFill")
+            .width;
+        let blue_w = world
+            .query_filtered::<&Node, With<BlueManaBarFill>>()
+            .single(world)
+            .expect("BlueManaBarFill")
+            .width;
+        let green_w = world
+            .query_filtered::<&Node, With<GreenManaBarFill>>()
+            .single(world)
+            .expect("GreenManaBarFill")
+            .width;
+        let od_w = world
+            .query_filtered::<&Node, With<OverdriveBarFill>>()
+            .single(world)
+            .expect("OverdriveBarFill")
+            .width;
+        assert_eq!(hp_w, Val::Percent(100.0));
+        assert_eq!(blue_w, Val::Percent(80.0));
+        assert_eq!(green_w, Val::Percent(60.0));
+        assert_eq!(od_w, Val::Percent(0.0));
     }
 }
