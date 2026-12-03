@@ -1779,15 +1779,34 @@ mod tests {
     #[test]
     fn playing_hud_spawns_vital_bars_with_actual_initial_widths() {
         let mut app = App::new();
-        app.init_resource::<UiFonts>()
-            .init_resource::<PlayerCombat>()
-            .init_resource::<CampaignProgressRes>()
-            .init_resource::<RunStateRes>()
-            .init_resource::<BossHudState>()
-            .init_resource::<VisualMode>()
-            .init_resource::<AutomapVisible>()
-            .add_systems(Startup, spawn_playing_hud);
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+            bevy::input::InputPlugin,
+            bevy::state::app::StatesPlugin,
+        ))
+        .init_asset::<Image>()
+        .init_asset::<Mesh>()
+        .init_asset::<StandardMaterial>()
+        .init_state::<crate::game::state::AppState>()
+        .init_resource::<UiFonts>()
+        .init_resource::<PlayerCombat>()
+        .init_resource::<CampaignProgressRes>()
+        .init_resource::<RunStateRes>()
+        .init_resource::<BossHudState>()
+        .init_resource::<VisualMode>()
+        .init_resource::<AutomapVisible>()
+        .add_plugins(crate::game::visuals::VisualsPlugin)
+        .add_systems(
+            OnEnter(crate::game::state::AppState::Playing),
+            spawn_playing_hud,
+        );
 
+        app.update();
+        app.world_mut()
+            .resource_mut::<NextState<crate::game::state::AppState>>()
+            .set(crate::game::state::AppState::Playing);
+        app.update();
         app.update();
 
         let world = app.world_mut();
@@ -1811,9 +1830,16 @@ mod tests {
             .single(world)
             .expect("OverdriveBarFill")
             .width;
-        assert_eq!(hp_w, Val::Percent(100.0));
-        assert_eq!(blue_w, Val::Percent(80.0));
-        assert_eq!(green_w, Val::Percent(60.0));
-        assert_eq!(od_w, Val::Percent(0.0));
+        let assert_pct = |val: Val, expected: f32, label: &str| match val {
+            Val::Percent(actual) => assert!(
+                (actual - expected).abs() < 0.01,
+                "{label}: expected {expected}%, got {actual}%"
+            ),
+            other => panic!("{label}: expected Val::Percent, got {other:?}"),
+        };
+        assert_pct(hp_w, 100.0, "HP");
+        assert_pct(blue_w, 80.0, "Blue Mana");
+        assert_pct(green_w, 60.0, "Green Mana");
+        assert_pct(od_w, 0.0, "Overdrive");
     }
 }
