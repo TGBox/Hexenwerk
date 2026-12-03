@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use bevy::picking::PickingSystems;
 use bevy::prelude::*;
 
 use crate::domain::collision::CollisionWorld;
@@ -31,7 +32,10 @@ pub struct LevelPlugin;
 impl Plugin for LevelPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, load_sanctuary_hub.in_set(StartupPhase::Level))
-            .add_systems(PreUpdate, process_room_transition);
+            .add_systems(
+                PreUpdate,
+                process_room_transition.after(PickingSystems::Last),
+            );
     }
 }
 

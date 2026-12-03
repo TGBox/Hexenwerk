@@ -353,3 +353,50 @@ fn meta_altar_upgrades_ascension_and_stitched_floor_work_in_headless_ecs() {
 
     let _ = fs::remove_dir_all(temp_dir);
 }
+
+#[test]
+fn roguelite_stage_does_not_clear_before_room_transition_completes() {
+    let temp_dir = unique_smoke_dir("roguelite_clear_guard");
+    let mut app = build_headless_app(&temp_dir);
+    app.update();
+
+    let first_room = {
+        let run = RunState::start_new_run_for_class(1337, PlayerClass::IronPriest);
+        let room_id = run
+            .current_spec()
+            .expect("first roguelite stage spec")
+            .room_id
+            .clone();
+        app.world_mut().resource_mut::<RunStateRes>().0 = run;
+        room_id
+    };
+
+    // Entering Playing while sanctuary_hub is still loaded (either with or without a pending
+    // RoomTransitionRequest) must not mark the new stage as cleared.
+    app.world_mut()
+        .resource_mut::<NextState<AppState>>()
+        .set(AppState::Playing);
+    app.update();
+    app.update();
+    assert_eq!(
+        app.world()
+            .get_resource::<ActiveRoom>()
+            .map(|r| r.definition.id.as_str()),
+        Some("sanctuary_hub")
+    );
+    assert!(!app.world().resource::<RunStateRes>().0.stage_cleared);
+
+    // Once the transition loads the actual roguelite room with live enemies, it must stay active.
+    app.world_mut().resource_mut::<RoomTransitionRequest>().0 = Some(first_room.clone());
+    app.update();
+    app.update();
+    assert_eq!(
+        app.world()
+            .get_resource::<ActiveRoom>()
+            .map(|r| r.definition.id.as_str()),
+        Some(first_room.as_str())
+    );
+    assert!(!app.world().resource::<RunStateRes>().0.stage_cleared);
+
+    let _ = fs::remove_dir_all(temp_dir);
+}

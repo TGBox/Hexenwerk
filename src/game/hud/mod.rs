@@ -14,7 +14,7 @@ use crate::domain::combat::{PlayerClass, PlayerCombatState};
 use crate::domain::persistence::MetaUpgradeId;
 use crate::domain::roguelite::ShrineOffer;
 use crate::game::player::window_mode_label_de;
-use crate::game::state::{AppState, StartupPhase};
+use crate::game::state::AppState;
 
 use actions::{
     on_menu_button_activate, sync_class_and_display_labels, sync_mode_labels,
@@ -97,21 +97,17 @@ impl UiFonts {
     }
 }
 
-fn init_ui_fonts(mut commands: Commands, fonts: Option<ResMut<Assets<Font>>>) {
-    let Some(mut fonts) = fonts else {
-        commands.insert_resource(UiFonts::default());
-        return;
-    };
+fn build_ui_fonts(fonts: &mut Assets<Font>) -> UiFonts {
     let regular_h = fonts.add(Font::from_bytes(FIRA_REGULAR_BYTES.to_vec()));
     let bold_h = fonts.add(Font::from_bytes(FIRA_BOLD_BYTES.to_vec()));
     let fallback_h = fonts.add(Font::from_bytes(DEJAVU_FALLBACK_BYTES.to_vec()));
-    commands.insert_resource(UiFonts {
+    UiFonts {
         regular: FontSource::list([
             FontSource::Handle(regular_h),
             FontSource::Handle(fallback_h.clone()),
         ]),
         bold: FontSource::list([FontSource::Handle(bold_h), FontSource::Handle(fallback_h)]),
-    });
+    }
 }
 
 /// Visual priority tier for menu buttons.
@@ -128,8 +124,13 @@ pub struct HudPlugin;
 
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<UiFonts>()
-            .add_systems(Startup, init_ui_fonts.in_set(StartupPhase::Registry))
+        let ui_fonts = if let Some(mut fonts) = app.world_mut().get_resource_mut::<Assets<Font>>() {
+            build_ui_fonts(&mut fonts)
+        } else {
+            UiFonts::default()
+        };
+
+        app.insert_resource(ui_fonts)
             .add_observer(on_menu_button_activate)
             .add_systems(OnEnter(AppState::MainMenu), spawn_main_menu)
             .add_systems(OnExit(AppState::MainMenu), despawn_tagged::<MainMenuRoot>)
@@ -822,5 +823,15 @@ mod tests {
                 "Bold font stack missing glyph U+{cp:04X} ('{ch}')"
             );
         }
+    }
+
+    #[test]
+    fn hud_plugin_initializes_bundled_ui_fonts_before_initial_state_transition() {
+        let mut app = App::new();
+        app.init_asset::<Font>().add_plugins(HudPlugin);
+
+        let ui_fonts = app.world().resource::<UiFonts>();
+        assert!(matches!(ui_fonts.regular, FontSource::List(_)));
+        assert!(matches!(ui_fonts.bold, FontSource::List(_)));
     }
 }

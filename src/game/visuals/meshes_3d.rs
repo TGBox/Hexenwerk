@@ -73,9 +73,9 @@ pub(super) fn tapered_prism_mesh(sides: usize, bottom_r: f32, top_r: f32, height
         let b1 = (next * 2) as u32;
         let t1 = b1 + 1;
 
-        push_quad(&mut idx, b0, b1, t1, t0);
-        idx.extend_from_slice(&[bot_center, b1, b0]);
-        idx.extend_from_slice(&[top_center, t0, t1]);
+        push_quad(&mut idx, b0, t0, t1, b1);
+        idx.extend_from_slice(&[bot_center, b0, b1]);
+        idx.extend_from_slice(&[top_center, t1, t0]);
     }
 
     faceted_mesh(&pos, &idx)
@@ -106,9 +106,9 @@ pub(super) fn faceted_crystal_spire_mesh(radius: f32, height: f32) -> Mesh {
         let t0 = b0 + 1;
         let b1 = (next * 2) as u32;
         let t1 = b1 + 1;
-        push_quad(&mut idx, b0, b1, t1, t0);
-        idx.extend_from_slice(&[bot_tip, b1, b0]);
-        idx.extend_from_slice(&[top_tip, t0, t1]);
+        push_quad(&mut idx, b0, t0, t1, b1);
+        idx.extend_from_slice(&[bot_tip, b0, b1]);
+        idx.extend_from_slice(&[top_tip, t1, t0]);
     }
 
     faceted_mesh(&pos, &idx)
@@ -140,9 +140,9 @@ pub(super) fn flanged_mace_head_mesh(radius: f32, height: f32, flanges: usize) -
         let t0 = b0 + 1;
         let b1 = (next * 2) as u32;
         let t1 = b1 + 1;
-        push_quad(&mut idx, b0, b1, t1, t0);
-        idx.extend_from_slice(&[bot_c, b1, b0]);
-        idx.extend_from_slice(&[top_c, t0, t1]);
+        push_quad(&mut idx, b0, t0, t1, b1);
+        idx.extend_from_slice(&[bot_c, b0, b1]);
+        idx.extend_from_slice(&[top_c, t1, t0]);
 
         // Add radiating sharp triangular fin per flange angle
         let ang = (i as f32 / flanges as f32) * TAU;
@@ -243,14 +243,14 @@ pub(super) fn curved_blade_mesh(
         let a = (i * 3) as u32;
         let b = ((i + 1) * 3) as u32;
         // Front bevel, back bevel, outer spine
-        push_quad(&mut idx, a, a + 2, b + 2, b);
-        push_quad(&mut idx, a + 2, a + 1, b + 1, b + 2);
-        push_quad(&mut idx, a + 1, a, b, b + 1);
+        push_quad(&mut idx, a, b, b + 2, a + 2);
+        push_quad(&mut idx, a + 2, b + 2, b + 1, a + 1);
+        push_quad(&mut idx, a + 1, b + 1, b, a);
     }
     // Base cap & tip cap
-    idx.extend_from_slice(&[0, 1, 2]);
+    idx.extend_from_slice(&[0, 2, 1]);
     let last = (segs * 3) as u32;
-    idx.extend_from_slice(&[last, last + 2, last + 1]);
+    idx.extend_from_slice(&[last, last + 1, last + 2]);
 
     faceted_mesh(&pos, &idx)
 }
@@ -320,8 +320,8 @@ pub(super) fn bat_wing_mesh() -> Mesh {
     let mut idx = Vec::new();
     let fan = [(2, 3), (3, 4), (4, 5), (5, 6), (6, 7), (7, 8)];
     for &(a, b) in &fan {
-        idx.extend_from_slice(&[0, a, b]);
-        idx.extend_from_slice(&[1, b, a]);
+        idx.extend_from_slice(&[0, b, a]);
+        idx.extend_from_slice(&[1, a, b]);
     }
     faceted_mesh(&pos, &idx)
 }
@@ -356,15 +356,15 @@ pub(super) fn layered_flame_mesh(radius: f32, height: f32) -> Mesh {
         for s in 0..sides {
             let s0 = s as u32;
             let s1 = ((s + 1) % sides) as u32;
-            push_quad(&mut idx, row0 + s0, row0 + s1, row1 + s1, row1 + s0);
+            push_quad(&mut idx, row0 + s0, row1 + s0, row1 + s1, row0 + s1);
         }
     }
     let top_row = ((rings - 1) * sides) as u32;
     for s in 0..sides {
         let s0 = s as u32;
         let s1 = ((s + 1) % sides) as u32;
-        idx.extend_from_slice(&[bot_c, s1, s0]);
-        idx.extend_from_slice(&[tip, top_row + s0, top_row + s1]);
+        idx.extend_from_slice(&[bot_c, s0, s1]);
+        idx.extend_from_slice(&[tip, top_row + s1, top_row + s0]);
     }
 
     faceted_mesh(&pos, &idx)
@@ -406,15 +406,73 @@ mod tests {
         assert!(idx.iter().all(|&i| (i as usize) < positions.len()));
     }
 
+    fn assert_closed_mesh_outward_winding(mesh: &Mesh, name: &str) {
+        assert_valid_faceted_mesh(mesh, name);
+        let positions = mesh
+            .attribute(Mesh::ATTRIBUTE_POSITION)
+            .and_then(VertexAttributeValues::as_float3)
+            .expect("positions");
+        let normals = mesh
+            .attribute(Mesh::ATTRIBUTE_NORMAL)
+            .and_then(VertexAttributeValues::as_float3)
+            .expect("normals");
+        let Some(Indices::U32(idx)) = mesh.indices() else {
+            panic!("{name} missing indices");
+        };
+
+        let mut signed_volume_x6 = 0.0_f32;
+        for tri in idx.as_chunks::<3>().0 {
+            let a = Vec3::from_array(positions[tri[0] as usize]);
+            let b = Vec3::from_array(positions[tri[1] as usize]);
+            let c = Vec3::from_array(positions[tri[2] as usize]);
+            let geom_normal = (b - a).cross(c - a).normalize_or_zero();
+            let stored_normal = Vec3::from_array(normals[tri[0] as usize]);
+            assert!(
+                geom_normal.dot(stored_normal) > 0.99,
+                "{name} triangle normal mismatch: geom={geom_normal:?}, stored={stored_normal:?}"
+            );
+            signed_volume_x6 += a.dot(b.cross(c));
+        }
+        assert!(
+            signed_volume_x6 > 0.0,
+            "{name} has inside-out (CW) winding; signed_volume_x6={signed_volume_x6}"
+        );
+    }
+
     #[test]
     fn all_sculpted_lowpoly_meshes_produce_valid_faceted_geometry() {
-        assert_valid_faceted_mesh(&tapered_prism_mesh(8, 0.5, 0.35, 0.8), "tapered_prism");
-        assert_valid_faceted_mesh(&faceted_crystal_spire_mesh(0.25, 1.1), "crystal_spire");
-        assert_valid_faceted_mesh(&flanged_mace_head_mesh(0.14, 0.22, 6), "flanged_mace");
-        assert_valid_faceted_mesh(&diamond_blade_mesh(0.08, 0.42, 0.03), "diamond_blade");
-        assert_valid_faceted_mesh(&curved_blade_mesh(0.24, 2.2, 0.08, 0.03, 8), "curved_blade");
-        assert_valid_faceted_mesh(&gothic_arch_mesh(1.6, 1.2, 0.45, 0.35), "gothic_arch");
-        assert_valid_faceted_mesh(&bat_wing_mesh(), "bat_wing");
-        assert_valid_faceted_mesh(&layered_flame_mesh(0.24, 0.68), "layered_flame");
+        assert_closed_mesh_outward_winding(&tapered_prism_mesh(8, 0.5, 0.35, 0.8), "tapered_prism");
+        assert_closed_mesh_outward_winding(&faceted_crystal_spire_mesh(0.25, 1.1), "crystal_spire");
+        assert_closed_mesh_outward_winding(&flanged_mace_head_mesh(0.14, 0.22, 6), "flanged_mace");
+        assert_closed_mesh_outward_winding(&diamond_blade_mesh(0.08, 0.42, 0.03), "diamond_blade");
+        assert_closed_mesh_outward_winding(
+            &curved_blade_mesh(0.24, 2.2, 0.08, 0.03, 8),
+            "curved_blade",
+        );
+        assert_closed_mesh_outward_winding(&gothic_arch_mesh(1.6, 1.2, 0.45, 0.35), "gothic_arch");
+        assert_closed_mesh_outward_winding(&layered_flame_mesh(0.24, 0.68), "layered_flame");
+
+        let wing = bat_wing_mesh();
+        assert_valid_faceted_mesh(&wing, "bat_wing");
+        let wing_pos = wing
+            .attribute(Mesh::ATTRIBUTE_POSITION)
+            .and_then(VertexAttributeValues::as_float3)
+            .expect("wing positions");
+        let wing_norm = wing
+            .attribute(Mesh::ATTRIBUTE_NORMAL)
+            .and_then(VertexAttributeValues::as_float3)
+            .expect("wing normals");
+        let Some(Indices::U32(wing_idx)) = wing.indices() else {
+            panic!("bat_wing missing indices");
+        };
+        for tri in wing_idx.as_chunks::<3>().0 {
+            let root_z = wing_pos[tri[0] as usize][2];
+            let norm_z = wing_norm[tri[0] as usize][2];
+            if root_z > 0.0 {
+                assert!(norm_z > 0.0, "bat_wing front face normal must point +Z");
+            } else if root_z < 0.0 {
+                assert!(norm_z < 0.0, "bat_wing back face normal must point -Z");
+            }
+        }
     }
 }
