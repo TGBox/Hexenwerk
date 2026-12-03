@@ -449,9 +449,8 @@ fn roster_three_chambers_validate_stairs_and_stitched_archways() {
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/rooms");
     let ossuary = RoomDefinition::load_from_file(&base.join("chamber_bone_ossuary.ron"))
         .expect("chamber_bone_ossuary.ron should load");
-    let observatory =
-        RoomDefinition::load_from_file(&base.join("chamber_astral_observatory.ron"))
-            .expect("chamber_astral_observatory.ron should load");
+    let observatory = RoomDefinition::load_from_file(&base.join("chamber_astral_observatory.ron"))
+        .expect("chamber_astral_observatory.ron should load");
 
     for room in [&ossuary, &observatory] {
         for kind in EnemyKind::ROGUELITE_STANDARD {
@@ -485,5 +484,35 @@ fn roster_three_chambers_validate_stairs_and_stitched_archways() {
         pos[2] < -16.0,
         "player should traverse carved archway from bone ossuary into astral observatory, got z={}",
         pos[2]
+    );
+}
+
+#[test]
+fn r7_interactive_props_and_hazards_validate_and_stitch() {
+    use hexenwerk::domain::level::PropVisualKind;
+
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/rooms");
+    let catacombs =
+        RoomDefinition::load_from_file(&base.join("wing_catacombs.ron")).expect("catacombs loads");
+    let vault = RoomDefinition::load_from_file(&base.join("chamber_alchemist_vault.ron"))
+        .expect("vault loads");
+    let ossuary = RoomDefinition::load_from_file(&base.join("chamber_bone_ossuary.ron"))
+        .expect("ossuary loads");
+
+    assert!(catacombs
+        .props
+        .iter()
+        .any(|p| p.kind == PropVisualKind::DestructibleUrn));
+    assert!(ossuary
+        .props
+        .iter()
+        .any(|p| p.kind == PropVisualKind::RuneSwitch));
+    assert!(!vault.hazards.is_empty());
+
+    let stitched = RoomDefinition::stitch_chain(&[&catacombs, &vault, &ossuary], 0.5)
+        .expect("3-room floor with hazards and destructibles should stitch");
+    assert_eq!(
+        stitched.definition.hazards.len(),
+        catacombs.hazards.len() + vault.hazards.len() + ossuary.hazards.len()
     );
 }

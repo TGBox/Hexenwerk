@@ -26,6 +26,18 @@ pub(super) enum ProjectileVisualKind {
     ShadowBolt,
     HexSpore,
     AstralOrb,
+    PlagueFlaskOrb,
+}
+
+/// Visual material preset for ground hazard and AoE telegraph discs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GroundZoneStyle {
+    CrimsonTelegraph,
+    PhaseTelegraph,
+    SpikePlate,
+    AcidPool,
+    FlameJet,
+    ChronoField,
 }
 
 /// Central registry supplying materials, 2.5D sprite quads, and low-poly 3D prototypes.
@@ -570,6 +582,73 @@ impl VisualRegistry {
                     Transform::from_xyz(0.0, 0.23, -0.11).with_scale(Vec3::new(0.22, 0.16, 0.22)),
                 ));
             }
+            WeaponId::SoulScythe => {
+                // Dark bronze haft with sweeping crescent steel blade and crimson focus orb
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.mace_shaft,
+                    &self.lowpoly_materials.dark_bronze,
+                    Transform::from_xyz(0.0, 0.05, 0.0).with_scale(Vec3::new(1.0, 1.35, 1.0)),
+                ));
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.curved_sickle,
+                    &self.lowpoly_materials.steel,
+                    Transform::from_xyz(-0.08, 0.42, -0.10)
+                        .with_rotation(Quat::from_euler(EulerRot::YXZ, 0.25, -1.25, 0.4))
+                        .with_scale(Vec3::new(1.25, 1.25, 1.25)),
+                ));
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.orb,
+                    &self.lowpoly_materials.crimson,
+                    Transform::from_xyz(0.0, 0.40, -0.02).with_scale(Vec3::splat(0.24)),
+                ));
+            }
+            WeaponId::PlagueFlask => {
+                // Faceted green alchemical flask with bronze stopper neck
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.oct_pedestal,
+                    &self.lowpoly_materials.dark_bronze,
+                    Transform::from_xyz(0.0, -0.02, -0.04).with_scale(Vec3::new(0.28, 0.26, 0.28)),
+                ));
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.orb,
+                    &self.lowpoly_materials.green_crystal,
+                    Transform::from_xyz(0.0, 0.12, -0.04).with_scale(Vec3::splat(0.55)),
+                ));
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.flared_bowl,
+                    &self.lowpoly_materials.steel,
+                    Transform::from_xyz(0.0, 0.24, -0.04).with_scale(Vec3::new(0.22, 0.28, 0.22)),
+                ));
+            }
+            WeaponId::BloodLance => {
+                // Crimson rune crystal lance with bronze crossguard
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.mace_shaft,
+                    &self.lowpoly_materials.dark_bronze,
+                    Transform::from_xyz(0.0, 0.0, 0.0).with_scale(Vec3::new(0.95, 1.1, 0.95)),
+                ));
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.oct_pedestal,
+                    &self.lowpoly_materials.dark_bronze,
+                    Transform::from_xyz(0.0, 0.24, -0.02).with_scale(Vec3::new(0.32, 0.10, 0.16)),
+                ));
+                children.push(spawn_part(
+                    commands,
+                    &self.lowpoly_meshes.crystal_spire,
+                    &self.lowpoly_materials.crimson,
+                    Transform::from_xyz(0.0, 0.44, -0.08)
+                        .with_rotation(Quat::from_rotation_x(-0.22))
+                        .with_scale(Vec3::new(0.45, 0.72, 0.45)),
+                ));
+            }
         }
 
         commands.entity(parent).add_children(&children);
@@ -608,6 +687,12 @@ impl VisualRegistry {
                 self.lowpoly_materials.green_crystal.clone(),
                 Color::srgb(0.45, 0.96, 0.42),
                 0.42,
+            ),
+            WeaponId::PlagueFlask => (
+                ProjectileVisualKind::PlagueFlaskOrb,
+                self.lowpoly_materials.green_crystal.clone(),
+                Color::srgb(0.32, 0.96, 0.48),
+                0.46,
             ),
             _ => (
                 ProjectileVisualKind::SerpentBolt,
@@ -704,7 +789,10 @@ impl VisualRegistry {
             WeaponId::NightSickle | WeaponId::DuskCrossbow => {
                 self.lowpoly_materials.enemy_violet.clone()
             }
-            WeaponId::HexCenser => self.lowpoly_materials.green_crystal.clone(),
+            WeaponId::HexCenser | WeaponId::PlagueFlask => {
+                self.lowpoly_materials.green_crystal.clone()
+            }
+            WeaponId::SoulScythe | WeaponId::BloodLance => self.lowpoly_materials.crimson.clone(),
         };
 
         commands
@@ -873,6 +961,60 @@ impl VisualRegistry {
                 MeshMaterial3d(self.lowpoly_materials.frost_ring.clone()),
                 Transform::from_translation(position + Vec3::new(0.0, 0.08, 0.0))
                     .with_scale(Vec3::new(0.5, 1.0, 0.5)),
+            ))
+            .id()
+    }
+
+    /// Spawns an expanding warning disc marking an incoming boss AoE strike.
+    pub fn spawn_telegraph_ring(
+        &self,
+        commands: &mut Commands,
+        position: Vec3,
+        initial_radius: f32,
+        is_phase_two: bool,
+    ) -> Entity {
+        let material = if is_phase_two {
+            self.lowpoly_materials.eye_violet.clone()
+        } else {
+            self.lowpoly_materials.crimson.clone()
+        };
+        let r = initial_radius.max(0.4);
+        commands
+            .spawn((
+                RoomScoped,
+                Mesh3d(self.lowpoly_meshes.frost_ring.clone()),
+                MeshMaterial3d(material),
+                Transform::from_translation(position + Vec3::new(0.0, 0.06, 0.0))
+                    .with_scale(Vec3::new(r, 0.45, r)),
+            ))
+            .id()
+    }
+
+    /// Spawns a persistent ground hazard or lingering effect disc.
+    pub fn spawn_ground_zone(
+        &self,
+        commands: &mut Commands,
+        position: Vec3,
+        radius: f32,
+        style: GroundZoneStyle,
+    ) -> Entity {
+        let material = match style {
+            GroundZoneStyle::CrimsonTelegraph | GroundZoneStyle::SpikePlate => {
+                self.lowpoly_materials.crimson.clone()
+            }
+            GroundZoneStyle::PhaseTelegraph => self.lowpoly_materials.eye_violet.clone(),
+            GroundZoneStyle::AcidPool => self.lowpoly_materials.green_crystal.clone(),
+            GroundZoneStyle::FlameJet => self.lowpoly_materials.ember.clone(),
+            GroundZoneStyle::ChronoField => self.lowpoly_materials.frost_ring.clone(),
+        };
+        let r = radius.max(0.4);
+        commands
+            .spawn((
+                RoomScoped,
+                Mesh3d(self.lowpoly_meshes.frost_ring.clone()),
+                MeshMaterial3d(material),
+                Transform::from_translation(position + Vec3::new(0.0, 0.04, 0.0))
+                    .with_scale(Vec3::new(r, 0.5, r)),
             ))
             .id()
     }
@@ -1921,6 +2063,78 @@ impl VisualRegistry {
                 }
                 commands.entity(seal_rotor).add_children(&seal_parts);
                 children.push(seal_rotor);
+            }
+            PropVisualKind::DestructibleUrn => {
+                children.push(self.creature_part(
+                    commands,
+                    &m.oct_pedestal,
+                    &mat.rust_iron,
+                    Transform::from_xyz(0.0, 0.34, 0.0).with_scale(Vec3::new(0.82, 0.92, 0.82)),
+                ));
+                children.push(self.creature_part(
+                    commands,
+                    &m.flared_bowl,
+                    &mat.dark_bronze,
+                    Transform::from_xyz(0.0, 0.72, 0.0).with_scale(Vec3::new(0.52, 0.45, 0.52)),
+                ));
+                children.push(self.creature_part(
+                    commands,
+                    &m.orb,
+                    &mat.spark_gold,
+                    Transform::from_xyz(0.0, 0.48, 0.0).with_scale(Vec3::new(0.32, 0.32, 0.78)),
+                ));
+            }
+            PropVisualKind::RuneCrystal => {
+                children.push(self.creature_part(
+                    commands,
+                    &m.oct_pedestal,
+                    &mat.stone_dark,
+                    Transform::from_xyz(0.0, 0.16, 0.0).with_scale(Vec3::new(0.82, 0.45, 0.82)),
+                ));
+                children.push(self.creature_part(
+                    commands,
+                    &m.crystal_spire,
+                    &mat.blue_crystal,
+                    Transform::from_xyz(0.0, 0.68, 0.0).with_scale(Vec3::new(0.75, 0.82, 0.75)),
+                ));
+            }
+            PropVisualKind::AlchemicalBarrel => {
+                children.push(self.creature_part(
+                    commands,
+                    &m.oct_pedestal,
+                    &mat.dark_wood,
+                    Transform::from_xyz(0.0, 0.44, 0.0).with_scale(Vec3::new(0.90, 1.22, 0.90)),
+                ));
+                children.push(self.creature_part(
+                    commands,
+                    &m.orb,
+                    &mat.green_crystal,
+                    Transform::from_xyz(0.0, 0.92, 0.0).with_scale(Vec3::splat(0.45)),
+                ));
+            }
+            PropVisualKind::RuneSwitch => {
+                children.push(self.creature_part(
+                    commands,
+                    &m.oct_pedestal,
+                    &mat.stone,
+                    Transform::from_xyz(0.0, 0.35, 0.0).with_scale(Vec3::new(0.72, 0.95, 0.72)),
+                ));
+                children.push(
+                    self.creature_part(
+                        commands,
+                        &m.mace_shaft,
+                        &mat.dark_bronze,
+                        Transform::from_xyz(0.10, 0.82, 0.0)
+                            .with_rotation(Quat::from_rotation_z(-0.35))
+                            .with_scale(Vec3::new(0.95, 0.65, 0.95)),
+                    ),
+                );
+                children.push(self.creature_part(
+                    commands,
+                    &m.orb,
+                    &mat.spark_gold,
+                    Transform::from_xyz(0.20, 1.02, 0.0).with_scale(Vec3::splat(0.42)),
+                ));
             }
         }
 

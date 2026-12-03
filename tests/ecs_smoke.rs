@@ -332,5 +332,24 @@ fn meta_altar_upgrades_ascension_and_stitched_floor_work_in_headless_ecs() {
         Some("chamber_bone_ossuary")
     );
 
+    // Verify R7 BloodAlchemist class, dash, new artifacts, and AutomapVisible in headless ECS
+    {
+        let mut pc = app.world_mut().resource_mut::<PlayerCombat>();
+        pc.0 = PlayerCombatState::new(PlayerClass::BloodAlchemist);
+        assert!(pc.0.try_dash());
+        assert!(pc
+            .0
+            .use_artifact(hexenwerk::domain::combat::ArtifactKind::ChronoHourglass)
+            .is_ok());
+        assert!(pc
+            .0
+            .use_artifact(hexenwerk::domain::combat::ArtifactKind::PhaseRelic)
+            .is_ok());
+    }
+    app.world_mut()
+        .resource_mut::<hexenwerk::game::state::AutomapVisible>()
+        .0 = false;
+    app.update();
+
     let _ = fs::remove_dir_all(temp_dir);
 }

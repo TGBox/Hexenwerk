@@ -594,6 +594,7 @@ mod tests {
             seal_reward: None,
             portals: vec![],
             connectors: vec![],
+            hazards: vec![],
         };
         let world = CollisionWorld::from_room(&room);
         assert_eq!(

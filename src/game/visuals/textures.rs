@@ -334,6 +334,56 @@ pub(super) fn generate_prop_sprite(kind: PropVisualKind) -> (Image, Image) {
             c.glow_rect(22, 15, 25, 32, [255, 236, 138]);
             c.glow_rect(15, 22, 32, 25, [255, 236, 138]);
         }
+        PropVisualKind::DestructibleUrn => {
+            // Cracked terracotta & bronze amphora with faint gold rune seal
+            c.dither_rect(15, 42, 32, 46, stone_dark, [38, 34, 42]);
+            c.ellipse(24.0, 30.0, 10.5, 12.5, [118, 56, 36]);
+            c.ellipse(24.0, 30.0, 7.5, 9.5, [148, 74, 48]);
+            c.rect(18, 12, 29, 19, bronze_dark);
+            c.rect(16, 10, 31, 13, bronze);
+            c.glow_rect(23, 26, 25, 34, [242, 178, 62]);
+            c.glow_rect(20, 29, 27, 31, [242, 178, 62]);
+        }
+        PropVisualKind::RuneCrystal => {
+            // Jagged arcane cyan crystal cluster on dark stone plinth
+            c.dither_rect(14, 40, 33, 46, stone_dark, [36, 38, 48]);
+            c.poly(
+                &[
+                    (24.0, 4.0),
+                    (31.0, 20.0),
+                    (28.0, 40.0),
+                    (20.0, 40.0),
+                    (17.0, 20.0),
+                ],
+                [38, 138, 214],
+            );
+            c.poly(
+                &[(14.0, 16.0), (20.0, 26.0), (18.0, 40.0), (11.0, 36.0)],
+                [30, 104, 178],
+            );
+            c.poly(
+                &[(34.0, 16.0), (37.0, 36.0), (30.0, 40.0), (28.0, 26.0)],
+                [30, 104, 178],
+            );
+            c.glow_ellipse(24.0, 22.0, 2.8, 10.5, [168, 242, 255]);
+        }
+        PropVisualKind::AlchemicalBarrel => {
+            // Iron-banded wooden cask weeping volatile green alchemical ooze
+            c.dither_rect(13, 12, 34, 45, [76, 48, 30], [58, 36, 22]);
+            c.rect(12, 18, 35, 22, [118, 124, 134]);
+            c.rect(12, 34, 35, 38, [118, 124, 134]);
+            c.rect(14, 10, 33, 13, [98, 64, 40]);
+            c.glow_ellipse(24.0, 28.0, 4.8, 4.8, [48, 208, 76]);
+            c.glow_rect(23, 24, 25, 33, [168, 255, 178]);
+        }
+        PropVisualKind::RuneSwitch => {
+            // Ancient stone lever plinth topped with a blazing amber rune sigil
+            c.dither_rect(14, 30, 33, 46, stone_dark, [48, 44, 54]);
+            c.rect(13, 28, 34, 31, stone_hi);
+            c.line((24.0, 28.0), (31.0, 12.0), 3.6, 3.0, bronze);
+            c.glow_ellipse(31.0, 11.0, 4.5, 4.5, [248, 172, 48]);
+            c.glow_ellipse(24.0, 37.0, 3.0, 3.0, [255, 214, 96]);
+        }
     }
 
     c.weather(47, 0.25, 0.22);
@@ -389,6 +439,12 @@ pub(super) fn generate_projectile_sprite(kind: ProjectileVisualKind) -> Image {
             [68, 118, 224],
             [138, 214, 255],
             [236, 252, 255],
+        ),
+        ProjectileVisualKind::PlagueFlaskOrb => (
+            [18, 62, 24],
+            [42, 168, 68],
+            [118, 245, 138],
+            [228, 255, 218],
         ),
     };
 
@@ -626,6 +682,63 @@ pub(super) fn generate_weapon_hud_sprite(weapon: WeaponId) -> Image {
             c.ellipse(62.0, 24.0, 5.0, 5.0, [154, 76, 224]);
             draw_gauntlet_grip(&mut c, GripStyle::ShadowBracer, (55.0, 78.0));
         }
+        WeaponId::SoulScythe => {
+            // Obsidian war-scythe haft with sweeping silver-steel crescent and crimson rune gem
+            c.line((38.0, 18.0), (62.0, 94.0), 6.2, 6.8, steel_dark);
+            c.line((38.0, 18.0), (62.0, 94.0), 2.5, 2.8, bronze);
+            c.poly(
+                &[
+                    (38.0, 14.0),
+                    (14.0, 22.0),
+                    (10.0, 40.0),
+                    (24.0, 28.0),
+                    (44.0, 22.0),
+                ],
+                steel,
+            );
+            c.line((12.0, 36.0), (36.0, 16.0), 2.6, 2.2, [224, 232, 242]);
+            c.ellipse(39.0, 20.0, 5.5, 5.5, [195, 38, 52]);
+            c.ellipse(39.0, 20.0, 2.5, 2.5, [255, 168, 148]);
+            draw_gauntlet_grip(&mut c, GripStyle::RuneGlove, (55.0, 76.0));
+        }
+        WeaponId::PlagueFlask => {
+            // Corked bronze-bound emerald plague flask cradled in gloved hand
+            c.ellipse(48.0, 50.0, 18.5, 18.5, [20, 74, 34]);
+            c.ellipse(48.0, 50.0, 15.0, 15.0, [48, 186, 76]);
+            c.ellipse(45.0, 46.0, 7.5, 7.5, [142, 248, 158]);
+            c.rect(40, 24, 56, 34, steel);
+            c.rect(38, 22, 58, 26, bronze);
+            c.rect(42, 15, 54, 22, [118, 78, 44]);
+            c.ellipse(56.0, 38.0, 4.0, 4.0, [198, 255, 188]);
+            draw_gauntlet_grip(&mut c, GripStyle::RuneGlove, (52.0, 74.0));
+        }
+        WeaponId::BloodLance => {
+            // Crimson crystal war-lance with twin bronze cross-guards
+            c.line((48.0, 34.0), (58.0, 94.0), 5.6, 6.2, bronze_dark);
+            c.rect(34, 42, 62, 47, bronze);
+            c.poly(
+                &[
+                    (48.0, 5.0),
+                    (57.0, 26.0),
+                    (54.0, 43.0),
+                    (42.0, 43.0),
+                    (39.0, 26.0),
+                ],
+                [172, 22, 44],
+            );
+            c.poly(
+                &[
+                    (48.0, 9.0),
+                    (52.0, 26.0),
+                    (49.0, 41.0),
+                    (47.0, 41.0),
+                    (44.0, 26.0),
+                ],
+                [255, 128, 138],
+            );
+            c.line((48.0, 9.0), (48.0, 40.0), 2.0, 2.0, [255, 228, 224]);
+            draw_gauntlet_grip(&mut c, GripStyle::ShadowBracer, (55.0, 76.0));
+        }
     }
 
     c.weather(83, 0.18, 0.14);
@@ -693,16 +806,7 @@ mod tests {
 
     #[test]
     fn prop_sprites_are_48x48_with_selective_emissive_inside_silhouette() {
-        for kind in [
-            PropVisualKind::Brazier,
-            PropVisualKind::StoneRelic,
-            PropVisualKind::AcolyteStatue,
-            PropVisualKind::ManaCrystalBlue,
-            PropVisualKind::ManaCrystalGreen,
-            PropVisualKind::PortalFrame,
-            PropVisualKind::RuneTargetDummy,
-            PropVisualKind::WingSeal,
-        ] {
+        for kind in PropVisualKind::ALL {
             let (albedo, mask) = generate_prop_sprite(kind);
             assert_eq!(albedo.width(), 48);
             assert_eq!(albedo.height(), 48);
@@ -761,6 +865,8 @@ mod tests {
             ProjectileVisualKind::AcidFlask,
             ProjectileVisualKind::ShadowBolt,
             ProjectileVisualKind::HexSpore,
+            ProjectileVisualKind::AstralOrb,
+            ProjectileVisualKind::PlagueFlaskOrb,
         ] {
             let img = generate_projectile_sprite(proj);
             assert_eq!(img.width(), 32);

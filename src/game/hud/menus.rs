@@ -57,7 +57,7 @@ pub(super) fn spawn_main_menu(
         .with_children(|root| {
             root.spawn((
                 Node {
-                    width: Val::Px(760.0),
+                    width: Val::Px(890.0),
                     flex_direction: FlexDirection::Column,
                     align_items: AlignItems::Center,
                     padding: UiRect::axes(Val::Px(30.0), Val::Px(24.0)),
@@ -568,23 +568,23 @@ fn spawn_class_card(
             .with_children(|hdr| {
                 hdr.spawn((
                     Text::new(class.display_name_de()),
-                    fonts.bold(18.0),
+                    fonts.bold(15.5),
                     TextColor(TEXT_GOLD),
                 ));
                 hdr.spawn((
                     Text::new(format!("LP {}", class.max_health())),
-                    fonts.bold(12.5),
+                    fonts.bold(12.0),
                     TextColor(TEXT_PARCHMENT),
                 ));
             });
             card.spawn((
                 Text::new(class.description_de()),
-                fonts.regular(13.0),
+                fonts.regular(12.0),
                 TextColor(TEXT_PARCHMENT),
             ));
             card.spawn((
                 Text::new(loadout),
-                fonts.regular(12.0),
+                fonts.regular(11.5),
                 TextColor(TEXT_MUTED),
             ));
         });

@@ -94,6 +94,58 @@ pub enum PropVisualKind {
     PortalFrame,
     RuneTargetDummy,
     WingSeal,
+    DestructibleUrn,
+    RuneCrystal,
+    AlchemicalBarrel,
+    RuneSwitch,
+}
+
+impl PropVisualKind {
+    /// Complete ordered list of all prop visual archetypes.
+    pub const ALL: [Self; 12] = [
+        Self::Brazier,
+        Self::StoneRelic,
+        Self::AcolyteStatue,
+        Self::ManaCrystalBlue,
+        Self::ManaCrystalGreen,
+        Self::PortalFrame,
+        Self::RuneTargetDummy,
+        Self::WingSeal,
+        Self::DestructibleUrn,
+        Self::RuneCrystal,
+        Self::AlchemicalBarrel,
+        Self::RuneSwitch,
+    ];
+}
+
+/// Interactive or periodic environmental hazard archetype inside a dungeon chamber.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum HazardKind {
+    /// Timed floor rune plate erupting periodically with arcane spikes.
+    RuneSpikePlate,
+    /// Persistent corrosive alchemical acid zone dealing periodic damage.
+    AcidPool,
+    /// Periodic brazier jet erupting with scorching flames.
+    FlameJet,
+}
+
+/// Authored hazard zone placement inside a `RoomDefinition`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HazardDef {
+    /// Unique identifier within the room.
+    pub id: String,
+    /// Hazard behavior and visual archetype.
+    pub kind: HazardKind,
+    /// World floor center `[x, y, z]` in meters.
+    pub position: [f32; 3],
+    /// Horizontal trigger radius in meters.
+    pub radius: f32,
+    /// Damage applied per active tick.
+    pub damage: i32,
+    /// Full cycle length in seconds (for `AcidPool`, matches continuous cycle).
+    pub cycle_secs: f32,
+    /// Active eruption duration inside each `cycle_secs` window.
+    pub active_secs: f32,
 }
 
 /// Decorative or interactive prop placed inside a room.
@@ -262,6 +314,9 @@ pub struct RoomDefinition {
     pub portals: Vec<PortalDef>,
     /// Doorway sockets for Stage 2 procedural dungeon generation.
     pub connectors: Vec<RoomConnector>,
+    /// Optional interactive floor hazards active inside combat rooms.
+    #[serde(default)]
+    pub hazards: Vec<HazardDef>,
 }
 
 impl RoomDefinition {
@@ -315,6 +370,47 @@ impl RoomDefinition {
             &self.id,
             self.connectors.iter().map(|c| c.id.as_str()),
         )?;
+        Self::ensure_unique_ids(
+            "hazard",
+            &self.id,
+            self.hazards.iter().map(|h| h.id.as_str()),
+        )?;
+
+        for hazard in &self.hazards {
+            if hazard.id.trim().is_empty() {
+                return Err(HexenwerkError::InvalidHazard {
+                    id: hazard.id.clone(),
+                    room_id: self.id.clone(),
+                    reason: "id must not be empty",
+                });
+            }
+            if !hazard.radius.is_finite() || hazard.radius <= 0.0 {
+                return Err(HexenwerkError::InvalidHazard {
+                    id: hazard.id.clone(),
+                    room_id: self.id.clone(),
+                    reason: "radius must be positive",
+                });
+            }
+            if hazard.damage <= 0 {
+                return Err(HexenwerkError::InvalidHazard {
+                    id: hazard.id.clone(),
+                    room_id: self.id.clone(),
+                    reason: "damage must be positive",
+                });
+            }
+            if !hazard.cycle_secs.is_finite()
+                || hazard.cycle_secs <= 0.0
+                || !hazard.active_secs.is_finite()
+                || hazard.active_secs <= 0.0
+                || hazard.active_secs > hazard.cycle_secs
+            {
+                return Err(HexenwerkError::InvalidHazard {
+                    id: hazard.id.clone(),
+                    room_id: self.id.clone(),
+                    reason: "active_secs must be in (0, cycle_secs]",
+                });
+            }
+        }
 
         for portal in &self.portals {
             if portal.id.trim().is_empty()
@@ -402,6 +498,7 @@ impl RoomDefinition {
             seal_reward: None,
             portals: first.portals.clone(),
             connectors: prefix_connectors(&first.connectors, 0, [0.0, 0.0, 0.0]),
+            hazards: prefix_hazards(&first.hazards, 0, [0.0, 0.0, 0.0]),
         };
 
         let (first_min_xz, first_max_xz) = compute_solids_xz_bounds(&first.solids);
@@ -489,6 +586,9 @@ impl RoomDefinition {
                 seg_idx,
                 next_offset,
             ));
+            merged
+                .hazards
+                .extend(prefix_hazards(&next_room.hazards, seg_idx, next_offset));
 
             if let Some(prev_seg) = segments.get_mut(seg_idx - 1) {
                 prev_seg.door_north_xz = Some([doorway.center_xz[0], doorway.center_xz[1]]);
@@ -804,6 +904,21 @@ fn prefix_connectors(
         .collect()
 }
 
+fn prefix_hazards(hazards: &[HazardDef], seg_idx: usize, offset: [f32; 3]) -> Vec<HazardDef> {
+    hazards
+        .iter()
+        .map(|h| HazardDef {
+            id: format!("seg{seg_idx}_{}", h.id),
+            kind: h.kind,
+            position: add_vec3(h.position, offset),
+            radius: h.radius,
+            damage: h.damage,
+            cycle_secs: h.cycle_secs,
+            active_secs: h.active_secs,
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -852,6 +967,7 @@ mod tests {
                 width: 3.0,
                 height: 3.5,
             }],
+            hazards: vec![],
         }
     }
 
@@ -965,5 +1081,65 @@ mod tests {
             .solids
             .iter()
             .any(|s| s.material == MaterialTag::RuneStone));
+    }
+
+    #[test]
+    fn room_hazards_and_destructible_props_validate_and_stitch() {
+        let mut first = sample_room();
+        first.id = "hall_hazard_a".to_string();
+        first.props.push(PropSpawnDef {
+            id: "urn_1".to_string(),
+            kind: PropVisualKind::DestructibleUrn,
+            position: [-3.0, 0.0, -1.0],
+            scale: 1.0,
+        });
+        first.props.push(PropSpawnDef {
+            id: "switch_1".to_string(),
+            kind: PropVisualKind::RuneSwitch,
+            position: [3.2, 0.0, -2.0],
+            scale: 1.0,
+        });
+        first.hazards.push(HazardDef {
+            id: "plate_1".to_string(),
+            kind: HazardKind::RuneSpikePlate,
+            position: [-2.0, 0.0, -2.5],
+            radius: 1.4,
+            damage: 12,
+            cycle_secs: 3.0,
+            active_secs: 1.1,
+        });
+
+        let mut second = sample_room();
+        second.id = "hall_hazard_b".to_string();
+        second.connectors = vec![RoomConnector {
+            id: "south_gate".to_string(),
+            position: [0.0, 0.0, 5.0],
+            facing: CardinalDirection::South,
+            width: 3.0,
+            height: 3.5,
+        }];
+        second.hazards.push(HazardDef {
+            id: "acid_1".to_string(),
+            kind: HazardKind::AcidPool,
+            position: [2.0, 0.0, 0.0],
+            radius: 1.6,
+            damage: 8,
+            cycle_secs: 2.0,
+            active_secs: 2.0,
+        });
+
+        let stitched = RoomDefinition::stitch_chain(&[&first, &second], 0.5)
+            .expect("rooms with hazards and destructibles should stitch");
+        assert_eq!(stitched.definition.hazards.len(), 2);
+        assert_eq!(stitched.definition.hazards[0].id, "seg0_plate_1");
+        assert_eq!(stitched.definition.hazards[1].id, "seg1_acid_1");
+        assert!(stitched.definition.hazards[1].position[2] < -5.0);
+
+        let mut invalid = first;
+        invalid.hazards[0].active_secs = 5.0;
+        let err = invalid
+            .validate()
+            .expect_err("hazard with active_secs > cycle_secs must fail");
+        assert!(matches!(err, HexenwerkError::InvalidHazard { .. }));
     }
 }

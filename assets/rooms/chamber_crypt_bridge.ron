@@ -47,7 +47,14 @@
         (id: "bridge_brazier_ne", kind: Brazier, position: (6.5, 1.05, -10.5), scale: 1.0),
         (id: "bridge_mana_blue", kind: ManaCrystalBlue, position: (-9.0, 0.0, -2.5), scale: 1.0),
         (id: "bridge_mana_green", kind: ManaCrystalGreen, position: (9.0, 0.0, -2.5), scale: 1.0),
+        (id: "bridge_urn_sw", kind: DestructibleUrn, position: (-8.5, 0.0, 6.0), scale: 1.0),
+        (id: "bridge_barrel_se", kind: AlchemicalBarrel, position: (8.5, 0.0, 6.0), scale: 1.0),
+        (id: "bridge_switch_nw", kind: RuneSwitch, position: (-11.0, 1.05, -11.0), scale: 1.0),
         (id: "bridge_portal_frame_return", kind: PortalFrame, position: (0.0, 0.0, 12.2), scale: 1.2),
+    ],
+    hazards: [
+        (id: "bridge_flame_west", kind: FlameJet, position: (-8.5, 0.0, -5.5), radius: 1.8, damage: 12, cycle_secs: 3.6, active_secs: 1.2),
+        (id: "bridge_flame_east", kind: FlameJet, position: (8.5, 0.0, -5.5), radius: 1.8, damage: 12, cycle_secs: 3.6, active_secs: 1.2),
     ],
     enemies: [
         (id: "bridge_golem_south", kind: IronGolem, position: (0.0, 1.05, 2.0)),

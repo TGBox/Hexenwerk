@@ -15,11 +15,18 @@ pub enum PlayerClass {
     RuneWitch,
     /// Swift precision hunter wielding shadow bolts, sickle cleaves, and hex spores.
     ShadowHunter,
+    /// Blood-alchemy ritualist wielding a soul-cleaving scythe, lingering plague flasks, and blood lances.
+    BloodAlchemist,
 }
 
 impl PlayerClass {
     /// Canonical list of all playable hero classes.
-    pub const ALL: [Self; 3] = [Self::IronPriest, Self::RuneWitch, Self::ShadowHunter];
+    pub const ALL: [Self; 4] = [
+        Self::IronPriest,
+        Self::RuneWitch,
+        Self::ShadowHunter,
+        Self::BloodAlchemist,
+    ];
 
     /// Returns the localized German class name.
     #[must_use]
@@ -28,6 +35,7 @@ impl PlayerClass {
             Self::IronPriest => "Eisenpriester",
             Self::RuneWitch => "Runenhexe",
             Self::ShadowHunter => "Schattenjäger",
+            Self::BloodAlchemist => "Blut-Alchemist",
         }
     }
 
@@ -38,6 +46,7 @@ impl PlayerClass {
             Self::IronPriest => "Wuchtiger Nahkampf & Bann-Magie",
             Self::RuneWitch => "Schnelle Kristall-Salven & Elementar-Zauber",
             Self::ShadowHunter => "Präzise Schattenbolzen, Sichel-Hiebe & Fluch-Salven",
+            Self::BloodAlchemist => "Seelen-Sense, Seuchen-Flakons & Blut-Alchemie",
         }
     }
 
@@ -60,6 +69,11 @@ impl PlayerClass {
                 WeaponId::DuskCrossbow,
                 WeaponId::HexCenser,
             ],
+            Self::BloodAlchemist => [
+                WeaponId::SoulScythe,
+                WeaponId::PlagueFlask,
+                WeaponId::BloodLance,
+            ],
         }
     }
 
@@ -70,6 +84,7 @@ impl PlayerClass {
             Self::IronPriest => 120,
             Self::RuneWitch => 95,
             Self::ShadowHunter => 105,
+            Self::BloodAlchemist => 110,
         }
     }
 
@@ -80,6 +95,7 @@ impl PlayerClass {
             Self::IronPriest => 7.2,
             Self::RuneWitch => 8.2,
             Self::ShadowHunter => 8.6,
+            Self::BloodAlchemist => 7.9,
         }
     }
 
@@ -88,7 +104,8 @@ impl PlayerClass {
         *self = match self {
             Self::IronPriest => Self::RuneWitch,
             Self::RuneWitch => Self::ShadowHunter,
-            Self::ShadowHunter => Self::IronPriest,
+            Self::ShadowHunter => Self::BloodAlchemist,
+            Self::BloodAlchemist => Self::IronPriest,
         };
     }
 }
@@ -113,7 +130,7 @@ impl ManaPoolKind {
     }
 }
 
-/// Unique identifier for each of the 9 class weapons.
+/// Unique identifier for each of the 12 class weapons.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WeaponId {
     IronMace,
@@ -125,11 +142,14 @@ pub enum WeaponId {
     NightSickle,
     DuskCrossbow,
     HexCenser,
+    SoulScythe,
+    PlagueFlask,
+    BloodLance,
 }
 
 impl WeaponId {
-    /// Returns all nine weapon identifiers in canonical order.
-    pub const ALL: [Self; 9] = [
+    /// Returns all twelve weapon identifiers in canonical order.
+    pub const ALL: [Self; 12] = [
         Self::IronMace,
         Self::SerpentStaff,
         Self::BaneTorch,
@@ -139,6 +159,9 @@ impl WeaponId {
         Self::NightSickle,
         Self::DuskCrossbow,
         Self::HexCenser,
+        Self::SoulScythe,
+        Self::PlagueFlask,
+        Self::BloodLance,
     ];
 
     /// Stable snake_case asset key used for texture override paths.
@@ -154,6 +177,9 @@ impl WeaponId {
             Self::NightSickle => "night_sickle",
             Self::DuskCrossbow => "dusk_crossbow",
             Self::HexCenser => "hex_censer",
+            Self::SoulScythe => "soul_scythe",
+            Self::PlagueFlask => "plague_flask",
+            Self::BloodLance => "blood_lance",
         }
     }
 
@@ -162,7 +188,7 @@ impl WeaponId {
     pub const fn is_melee(self) -> bool {
         matches!(
             self,
-            Self::IronMace | Self::CrystalDagger | Self::NightSickle
+            Self::IronMace | Self::CrystalDagger | Self::NightSickle | Self::SoulScythe
         )
     }
 }
@@ -506,10 +532,90 @@ pub const fn weapon_spec_for_mode(id: WeaponId, overdrive: bool) -> WeaponSpec {
                 max_lifetime: 1.8,
             },
         },
+        (WeaponId::SoulScythe, false) => WeaponSpec {
+            id,
+            name_de: "Seelen-Sense",
+            slot: 1,
+            mana_cost: None,
+            damage: 28,
+            cooldown_secs: 0.48,
+            recoil_trauma: 0.22,
+            delivery: DeliveryKind::Melee {
+                range: 3.10,
+                hit_radius: 0.72,
+            },
+        },
+        (WeaponId::SoulScythe, true) => WeaponSpec {
+            id,
+            name_de: "Seelen-Sense (Überladen)",
+            slot: 1,
+            mana_cost: None,
+            damage: 44,
+            cooldown_secs: 0.34,
+            recoil_trauma: 0.30,
+            delivery: DeliveryKind::Melee {
+                range: 4.00,
+                hit_radius: 1.05,
+            },
+        },
+        (WeaponId::PlagueFlask, false) => WeaponSpec {
+            id,
+            name_de: "Seuchen-Flakon",
+            slot: 2,
+            mana_cost: Some((ManaPoolKind::Green, 5)),
+            damage: 24,
+            cooldown_secs: 0.46,
+            recoil_trauma: 0.20,
+            delivery: DeliveryKind::Projectile {
+                speed: 20.0,
+                radius: 0.24,
+                count: 1,
+                spread_deg: 0.0,
+                splash_radius: 2.4,
+                max_lifetime: 2.2,
+            },
+        },
+        (WeaponId::PlagueFlask, true) => WeaponSpec {
+            id,
+            name_de: "Seuchen-Flakon (Überladen)",
+            slot: 2,
+            mana_cost: Some((ManaPoolKind::Green, 5)),
+            damage: 28,
+            cooldown_secs: 0.36,
+            recoil_trauma: 0.28,
+            delivery: DeliveryKind::Projectile {
+                speed: 23.0,
+                radius: 0.26,
+                count: 3,
+                spread_deg: 10.0,
+                splash_radius: 3.4,
+                max_lifetime: 2.4,
+            },
+        },
+        (WeaponId::BloodLance, false) => WeaponSpec {
+            id,
+            name_de: "Blut-Lanze",
+            slot: 3,
+            mana_cost: Some((ManaPoolKind::Blue, 6)),
+            damage: 48,
+            cooldown_secs: 0.44,
+            recoil_trauma: 0.24,
+            delivery: DeliveryKind::Hitscan { range: 34.0 },
+        },
+        (WeaponId::BloodLance, true) => WeaponSpec {
+            id,
+            name_de: "Blut-Lanze (Überladen)",
+            slot: 3,
+            mana_cost: Some((ManaPoolKind::Blue, 6)),
+            damage: 74,
+            cooldown_secs: 0.30,
+            recoil_trauma: 0.32,
+            delivery: DeliveryKind::Hitscan { range: 42.0 },
+        },
     }
 }
 
-/// Portable inventory artifacts shared across both classes.
+/// Portable inventory artifacts shared across all classes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ArtifactKind {
     /// Instant health restoration phial.
@@ -518,9 +624,22 @@ pub enum ArtifactKind {
     AegisSeal,
     /// Area-of-effect frost blast that chills nearby enemies.
     FrostUrn,
+    /// Temporal stasis field that slows nearby enemies and projectiles.
+    ChronoHourglass,
+    /// Short-range forward blink with landing shockwave and brief i-frames.
+    PhaseRelic,
 }
 
 impl ArtifactKind {
+    /// Canonical ordered list of all portable artifacts.
+    pub const ALL: [Self; 5] = [
+        Self::QuartzFlask,
+        Self::AegisSeal,
+        Self::FrostUrn,
+        Self::ChronoHourglass,
+        Self::PhaseRelic,
+    ];
+
     /// Returns the localized German display name for this artifact.
     #[must_use]
     pub const fn display_name_de(self) -> &'static str {
@@ -528,11 +647,13 @@ impl ArtifactKind {
             Self::QuartzFlask => "Quarz-Phiole",
             Self::AegisSeal => "Aegis-Siegel",
             Self::FrostUrn => "Frost-Urne",
+            Self::ChronoHourglass => "Zeit-Sanduhr",
+            Self::PhaseRelic => "Phasen-Relikt",
         }
     }
 }
 
-/// Carried charges for the three portable inventory artifacts.
+/// Carried charges for the five portable inventory artifacts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ArtifactInventory {
     /// Charges of *Quarz-Phiole* (`0..=5`).
@@ -541,6 +662,10 @@ pub struct ArtifactInventory {
     pub aegis_seals: u8,
     /// Charges of *Frost-Urne* (`0..=5`).
     pub frost_urns: u8,
+    /// Charges of *Zeit-Sanduhr* (`0..=5`).
+    pub chrono_hourglasses: u8,
+    /// Charges of *Phasen-Relikt* (`0..=5`).
+    pub phase_relics: u8,
 }
 
 impl Default for ArtifactInventory {
@@ -549,6 +674,8 @@ impl Default for ArtifactInventory {
             quartz_flasks: 2,
             aegis_seals: 2,
             frost_urns: 2,
+            chrono_hourglasses: 1,
+            phase_relics: 1,
         }
     }
 }
@@ -563,6 +690,8 @@ impl ArtifactInventory {
             ArtifactKind::QuartzFlask => self.quartz_flasks,
             ArtifactKind::AegisSeal => self.aegis_seals,
             ArtifactKind::FrostUrn => self.frost_urns,
+            ArtifactKind::ChronoHourglass => self.chrono_hourglasses,
+            ArtifactKind::PhaseRelic => self.phase_relics,
         }
     }
 
@@ -572,6 +701,8 @@ impl ArtifactInventory {
             ArtifactKind::QuartzFlask => &mut self.quartz_flasks,
             ArtifactKind::AegisSeal => &mut self.aegis_seals,
             ArtifactKind::FrostUrn => &mut self.frost_urns,
+            ArtifactKind::ChronoHourglass => &mut self.chrono_hourglasses,
+            ArtifactKind::PhaseRelic => &mut self.phase_relics,
         };
         let before = *slot;
         *slot = slot.saturating_add(amount).min(Self::MAX_STACK);
@@ -584,6 +715,8 @@ impl ArtifactInventory {
             ArtifactKind::QuartzFlask => &mut self.quartz_flasks,
             ArtifactKind::AegisSeal => &mut self.aegis_seals,
             ArtifactKind::FrostUrn => &mut self.frost_urns,
+            ArtifactKind::ChronoHourglass => &mut self.chrono_hourglasses,
+            ArtifactKind::PhaseRelic => &mut self.phase_relics,
         };
         if *slot == 0 {
             return false;
@@ -608,6 +741,22 @@ pub enum ArtifactUseOutcome {
         damage: i32,
         /// Slow duration in seconds.
         chill_secs: f32,
+    },
+    /// Deployed a temporal stasis zone that slows enemies and hostile projectiles.
+    ChronoField {
+        /// Zone radius in meters.
+        radius: f32,
+        /// Active duration in seconds.
+        duration_secs: f32,
+    },
+    /// Teleported forward with brief invulnerability and landing shockwave damage.
+    PhaseBlink {
+        /// Nominal forward blink distance in meters.
+        distance: f32,
+        /// Arrival shockwave radius in meters.
+        shockwave_radius: f32,
+        /// Damage dealt to enemies caught inside `shockwave_radius`.
+        damage: i32,
     },
 }
 
@@ -716,6 +865,15 @@ pub enum FireRejectReason {
     InsufficientMana(ManaPoolKind),
 }
 
+/// Evade dash duration in seconds.
+pub const DASH_DURATION_SECS: f32 = 0.18;
+/// Evade dash recharge cooldown in seconds.
+pub const DASH_COOLDOWN_SECS: f32 = 1.65;
+/// Evade dash invulnerability window in seconds.
+pub const DASH_INVULN_SECS: f32 = 0.24;
+/// Horizontal speed multiplier applied during an evade dash.
+pub const DASH_SPEED_MULT: f32 = 2.65;
+
 /// Player combat vitals, dual mana pools, overdrive, artifacts, and weapon state.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlayerCombatState {
@@ -747,6 +905,12 @@ pub struct PlayerCombatState {
     pub attack_anim_timer: f32,
     /// Total duration of the current attack animation in seconds.
     pub attack_anim_duration: f32,
+    /// Remaining evade dash cooldown in seconds (`0.0` means ready).
+    pub dash_cooldown: f32,
+    /// Remaining active dash burst duration in seconds.
+    pub dash_active_secs: f32,
+    /// Remaining dash/blink invulnerability window in seconds.
+    pub dash_invuln_secs: f32,
     /// Tome-of-Overdrive meter charged by landing hits.
     pub overdrive: OverdriveMeter,
     /// Carried artifact charges.
@@ -785,6 +949,9 @@ impl PlayerCombatState {
             fire_cooldown: 0.0,
             attack_anim_timer: 0.0,
             attack_anim_duration: 0.25,
+            dash_cooldown: 0.0,
+            dash_active_secs: 0.0,
+            dash_invuln_secs: 0.0,
             overdrive: OverdriveMeter::new(),
             artifacts: ArtifactInventory::default(),
             modifiers: CombatModifiers::default(),
@@ -820,6 +987,7 @@ impl PlayerCombatState {
         }
         if satchel_rank >= 3 {
             self.artifacts.add(ArtifactKind::FrostUrn, 1);
+            self.artifacts.add(ArtifactKind::ChronoHourglass, 1);
         }
 
         self.meta_overdrive_mult =
@@ -881,13 +1049,52 @@ impl PlayerCombatState {
         spec
     }
 
-    /// Returns true if any combat cooldown, animation, shield, or overdrive timer requires ticking.
+    /// Returns true if any combat cooldown, animation, shield, dash, or overdrive timer requires ticking.
     #[must_use]
     pub fn has_active_timers(&self) -> bool {
         self.fire_cooldown > 0.0
             || self.attack_anim_timer > 0.0
             || self.shield_timer > 0.0
+            || self.dash_cooldown > 0.0
+            || self.dash_active_secs > 0.0
+            || self.dash_invuln_secs > 0.0
             || self.overdrive.active_secs > 0.0
+    }
+
+    /// Attempts to trigger an evade dash, starting burst movement, i-frames, and cooldown.
+    pub fn try_dash(&mut self) -> bool {
+        if self.dash_cooldown > 0.0 || self.dash_active_secs > 0.0 {
+            return false;
+        }
+        self.dash_active_secs = DASH_DURATION_SECS;
+        self.dash_invuln_secs = self.dash_invuln_secs.max(DASH_INVULN_SECS);
+        self.dash_cooldown = DASH_COOLDOWN_SECS;
+        true
+    }
+
+    /// Returns true while the evade dash burst is actively propelling the player.
+    #[must_use]
+    pub const fn is_dashing(&self) -> bool {
+        self.dash_active_secs > 0.0
+    }
+
+    /// Returns true while dash or phase-blink invulnerability frames are active.
+    #[must_use]
+    pub const fn is_dash_invulnerable(&self) -> bool {
+        self.dash_invuln_secs > 0.0
+    }
+
+    /// Grants at least `secs` of dash/blink invulnerability frames.
+    pub fn grant_invuln(&mut self, secs: f32) {
+        if secs.is_finite() && secs > 0.0 {
+            self.dash_invuln_secs = self.dash_invuln_secs.max(secs);
+        }
+    }
+
+    /// Returns normalized dash readiness (`0.0` just dashed .. `1.0` ready).
+    #[must_use]
+    pub fn dash_ready_ratio(&self) -> f32 {
+        (1.0 - (self.dash_cooldown / DASH_COOLDOWN_SECS)).clamp(0.0, 1.0)
     }
 
     /// Selects a zero-based weapon slot (`0..=2`), returning true if it changed.
@@ -909,11 +1116,14 @@ impl PlayerCombatState {
         self.select_slot(next)
     }
 
-    /// Advances cooldown, attack animation, shield duration, and Overdrive timers by `dt` seconds.
+    /// Advances cooldown, attack animation, shield duration, dash, and Overdrive timers by `dt` seconds.
     pub fn tick(&mut self, dt: f32) {
         let step = dt.max(0.0);
         self.fire_cooldown = (self.fire_cooldown - step).max(0.0);
         self.attack_anim_timer = (self.attack_anim_timer - step).max(0.0);
+        self.dash_cooldown = (self.dash_cooldown - step).max(0.0);
+        self.dash_active_secs = (self.dash_active_secs - step).max(0.0);
+        self.dash_invuln_secs = (self.dash_invuln_secs - step).max(0.0);
         self.overdrive.tick(step);
         if self.shield_timer > 0.0 {
             self.shield_timer = (self.shield_timer - step).max(0.0);
@@ -1005,7 +1215,7 @@ impl PlayerCombatState {
 
     /// Applies incoming damage (scaled by active modifiers) to shield first, then health.
     pub fn take_damage(&mut self, amount: i32) -> PlayerDamageOutcome {
-        if amount <= 0 || self.health <= 0 {
+        if amount <= 0 || self.health <= 0 || self.is_dash_invulnerable() {
             return PlayerDamageOutcome {
                 absorbed_by_shield: 0,
                 health_lost: 0,
@@ -1071,6 +1281,21 @@ impl PlayerCombatState {
                     chill_secs: 5.0 * potency,
                 })
             }
+            ArtifactKind::ChronoHourglass => {
+                self.artifacts.consume(kind);
+                Ok(ArtifactUseOutcome::ChronoField {
+                    radius: 7.5 * potency.sqrt(),
+                    duration_secs: 6.0 * potency,
+                })
+            }
+            ArtifactKind::PhaseRelic => {
+                self.artifacts.consume(kind);
+                Ok(ArtifactUseOutcome::PhaseBlink {
+                    distance: 7.5 * potency.sqrt(),
+                    shockwave_radius: 4.2 * potency.sqrt(),
+                    damage: (38.0 * potency).round().max(1.0) as i32,
+                })
+            }
         }
     }
 
@@ -1120,6 +1345,9 @@ impl PlayerCombatState {
         self.shield_timer = 0.0;
         self.fire_cooldown = 0.0;
         self.attack_anim_timer = 0.0;
+        self.dash_cooldown = 0.0;
+        self.dash_active_secs = 0.0;
+        self.dash_invuln_secs = 0.0;
         self.overdrive.active_secs = 0.0;
         self.blue_mana = self.blue_mana.max(60);
         self.green_mana = self.green_mana.max(40);
@@ -1131,6 +1359,12 @@ impl PlayerCombatState {
         }
         if self.artifacts.frost_urns == 0 {
             self.artifacts.frost_urns = 1;
+        }
+        if self.artifacts.chrono_hourglasses == 0 {
+            self.artifacts.chrono_hourglasses = 1;
+        }
+        if self.artifacts.phase_relics == 0 {
+            self.artifacts.phase_relics = 1;
         }
     }
 
@@ -1370,16 +1604,27 @@ mod tests {
             PlayerClass::IronPriest.weapons(),
             PlayerClass::ShadowHunter.weapons()
         );
-        assert!(PlayerClass::IronPriest.max_health() > PlayerClass::ShadowHunter.max_health());
+        assert_ne!(
+            PlayerClass::BloodAlchemist.weapons(),
+            PlayerClass::ShadowHunter.weapons()
+        );
+        assert_ne!(
+            PlayerClass::BloodAlchemist.weapons(),
+            PlayerClass::IronPriest.weapons()
+        );
+        assert!(PlayerClass::IronPriest.max_health() > PlayerClass::BloodAlchemist.max_health());
+        assert!(PlayerClass::BloodAlchemist.max_health() > PlayerClass::ShadowHunter.max_health());
         assert!(PlayerClass::ShadowHunter.max_health() > PlayerClass::RuneWitch.max_health());
         assert!(PlayerClass::ShadowHunter.move_speed() > PlayerClass::RuneWitch.move_speed());
-        assert!(PlayerClass::RuneWitch.move_speed() > PlayerClass::IronPriest.move_speed());
+        assert!(PlayerClass::BloodAlchemist.move_speed() > PlayerClass::IronPriest.move_speed());
 
         let mut class = PlayerClass::IronPriest;
         class.toggle();
         assert_eq!(class, PlayerClass::RuneWitch);
         class.toggle();
         assert_eq!(class, PlayerClass::ShadowHunter);
+        class.toggle();
+        assert_eq!(class, PlayerClass::BloodAlchemist);
         class.toggle();
         assert_eq!(class, PlayerClass::IronPriest);
     }
@@ -1705,5 +1950,44 @@ mod tests {
             combat.max_green_mana
         );
         assert_eq!(combat.green_mana, combat.max_green_mana);
+    }
+
+    #[test]
+    fn dash_cooldown_invulnerability_and_new_artifacts_work() {
+        let mut combat = PlayerCombatState::new(PlayerClass::BloodAlchemist);
+        assert_eq!(combat.dash_ready_ratio(), 1.0);
+        assert!(combat.try_dash());
+        assert!(
+            !combat.try_dash(),
+            "dash cooldown should block rapid re-dash"
+        );
+        assert!(combat.is_dashing());
+        assert!(combat.is_dash_invulnerable());
+
+        // Damage during i-frames is completely evaded.
+        let evaded = combat.take_damage(45);
+        assert_eq!(evaded.health_lost, 0);
+        assert_eq!(combat.health, combat.max_health);
+
+        combat.tick(DASH_COOLDOWN_SECS + 0.05);
+        assert!(!combat.is_dashing());
+        assert!(!combat.is_dash_invulnerable());
+        assert_eq!(combat.dash_ready_ratio(), 1.0);
+
+        assert!(matches!(
+            combat.use_artifact(ArtifactKind::ChronoHourglass),
+            Ok(ArtifactUseOutcome::ChronoField {
+                radius,
+                duration_secs
+            }) if radius >= 7.0 && duration_secs >= 6.0
+        ));
+        assert!(matches!(
+            combat.use_artifact(ArtifactKind::PhaseRelic),
+            Ok(ArtifactUseOutcome::PhaseBlink {
+                distance,
+                shockwave_radius,
+                damage
+            }) if distance >= 7.0 && shockwave_radius >= 4.0 && damage >= 38
+        ));
     }
 }

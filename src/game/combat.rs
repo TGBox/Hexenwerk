@@ -12,16 +12,19 @@ use crate::domain::combat::{
     ManaPoolKind, PlayerCombatState, TargetCylinder, WeaponId,
 };
 use crate::domain::enemy::{enemy_spec, EnemyKind};
+use crate::domain::level::{HazardDef, HazardKind, PropVisualKind};
 use crate::domain::progression::{CampaignProgress, WingSealId};
 use crate::game::audio::PlaySfx;
-use crate::game::enemy::EnemyAgent;
+use crate::game::enemy::{EnemyAgent, EnemyProjectile};
 use crate::game::enemy_fx::DyingEnemy;
 use crate::game::player::{PlayerCamera, PlayerMotor};
 use crate::game::state::{
     ActiveRoom, AppState, BossHudState, CampaignProgressRes, CombatFeedbackState, PlayerCombat,
     RunStateRes, UserSettingsRes, VisualMode,
 };
-use crate::game::visuals::{Viewmodel2d, Viewmodel3d, Viewmodel3dWeapon, VisualRegistry};
+use crate::game::visuals::{
+    GroundZoneStyle, Viewmodel2d, Viewmodel3d, Viewmodel3dWeapon, VisualRegistry,
+};
 
 const TARGET_RESPAWN_SECS: f32 = 3.5;
 const MANA_RESPAWN_SECS: f32 = 6.0;
@@ -44,6 +47,8 @@ impl Plugin for CombatPlugin {
                 overdrive_and_artifact_input.run_if(in_state(AppState::Playing)),
                 weapon_fire_input.run_if(in_state(AppState::Playing)),
                 step_projectiles.run_if(in_state(AppState::Playing)),
+                handle_destructibles_and_switches.run_if(in_state(AppState::Playing)),
+                update_hazards_and_zones.run_if(in_state(AppState::Playing)),
                 update_combat_targets.run_if(in_state(AppState::Playing)),
                 update_mana_pickups.run_if(in_state(AppState::Playing)),
                 update_wing_seal_pickups.run_if(in_state(AppState::Playing)),
@@ -114,6 +119,29 @@ impl CombatTarget {
             respawn_timer: 0.0,
             respawns: false,
             is_boss: kind.is_boss(),
+        }
+    }
+
+    /// Creates a destructible prop or interactive rune switch target.
+    #[must_use]
+    pub fn new_destructible(
+        label_de: &'static str,
+        max_hp: i32,
+        base_position: Vec3,
+        radius: f32,
+        height: f32,
+    ) -> Self {
+        Self {
+            label_de,
+            health: HealthPool::new(max_hp),
+            base_position,
+            base_scale: 1.0,
+            radius,
+            height,
+            hit_flash_timer: 0.0,
+            respawn_timer: 0.0,
+            respawns: false,
+            is_boss: false,
         }
     }
 
@@ -219,6 +247,70 @@ pub struct FrostNovaEffect {
     pub max_radius: f32,
 }
 
+/// Ground telegraph disc warning of an incoming boss AoE strike.
+#[derive(Component, Debug, Clone, Copy)]
+pub struct BossTelegraphRing {
+    /// Remaining warning time in seconds.
+    pub remaining_secs: f32,
+    /// Total telegraph duration in seconds.
+    pub total_secs: f32,
+    /// Target expansion radius in meters.
+    pub max_radius: f32,
+}
+
+/// Interactive destructible chamber prop (urn, crystal, alchemical barrel).
+#[derive(Component, Debug, Clone, Copy)]
+pub struct DestructibleProp {
+    /// Underlying visual prop archetype.
+    pub kind: PropVisualKind,
+    /// Prevents double-triggering shatter drops/explosions.
+    pub shattered: bool,
+}
+
+/// Interactive wall/plinth switch operable via shooting or `[E]`.
+#[derive(Component, Debug, Clone, Copy)]
+pub struct RuneSwitchProp {
+    /// Whether this secret switch has already been triggered.
+    pub activated: bool,
+    /// Resting world position in meters.
+    pub position: Vec3,
+}
+
+/// Periodic or continuous environmental hazard zone spawned from `HazardDef`.
+#[derive(Component, Debug, Clone)]
+pub struct RoomHazard {
+    /// Authored hazard parameters.
+    pub def: HazardDef,
+    /// Current phase elapsed inside `[0, cycle_secs)`.
+    pub cycle_timer: f32,
+    /// Interval timer between repeated damage ticks while active.
+    pub damage_tick_timer: f32,
+    /// Tracks active edge transition for hazard trigger SFX.
+    pub was_active: bool,
+}
+
+/// Variant behavior of a temporary player-created ground zone.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum LingeringZoneKind {
+    /// Corrosive plague cloud dealing periodic damage to enemies inside.
+    PlagueCloud { damage: i32 },
+    /// Temporal stasis field chilling enemies and slowing hostile projectiles.
+    ChronoField { chill_secs: f32 },
+}
+
+/// Temporary player-created ground field (Plague Flask cloud or Chrono Hourglass field).
+#[derive(Component, Debug, Clone, Copy)]
+pub struct LingeringZone {
+    /// Zone effect variant.
+    pub kind: LingeringZoneKind,
+    /// Horizontal zone radius in meters.
+    pub radius: f32,
+    /// Remaining duration in seconds.
+    pub remaining_secs: f32,
+    /// Periodic application tick countdown in seconds.
+    pub tick_timer: f32,
+}
+
 /// Marker for the camera-attached transient muzzle/cast flash light.
 #[derive(Component, Debug)]
 pub struct MuzzleFlashLight;
@@ -242,16 +334,24 @@ fn weapon_switch_input(
     }
 }
 
+type ArtifactPlayerQuery<'w, 's> = Query<
+    'w,
+    's,
+    (&'static mut Transform, &'static PlayerMotor),
+    (With<PlayerMotor>, Without<EnemyAgent>),
+>;
+
 #[allow(clippy::too_many_arguments)]
 fn overdrive_and_artifact_input(
     mut commands: Commands,
     keyboard: Res<ButtonInput<KeyCode>>,
+    active_room: Option<Res<ActiveRoom>>,
     registry: Res<VisualRegistry>,
     run_state: Res<RunStateRes>,
     mut player_combat: ResMut<PlayerCombat>,
     mut feedback: ResMut<CombatFeedbackState>,
     mut sfx: MessageWriter<PlaySfx>,
-    player_query: Query<&Transform, With<PlayerMotor>>,
+    mut player_query: ArtifactPlayerQuery<'_, '_>,
     mut targets: Query<(&mut CombatTarget, Option<&mut EnemyAgent>)>,
 ) {
     if keyboard.just_pressed(KeyCode::KeyR) {
@@ -302,7 +402,7 @@ fn overdrive_and_artifact_input(
                 damage,
                 chill_secs,
             }) => {
-                let Ok(player_tf) = player_query.single() else {
+                let Ok((player_tf, _)) = player_query.single() else {
                     return;
                 };
                 let origin = player_tf.translation;
@@ -363,6 +463,129 @@ fn overdrive_and_artifact_input(
             }
             Err(ArtifactRejectReason::Empty) => {
                 feedback.set_notice("Keine Frost-Urne mehr!", 1.3);
+            }
+            _ => {}
+        }
+    }
+
+    if keyboard.just_pressed(KeyCode::KeyV) {
+        match player_combat.0.use_artifact(ArtifactKind::ChronoHourglass) {
+            Ok(ArtifactUseOutcome::ChronoField {
+                radius,
+                duration_secs,
+            }) => {
+                let Ok((player_tf, _)) = player_query.single() else {
+                    return;
+                };
+                let origin = player_tf.translation;
+                let disc = registry.spawn_ground_zone(
+                    &mut commands,
+                    origin,
+                    radius,
+                    GroundZoneStyle::ChronoField,
+                );
+                commands.entity(disc).insert(LingeringZone {
+                    kind: LingeringZoneKind::ChronoField {
+                        chill_secs: duration_secs,
+                    },
+                    radius,
+                    remaining_secs: duration_secs,
+                    tick_timer: 0.15,
+                });
+                feedback.set_notice(
+                    format!(
+                        "Zeit-Sanduhr aktiv ({duration_secs:.0}s): Gegner & Geschosse verlangsamt!"
+                    ),
+                    2.0,
+                );
+                sfx.write(PlaySfx::new(SfxId::ArtifactChrono));
+            }
+            Err(ArtifactRejectReason::Empty) => {
+                feedback.set_notice("Keine Zeit-Sanduhr mehr!", 1.3);
+            }
+            _ => {}
+        }
+    }
+
+    if keyboard.just_pressed(KeyCode::KeyX) {
+        match player_combat.0.use_artifact(ArtifactKind::PhaseRelic) {
+            Ok(ArtifactUseOutcome::PhaseBlink {
+                distance,
+                shockwave_radius,
+                damage,
+            }) => {
+                let Ok((mut player_tf, motor)) = player_query.single_mut() else {
+                    return;
+                };
+                let fwd = Vec3::new(-motor.yaw.sin(), 0.0, -motor.yaw.cos());
+                if let Some(room) = active_room.as_deref() {
+                    let mut pos = player_tf.translation.to_array();
+                    let step_vel = [fwd.x * (distance / 0.40), 0.0, fwd.z * (distance / 0.40)];
+                    for _ in 0..8 {
+                        let res =
+                            room.collision
+                                .move_and_slide(pos, step_vel, motor.collider, 0.05);
+                        pos = res.position;
+                    }
+                    player_tf.translation = Vec3::from_array(pos);
+                } else {
+                    player_tf.translation += fwd * distance;
+                }
+                player_combat.0.grant_invuln(0.35);
+
+                let arrival = player_tf.translation;
+                let ring = registry.spawn_telegraph_ring(&mut commands, arrival, 0.6, true);
+                commands.entity(ring).insert(BossTelegraphRing {
+                    remaining_secs: 0.35,
+                    total_secs: 0.35,
+                    max_radius: shockwave_radius,
+                });
+
+                let overdrive_scale = if run_state.0.active {
+                    run_state.0.current_mutator().overdrive_charge_scale()
+                } else {
+                    1.0
+                };
+                let mut total_dealt = 0;
+                let mut any_killed = false;
+                for (mut target, maybe_enemy) in &mut targets {
+                    if !target.is_active() {
+                        continue;
+                    }
+                    let center = target.base_position + Vec3::Y * (target.height * 0.5);
+                    if center.distance(arrival + Vec3::Y * 0.9) <= shockwave_radius {
+                        let outcome = target.health.apply_damage(damage);
+                        target.hit_flash_timer = 0.22;
+                        total_dealt += outcome.dealt;
+                        player_combat
+                            .0
+                            .register_combat_hit_with_scale(outcome.killed, overdrive_scale);
+                        if outcome.killed {
+                            any_killed = true;
+                            if target.respawns {
+                                target.respawn_timer = TARGET_RESPAWN_SECS;
+                            }
+                            spawn_impact_sparks(
+                                &mut commands,
+                                &registry,
+                                center,
+                                WeaponId::BloodLance,
+                                10,
+                            );
+                        } else if let Some(mut enemy) = maybe_enemy {
+                            enemy.brain.alert();
+                        }
+                    }
+                }
+                if total_dealt > 0 {
+                    feedback.register_hit(total_dealt, any_killed);
+                }
+                feedback.add_trauma(0.18);
+                feedback.set_notice("Phasen-Sprung!", 1.4);
+                sfx.write(PlaySfx::new(SfxId::ArtifactPhase));
+            }
+            Err(ArtifactRejectReason::Empty) => {
+                feedback.set_notice("Kein Phasen-Relikt mehr!", 1.3);
             }
             _ => {}
         }
@@ -442,65 +665,133 @@ fn weapon_fire_input(
                 .raycast(origin.to_array(), forward.to_array(), range);
             let max_reach = wall_dist.unwrap_or(range);
 
-            let mut closest: Option<(Entity, f32)> = None;
-            for (entity, target, _) in &targets {
-                if !target.is_active() {
-                    continue;
-                }
-                let mut cyl = target.cylinder();
-                cyl.radius += hit_radius;
-                if let Some(dist) =
-                    ray_intersect_cylinder(origin.to_array(), forward.to_array(), max_reach, cyl)
-                {
-                    if closest.is_none_or(|(_, best)| dist < best) {
-                        closest = Some((entity, dist));
+            if spec.id == WeaponId::SoulScythe {
+                let fwd_flat = Vec2::new(forward.x, forward.z).normalize_or_zero();
+                let mut cleave_hits: Vec<(Entity, Vec3)> = Vec::new();
+                for (entity, target, _) in &targets {
+                    if !target.is_active() {
+                        continue;
+                    }
+                    let to_target = Vec2::new(
+                        target.base_position.x - origin.x,
+                        target.base_position.z - origin.z,
+                    );
+                    let dist = to_target.length();
+                    let in_reach = dist <= max_reach + target.radius + hit_radius * 0.5;
+                    let facing_dot = if dist > 1e-4 {
+                        (to_target / dist).dot(fwd_flat)
+                    } else {
+                        1.0
+                    };
+                    let dy = (origin.y - (target.base_position.y + target.height * 0.5)).abs();
+                    if in_reach && facing_dot >= 0.25 && dy <= target.height + 1.2 {
+                        cleave_hits.push((
+                            entity,
+                            target.base_position + Vec3::Y * (target.height * 0.55),
+                        ));
                     }
                 }
-            }
 
-            if let Some((hit_entity, dist)) = closest {
-                let impact = origin + forward * dist;
-                let mut hit_landed = false;
-                if let Ok((_, mut target, maybe_enemy)) = targets.get_mut(hit_entity) {
-                    apply_hit_to_target(
-                        &mut target,
-                        maybe_enemy,
-                        spec.damage,
-                        overdrive_scale,
-                        &mut player_combat.0,
-                        &mut feedback,
-                        &mut sfx,
+                if !cleave_hits.is_empty() {
+                    let mut life_gained = 0;
+                    for (hit_entity, impact) in cleave_hits {
+                        if let Ok((_, mut target, maybe_enemy)) = targets.get_mut(hit_entity) {
+                            let is_living = maybe_enemy.is_some();
+                            apply_hit_to_target(
+                                &mut target,
+                                maybe_enemy,
+                                spec.damage,
+                                overdrive_scale,
+                                &mut player_combat.0,
+                                &mut feedback,
+                                &mut sfx,
+                                &mut commands,
+                                &registry,
+                                impact,
+                                spec.id,
+                            );
+                            if is_living {
+                                let heal_amt = if target.health.is_dead() { 6 } else { 3 };
+                                life_gained += player_combat.0.heal(heal_amt);
+                            }
+                        }
+                    }
+                    if life_gained > 0 && feedback.combat_notice.is_none() {
+                        feedback.set_notice(format!("Seelen-Ernte: +{life_gained} LP"), 1.2);
+                    }
+                } else if let Some(w_dist) = wall_dist {
+                    spawn_impact_sparks(
                         &mut commands,
                         &registry,
-                        impact,
+                        origin + forward * w_dist,
                         spec.id,
+                        4,
                     );
-                    hit_landed = true;
                 }
-                if hit_landed && chain_mod_pct > 0.0 {
-                    trigger_chain_lightning(
-                        hit_entity,
-                        impact,
-                        spec.damage,
-                        chain_mod_pct,
-                        overdrive_scale,
-                        spec.id,
-                        &mut player_combat.0,
-                        &mut feedback,
-                        &mut sfx,
+            } else {
+                let mut closest: Option<(Entity, f32)> = None;
+                for (entity, target, _) in &targets {
+                    if !target.is_active() {
+                        continue;
+                    }
+                    let mut cyl = target.cylinder();
+                    cyl.radius += hit_radius;
+                    if let Some(dist) = ray_intersect_cylinder(
+                        origin.to_array(),
+                        forward.to_array(),
+                        max_reach,
+                        cyl,
+                    ) {
+                        if closest.is_none_or(|(_, best)| dist < best) {
+                            closest = Some((entity, dist));
+                        }
+                    }
+                }
+
+                if let Some((hit_entity, dist)) = closest {
+                    let impact = origin + forward * dist;
+                    let mut hit_landed = false;
+                    if let Ok((_, mut target, maybe_enemy)) = targets.get_mut(hit_entity) {
+                        apply_hit_to_target(
+                            &mut target,
+                            maybe_enemy,
+                            spec.damage,
+                            overdrive_scale,
+                            &mut player_combat.0,
+                            &mut feedback,
+                            &mut sfx,
+                            &mut commands,
+                            &registry,
+                            impact,
+                            spec.id,
+                        );
+                        hit_landed = true;
+                    }
+                    if hit_landed && chain_mod_pct > 0.0 {
+                        trigger_chain_lightning(
+                            hit_entity,
+                            impact,
+                            spec.damage,
+                            chain_mod_pct,
+                            overdrive_scale,
+                            spec.id,
+                            &mut player_combat.0,
+                            &mut feedback,
+                            &mut sfx,
+                            &mut commands,
+                            &registry,
+                            &mut targets,
+                        );
+                    }
+                } else if let Some(w_dist) = wall_dist {
+                    spawn_impact_sparks(
                         &mut commands,
                         &registry,
-                        &mut targets,
+                        origin + forward * w_dist,
+                        spec.id,
+                        4,
                     );
                 }
-            } else if let Some(w_dist) = wall_dist {
-                spawn_impact_sparks(
-                    &mut commands,
-                    &registry,
-                    origin + forward * w_dist,
-                    spec.id,
-                    4,
-                );
             }
         }
         DeliveryKind::Hitscan { range } => {
@@ -795,6 +1086,36 @@ fn step_projectiles(
                 spawn_impact_sparks(&mut commands, &registry, impact_pos, proj.weapon, 6);
             }
 
+            if proj.weapon == WeaponId::PlagueFlask {
+                let floor_y = room
+                    .collision
+                    .raycast(
+                        [impact_pos.x, impact_pos.y + 0.3, impact_pos.z],
+                        [0.0, -1.0, 0.0],
+                        8.0,
+                    )
+                    .map_or((impact_pos.y - 0.8).max(0.0), |d| impact_pos.y + 0.3 - d);
+                let cloud_pos = Vec3::new(impact_pos.x, floor_y, impact_pos.z);
+                let radius = proj.splash_radius.max(2.6);
+                let dmg = if player_combat.0.overdrive.is_active() {
+                    14
+                } else {
+                    9
+                };
+                let disc = registry.spawn_ground_zone(
+                    &mut commands,
+                    cloud_pos,
+                    radius,
+                    GroundZoneStyle::AcidPool,
+                );
+                commands.entity(disc).insert(LingeringZone {
+                    kind: LingeringZoneKind::PlagueCloud { damage: dmg },
+                    radius,
+                    remaining_secs: 3.8,
+                    tick_timer: 0.25,
+                });
+            }
+
             commands.entity(proj_entity).despawn();
         } else {
             tf.translation = end;
@@ -932,6 +1253,12 @@ type TargetLifecycleItem = (
     Option<&'static EnemyAgent>,
 );
 
+type TargetLifecycleFilter = (
+    Without<ManaPickup>,
+    Without<DestructibleProp>,
+    Without<RuneSwitchProp>,
+);
+
 #[allow(clippy::too_many_arguments)]
 fn update_combat_targets(
     mut commands: Commands,
@@ -942,7 +1269,7 @@ fn update_combat_targets(
     mut feedback: ResMut<CombatFeedbackState>,
     mut next_state: ResMut<NextState<AppState>>,
     mut sfx: MessageWriter<PlaySfx>,
-    mut targets: Query<TargetLifecycleItem, Without<ManaPickup>>,
+    mut targets: Query<TargetLifecycleItem, TargetLifecycleFilter>,
 ) {
     let dt = time.delta_secs();
     for (entity, mut target, mut tf, mut vis, enemy) in &mut targets {
@@ -1233,6 +1560,15 @@ type TransientTransformSet<'w, 's> = ParamSet<
         Query<'static, 'static, (Entity, &'static mut TransientBeam, &'static mut Transform)>,
         Query<'static, 'static, (Entity, &'static mut SparkParticle, &'static mut Transform)>,
         Query<'static, 'static, (Entity, &'static mut FrostNovaEffect, &'static mut Transform)>,
+        Query<
+            'static,
+            'static,
+            (
+                Entity,
+                &'static mut BossTelegraphRing,
+                &'static mut Transform,
+            ),
+        >,
     ),
 >;
 
@@ -1338,6 +1674,374 @@ fn update_transient_fx(
         let progress = (1.0 - (ring.remaining_secs / ring.total_secs)).clamp(0.0, 1.0);
         let radius = 0.5 + (ring.max_radius - 0.5) * progress;
         tf.scale = Vec3::new(radius, 1.0 - 0.6 * progress, radius);
+    }
+
+    for (entity, mut ring, mut tf) in &mut fx_transforms.p3() {
+        ring.remaining_secs -= dt;
+        if ring.remaining_secs <= 0.0 {
+            commands.entity(entity).despawn();
+            continue;
+        }
+        let progress = (1.0 - (ring.remaining_secs / ring.total_secs.max(0.01))).clamp(0.0, 1.0);
+        let radius = 0.5 + (ring.max_radius - 0.5) * progress;
+        tf.scale = Vec3::new(radius, 0.45 * (1.0 - 0.5 * progress), radius);
+    }
+}
+
+type DestructibleQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static mut DestructibleProp,
+        &'static CombatTarget,
+        &'static mut Transform,
+    ),
+    (Without<EnemyAgent>, Without<RuneSwitchProp>),
+>;
+
+type BarrelEnemyQuery<'w, 's> = Query<
+    'w,
+    's,
+    (&'static mut CombatTarget, &'static Transform),
+    (
+        With<EnemyAgent>,
+        Without<DestructibleProp>,
+        Without<RuneSwitchProp>,
+    ),
+>;
+
+type SwitchPropQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static mut RuneSwitchProp,
+        &'static CombatTarget,
+        &'static mut Visibility,
+    ),
+    (Without<EnemyAgent>, Without<DestructibleProp>),
+>;
+
+#[allow(clippy::too_many_arguments)]
+fn handle_destructibles_and_switches(
+    mut commands: Commands,
+    registry: Res<VisualRegistry>,
+    mut player_combat: ResMut<PlayerCombat>,
+    mut feedback: ResMut<CombatFeedbackState>,
+    mut sfx: MessageWriter<PlaySfx>,
+    mut props: DestructibleQuery<'_, '_>,
+    mut switches: SwitchPropQuery<'_, '_>,
+    mut enemies: BarrelEnemyQuery<'_, '_>,
+) {
+    for (entity, mut prop, target, mut tf) in &mut props {
+        if prop.shattered {
+            continue;
+        }
+        if !target.health.is_dead() {
+            let squash = if target.hit_flash_timer > 0.0 {
+                1.10
+            } else {
+                1.0
+            };
+            tf.scale = Vec3::splat(target.base_scale * squash);
+            continue;
+        }
+        prop.shattered = true;
+        let pos = tf.translation;
+        sfx.write(PlaySfx::new(SfxId::PropShatter));
+        match prop.kind {
+            PropVisualKind::DestructibleUrn => {
+                let healed = player_combat.0.heal(15);
+                let mana = player_combat.0.add_mana(ManaPoolKind::Blue, 15);
+                feedback.set_notice(
+                    format!("Urne zerschlagen: +{healed} LP · +{mana} Blau-Mana"),
+                    1.6,
+                );
+                spawn_impact_sparks(
+                    &mut commands,
+                    &registry,
+                    pos + Vec3::Y * 0.5,
+                    WeaponId::IronMace,
+                    8,
+                );
+            }
+            PropVisualKind::RuneCrystal => {
+                let blue = player_combat.0.add_mana(ManaPoolKind::Blue, 30);
+                let green = player_combat.0.add_mana(ManaPoolKind::Green, 30);
+                player_combat.0.overdrive.add_charge(16.0);
+                feedback.set_notice(
+                    format!("Runenkristall: +{blue}/+{green} Mana & +16 % Overdrive"),
+                    1.7,
+                );
+                spawn_impact_sparks(
+                    &mut commands,
+                    &registry,
+                    pos + Vec3::Y * 0.7,
+                    WeaponId::SerpentStaff,
+                    10,
+                );
+            }
+            PropVisualKind::AlchemicalBarrel => {
+                const BARREL_RADIUS: f32 = 4.2;
+                const BARREL_DAMAGE: i32 = 42;
+                for (mut enemy_target, enemy_tf) in &mut enemies {
+                    if !enemy_target.is_active() {
+                        continue;
+                    }
+                    if enemy_tf.translation.distance(pos) <= BARREL_RADIUS {
+                        let outcome = enemy_target.health.apply_damage(BARREL_DAMAGE);
+                        enemy_target.hit_flash_timer = 0.24;
+                        player_combat.0.register_combat_hit(outcome.killed);
+                    }
+                }
+                let disc =
+                    registry.spawn_ground_zone(&mut commands, pos, 3.0, GroundZoneStyle::AcidPool);
+                commands.entity(disc).insert(LingeringZone {
+                    kind: LingeringZoneKind::PlagueCloud { damage: 10 },
+                    radius: 3.0,
+                    remaining_secs: 4.5,
+                    tick_timer: 0.35,
+                });
+                feedback.add_trauma(0.28);
+                feedback.set_notice("Alchemie-Fass explodiert!", 1.8);
+                spawn_impact_sparks(
+                    &mut commands,
+                    &registry,
+                    pos + Vec3::Y * 0.7,
+                    WeaponId::PlagueFlask,
+                    14,
+                );
+            }
+            _ => {}
+        }
+        commands.entity(entity).despawn();
+    }
+
+    for (mut sw, target, mut vis) in &mut switches {
+        if sw.activated || !target.health.is_dead() {
+            continue;
+        }
+        sw.activated = true;
+        *vis = Visibility::Hidden;
+        player_combat.0.artifacts.add(ArtifactKind::PhaseRelic, 1);
+        player_combat.0.add_mana(ManaPoolKind::Blue, 20);
+        player_combat.0.add_mana(ManaPoolKind::Green, 20);
+        feedback.set_notice(
+            "Geheimer Runen-Schalter ausgelöst: +1 Phasen-Relikt & +20 Mana!",
+            2.6,
+        );
+        sfx.write(PlaySfx::new(SfxId::SwitchActivate));
+    }
+}
+
+type HazardZoneEnemyQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static Transform,
+        &'static mut CombatTarget,
+        &'static mut EnemyAgent,
+    ),
+    (
+        Without<PlayerMotor>,
+        Without<RoomHazard>,
+        Without<LingeringZone>,
+    ),
+>;
+
+type HazardPlayerQuery<'w, 's> = Query<
+    'w,
+    's,
+    (&'static Transform, &'static PlayerMotor),
+    (
+        With<PlayerMotor>,
+        Without<EnemyAgent>,
+        Without<RoomHazard>,
+        Without<LingeringZone>,
+    ),
+>;
+
+type RoomHazardQuery<'w, 's> = Query<
+    'w,
+    's,
+    (&'static mut RoomHazard, &'static mut Transform),
+    (
+        Without<LingeringZone>,
+        Without<EnemyAgent>,
+        Without<PlayerMotor>,
+    ),
+>;
+
+type LingeringZoneQuery<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, &'static mut LingeringZone, &'static mut Transform),
+    (
+        Without<RoomHazard>,
+        Without<EnemyAgent>,
+        Without<PlayerMotor>,
+    ),
+>;
+
+type HazardProjectileQuery<'w, 's> = Query<
+    'w,
+    's,
+    (&'static Transform, &'static mut EnemyProjectile),
+    (
+        Without<PlayerMotor>,
+        Without<EnemyAgent>,
+        Without<RoomHazard>,
+        Without<LingeringZone>,
+    ),
+>;
+
+#[allow(clippy::too_many_arguments)]
+fn update_hazards_and_zones(
+    mut commands: Commands,
+    time: Res<Time>,
+    active_room: Option<Res<ActiveRoom>>,
+    run_state: Res<RunStateRes>,
+    boss_hud: Res<BossHudState>,
+    progress: Res<CampaignProgressRes>,
+    mut player_combat: ResMut<PlayerCombat>,
+    mut feedback: ResMut<CombatFeedbackState>,
+    mut next_state: ResMut<NextState<AppState>>,
+    mut sfx: MessageWriter<PlaySfx>,
+    player_query: HazardPlayerQuery<'_, '_>,
+    mut hazards: RoomHazardQuery<'_, '_>,
+    mut zones: LingeringZoneQuery<'_, '_>,
+    mut enemies: HazardZoneEnemyQuery<'_, '_>,
+    mut enemy_proj: HazardProjectileQuery<'_, '_>,
+) {
+    let dt = time.delta_secs().min(0.05);
+    let player_info = player_query
+        .single()
+        .ok()
+        .map(|(tf, motor)| (tf.translation, motor.yaw));
+    let mut player_died = false;
+
+    for (mut hazard, mut tf) in &mut hazards {
+        let cycle = hazard.def.cycle_secs.max(0.2);
+        hazard.cycle_timer = (hazard.cycle_timer + dt) % cycle;
+        let is_continuous = hazard.def.kind == HazardKind::AcidPool;
+        let active_now = is_continuous || hazard.cycle_timer <= hazard.def.active_secs;
+        let rising = active_now && !hazard.was_active;
+        hazard.was_active = active_now;
+
+        if rising {
+            sfx.write(PlaySfx::at(
+                SfxId::HazardTrigger,
+                Vec3::from_array(hazard.def.position),
+            ));
+        }
+
+        let pulse = if active_now {
+            1.0 + 0.12 * (hazard.cycle_timer * 10.0).sin()
+        } else {
+            0.78
+        };
+        let r = hazard.def.radius * pulse;
+        tf.scale = Vec3::new(r, if active_now { 0.85 } else { 0.25 }, r);
+
+        if !active_now {
+            hazard.damage_tick_timer = 0.0;
+            continue;
+        }
+        hazard.damage_tick_timer -= dt;
+        if hazard.damage_tick_timer > 0.0 {
+            continue;
+        }
+        hazard.damage_tick_timer = 0.65;
+
+        let h_pos = Vec3::from_array(hazard.def.position);
+        let h_rad = hazard.def.radius;
+        if let Some((p_pos, yaw)) = player_info {
+            let horiz = Vec2::new(p_pos.x - h_pos.x, p_pos.z - h_pos.z).length();
+            if horiz <= h_rad && (p_pos.y - h_pos.y).abs() <= 1.6 {
+                let outcome = player_combat.0.take_damage(hazard.def.damage);
+                if outcome.health_lost > 0 || outcome.absorbed_by_shield > 0 {
+                    feedback.register_directional_damage(0.20, h_pos, p_pos, yaw);
+                    sfx.write(PlaySfx::new(SfxId::PlayerHurt));
+                    if outcome.dead {
+                        player_died = true;
+                    }
+                }
+            }
+        }
+        for (e_tf, mut e_target, _) in &mut enemies {
+            if !e_target.is_active() {
+                continue;
+            }
+            let horiz =
+                Vec2::new(e_tf.translation.x - h_pos.x, e_tf.translation.z - h_pos.z).length();
+            if horiz <= h_rad && (e_tf.translation.y - h_pos.y).abs() <= 1.8 {
+                e_target.health.apply_damage(hazard.def.damage);
+                e_target.hit_flash_timer = 0.18;
+            }
+        }
+    }
+
+    for (entity, mut zone, mut tf) in &mut zones {
+        zone.remaining_secs -= dt;
+        if zone.remaining_secs <= 0.0 {
+            commands.entity(entity).despawn();
+            continue;
+        }
+        let z_pos = tf.translation;
+        let pulse = 0.94 + 0.06 * (zone.remaining_secs * 6.0).sin();
+        tf.scale = Vec3::new(zone.radius * pulse, 0.45, zone.radius * pulse);
+
+        if let LingeringZoneKind::ChronoField { .. } = zone.kind {
+            for (proj_tf, mut proj) in &mut enemy_proj {
+                if proj_tf.translation.distance(z_pos) <= zone.radius {
+                    let speed = proj.velocity.length();
+                    if speed > 3.5 {
+                        proj.velocity *= (1.0 - 2.6 * dt).clamp(0.4, 1.0);
+                    }
+                }
+            }
+        }
+
+        zone.tick_timer -= dt;
+        if zone.tick_timer > 0.0 {
+            continue;
+        }
+        zone.tick_timer = 0.50;
+
+        for (e_tf, mut e_target, mut e_agent) in &mut enemies {
+            if !e_target.is_active() {
+                continue;
+            }
+            if Vec2::new(e_tf.translation.x - z_pos.x, e_tf.translation.z - z_pos.z).length()
+                <= zone.radius
+            {
+                match zone.kind {
+                    LingeringZoneKind::PlagueCloud { damage } => {
+                        let outcome = e_target.health.apply_damage(damage);
+                        e_target.hit_flash_timer = 0.16;
+                        e_agent.brain.apply_chill(1.0);
+                        player_combat.0.register_combat_hit(outcome.killed);
+                    }
+                    LingeringZoneKind::ChronoField { chill_secs } => {
+                        e_agent.brain.apply_chill(chill_secs.min(2.5));
+                    }
+                }
+            }
+        }
+    }
+
+    if player_died {
+        let boss_already_cleared = active_room
+            .as_deref()
+            .is_some_and(|r| r.definition.id == "boss_altar")
+            && (if run_state.0.active {
+                !boss_hud.active
+            } else {
+                progress.0.boss_defeated
+            });
+        if !boss_already_cleared {
+            next_state.set(AppState::Defeated);
+        }
     }
 }
 

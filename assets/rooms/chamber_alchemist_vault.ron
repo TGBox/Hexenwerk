@@ -52,7 +52,15 @@
         (id: "vault_mana_green", kind: ManaCrystalGreen, position: (4.8, 0.0, 4.0), scale: 1.0),
         (id: "vault_relic_west", kind: StoneRelic, position: (-9.5, 1.05, -9.5), scale: 1.1),
         (id: "vault_relic_east", kind: StoneRelic, position: (9.5, 1.05, -9.5), scale: 1.1),
+        (id: "vault_barrel_west", kind: AlchemicalBarrel, position: (-4.6, 0.0, 1.5), scale: 1.0),
+        (id: "vault_barrel_east", kind: AlchemicalBarrel, position: (4.6, 0.0, 1.5), scale: 1.0),
+        (id: "vault_crystal_nw", kind: RuneCrystal, position: (-9.5, 1.05, -5.5), scale: 1.0),
+        (id: "vault_switch_se", kind: RuneSwitch, position: (10.5, 1.05, -5.5), scale: 1.0),
         (id: "vault_portal_frame_return", kind: PortalFrame, position: (0.0, 0.0, 11.2), scale: 1.2),
+    ],
+    hazards: [
+        (id: "vault_acid_west", kind: AcidPool, position: (-4.5, 0.0, 6.5), radius: 1.7, damage: 8, cycle_secs: 2.0, active_secs: 2.0),
+        (id: "vault_acid_east", kind: AcidPool, position: (4.5, 0.0, 6.5), radius: 1.7, damage: 8, cycle_secs: 2.0, active_secs: 2.0),
     ],
     enemies: [
         (id: "vault_acolyte_west", kind: Acolyte, position: (-9.2, 1.05, -1.5)),

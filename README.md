@@ -2,8 +2,8 @@
 
 Eine eigenständige Rust-Adaption im Geiste von *Heretic* und *Hexen* – umgesetzt mit **Bevy 0.20**, modularen `RON`-Räumen und einem jederzeit umschaltbaren **Dual-Visual-Modus** (*2.5D-Sprites* ↔ *Low-Poly-3D*).
 
-> **Aktueller Stand: v0.11.0 – Roster 3.0, Runen-Synergien 2.0 & Welt-Ambience**
-> **Roster 3.0** (*Schatten-Assassine*, *Runen-Beschwörer* & 3. Endboss *Astral-Archon*) auf **7 Roguelite-Arenen** (neu: *Knochen-Ossuarium* & *Astral-Observatorium*), **Runen-Synergien 2.0** (4 kombinierbare Duo-Synergien mit Belohnungs-Vorschau & `Tab`-Run-Übersicht), **Bewegungs- & Welt-Ambience-SFX** (materialabhängige Schritte, räumliches Fackelknistern, Portal-Brummen & Torbogen-Durchgang), **adaptives Musiksystem**, **Dark-Fantasy-Pixel-Art mit Leuchtmasken** sowie **Connector-Stitching**, **Altar der Ewigkeit** (*Fluchstufen 1–5*), **3 Heldenklassen**, **Endlos-Modus** & **21 Relikten** ([Modding-Leitfaden](docs/modding-and-assets.md)).
+> **Aktueller Stand: v0.12.0 – Ausweich-Dash, Interaktive Fallen & Blut-Alchemist**
+> **4 Heldenklassen** (neu: *Blut-Alchemist* mit *Seelen-Sense*, *Seuchen-Flakon* & *Blut-Lanze*), **Ausweich-Dash (`Shift`)** mit Unverwundbarkeits-Fenster, **2D-Raumkarte (`M`)** für Einzelräume & verbundene Etagen, **Boss-Boden-Telegraphie & Phase-2-Banner**, **Zerstörbare Props, geheime Runen-Schalter & Raum-Fallen**, **5 Artefakte** (neu: *Zeit-Sanduhr* `[V]` & *Phasen-Relikt* `[X]`), **6 Duo-Synergien** & **24 Relikte**, dazu **Roster 3.0** auf **7 Roguelite-Arenen**, **adaptives Musiksystem** und **Dark-Fantasy-Pixel-Art mit Leuchtmasken** ([Modding-Leitfaden](docs/modding-and-assets.md)).
 
 ## Voraussetzungen
 
@@ -16,9 +16,10 @@ Eine eigenständige Rust-Adaption im Geiste von *Heretic* und *Hexen* – umgese
 cargo run
 ```
 
-## Steuerung (v0.11.0)
+## Steuerung (v0.12.0)
 
 - `WASD` / Pfeiltasten: Bewegen
+- `Shift`: Ausweich-Dash (kurzer Tempo-Schub & I-Frames)
 - `Maus`: Umsehen
 - `Linke Maustaste`: Angreifen / Zaubern
 - `1`–`3` / `Q` / Mausrad: Waffe wechseln
@@ -26,9 +27,12 @@ cargo run
 - `F`: *Quarz-Phiole* (Heilung)
 - `G`: *Aegis-Siegel* (temporärer Schild)
 - `C`: *Frost-Urne* (Flächen-Schaden & Verlangsamung)
+- `V`: *Zeit-Sanduhr* (Verlangsamungsfeld für Gegner & Geschosse)
+- `X`: *Phasen-Relikt* (Vorwärts-Teleport mit Schockwelle)
 - `Tab`: Runen-, Synergie- & Status-Übersicht öffnen
+- `M`: 2D-Raumkarte / Automap ein- und ausblenden
 - `Leertaste`: Springen
-- `E`: Mit Portal interagieren (*Sanktuarium* ↔ *Katakomben* / *Glockenturm* → *Boss-Altar*)
+- `E`: Mit Portal oder geheimem Runen-Schalter interagieren
 - `F2`: Grafikmodus live umschalten (*2.5D-Sprites* ↔ *Low-Poly-3D*)
 - `F11`: Zwischen Fenster- und Vollbildmodus umschalten
 - `Esc`: Pause-Menü

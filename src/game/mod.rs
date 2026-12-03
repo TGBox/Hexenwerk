@@ -22,9 +22,9 @@ use crate::game::level_loader::LevelPlugin;
 use crate::game::persistence::PersistencePlugin;
 use crate::game::player::PlayerPlugin;
 use crate::game::state::{
-    AppState, BossHudState, CampaignProgressRes, CombatFeedbackState, InteractionHint,
-    PlayerCombat, PortalNotice, RogueliteStatsRes, RoomTransitionRequest, RunStateRes,
-    SelectedRunSeed, SettingsReturnTarget, StartupPhase, UserSettingsRes, VisualMode,
+    AppState, AutomapVisible, BossHudState, CampaignProgressRes, CombatFeedbackState,
+    InteractionHint, PlayerCombat, PortalNotice, RogueliteStatsRes, RoomTransitionRequest,
+    RunStateRes, SelectedRunSeed, SettingsReturnTarget, StartupPhase, UserSettingsRes, VisualMode,
     WeaponBobState,
 };
 use crate::game::visuals::VisualsPlugin;
@@ -56,6 +56,7 @@ impl Plugin for HexenwerkPlugin {
         .init_resource::<RoomTransitionRequest>()
         .init_resource::<CampaignProgressRes>()
         .init_resource::<BossHudState>()
+        .init_resource::<AutomapVisible>()
         .init_resource::<RunStateRes>()
         .init_resource::<RogueliteStatsRes>()
         .init_resource::<SelectedRunSeed>()

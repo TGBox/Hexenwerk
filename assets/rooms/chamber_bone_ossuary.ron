@@ -56,7 +56,15 @@
         (id: "ossuary_mana_green", kind: ManaCrystalGreen, position: (9.8, 0.35, -1.5), scale: 1.0),
         (id: "ossuary_relic_nw", kind: StoneRelic, position: (-9.5, 1.05, -10.5), scale: 1.1),
         (id: "ossuary_relic_ne", kind: StoneRelic, position: (9.5, 1.05, -10.5), scale: 1.1),
+        (id: "ossuary_urn_sw", kind: DestructibleUrn, position: (-9.8, 0.35, 3.5), scale: 1.0),
+        (id: "ossuary_crystal_se", kind: RuneCrystal, position: (9.8, 0.35, 3.5), scale: 1.0),
+        (id: "ossuary_barrel_nw", kind: AlchemicalBarrel, position: (-4.2, 1.05, -9.2), scale: 1.0),
+        (id: "ossuary_switch_ne", kind: RuneSwitch, position: (10.6, 1.05, -10.8), scale: 1.0),
         (id: "ossuary_portal_frame_return", kind: PortalFrame, position: (0.0, 0.0, 12.2), scale: 1.2),
+    ],
+    hazards: [
+        (id: "ossuary_spike_west", kind: RuneSpikePlate, position: (-4.8, 0.0, 5.2), radius: 1.5, damage: 10, cycle_secs: 3.4, active_secs: 1.1),
+        (id: "ossuary_flame_east", kind: FlameJet, position: (4.8, 0.0, 5.2), radius: 1.5, damage: 11, cycle_secs: 3.8, active_secs: 1.2),
     ],
     enemies: [
         (id: "ossuary_assassin_mid", kind: ShadowAssassin, position: (-4.2, 0.0, 0.8)),

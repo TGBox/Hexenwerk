@@ -90,4 +90,15 @@ pub enum HexenwerkError {
         /// Parent room identifier.
         room_id: String,
     },
+
+    /// Hazard definition has invalid radius, damage, or timing values.
+    #[error("invalid hazard '{id}' in room '{room_id}': {reason}")]
+    InvalidHazard {
+        /// Hazard identifier.
+        id: String,
+        /// Parent room identifier.
+        room_id: String,
+        /// Validation failure explanation.
+        reason: &'static str,
+    },
 }

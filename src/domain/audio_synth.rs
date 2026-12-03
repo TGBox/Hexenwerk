@@ -70,6 +70,12 @@ pub enum SfxId {
     TorchCrackle,
     PortalHum,
     ArchwayWhoosh,
+    DashWhoosh,
+    PropShatter,
+    HazardTrigger,
+    SwitchActivate,
+    ArtifactChrono,
+    ArtifactPhase,
 }
 
 /// Creature vocalization moments shared by every enemy archetype.
@@ -87,7 +93,7 @@ pub enum EnemyCue {
 
 impl SfxId {
     /// Complete ordered list of every synthesized gameplay and UI sound effect.
-    pub const ALL: [Self; 60] = [
+    pub const ALL: [Self; 66] = [
         Self::MeleeSwing,
         Self::SpellCastBlue,
         Self::SpellCastGreen,
@@ -148,6 +154,12 @@ impl SfxId {
         Self::TorchCrackle,
         Self::PortalHum,
         Self::ArchwayWhoosh,
+        Self::DashWhoosh,
+        Self::PropShatter,
+        Self::HazardTrigger,
+        Self::SwitchActivate,
+        Self::ArtifactChrono,
+        Self::ArtifactPhase,
     ];
 
     /// Maps an enemy archetype and vocalization moment to its creature sound.
@@ -301,6 +313,12 @@ impl SfxId {
             Self::TorchCrackle => "torch_crackle",
             Self::PortalHum => "portal_hum",
             Self::ArchwayWhoosh => "archway_whoosh",
+            Self::DashWhoosh => "dash_whoosh",
+            Self::PropShatter => "prop_shatter",
+            Self::HazardTrigger => "hazard_trigger",
+            Self::SwitchActivate => "switch_activate",
+            Self::ArtifactChrono => "artifact_chrono",
+            Self::ArtifactPhase => "artifact_phase",
         }
     }
 
@@ -314,9 +332,20 @@ impl SfxId {
             Self::ArchwayWhoosh => 0.48,
             Self::UiClick => 0.42,
             Self::HitConfirm | Self::ManaPickup => 0.56,
-            Self::MeleeSwing | Self::SpellCastBlue | Self::SpellCastGreen => 0.62,
-            Self::EnemyDefeated | Self::PlayerHurt | Self::BossVolley => 0.68,
-            Self::ArtifactHeal | Self::ArtifactShield | Self::ArtifactFrostNova => 0.72,
+            Self::MeleeSwing | Self::SpellCastBlue | Self::SpellCastGreen | Self::DashWhoosh => {
+                0.62
+            }
+            Self::EnemyDefeated
+            | Self::PlayerHurt
+            | Self::BossVolley
+            | Self::PropShatter
+            | Self::HazardTrigger => 0.68,
+            Self::ArtifactHeal
+            | Self::ArtifactShield
+            | Self::ArtifactFrostNova
+            | Self::ArtifactChrono
+            | Self::ArtifactPhase
+            | Self::SwitchActivate => 0.72,
             Self::OverdriveActivate
             | Self::WingSealUnlock
             | Self::WingSealPickup
@@ -950,6 +979,20 @@ pub fn synthesize_sfx_samples(id: SfxId) -> Vec<f32> {
         SfxId::TorchCrackle => synthesize_crackle(0.18, false, 307),
         SfxId::PortalHum => synthesize_drone(0.44, 112.0, 311),
         SfxId::ArchwayWhoosh => synthesize_whisper(0.36, 9.0, &[340.0, 720.0], 313),
+        SfxId::DashWhoosh => synthesize_whisper(0.20, 14.0, &[420.0, 980.0], 317),
+        SfxId::PropShatter => mix_into(
+            synthesize_sweep(0.18, 480.0, 110.0, 0.35, 0.65),
+            &synthesize_crackle(0.22, true, 331),
+            0.55,
+        ),
+        SfxId::HazardTrigger => synthesize_sweep(0.26, 260.0, 620.0, 0.55, 0.35),
+        SfxId::SwitchActivate => synthesize_arpeggio(&[329.63, 493.88, 659.25], 0.08, 0.16),
+        SfxId::ArtifactChrono => synthesize_arpeggio(&[783.99, 587.33, 440.0, 329.63], 0.09, 0.22),
+        SfxId::ArtifactPhase => mix_into(
+            synthesize_sweep(0.22, 240.0, 1180.0, 0.42, 0.30),
+            &synthesize_arpeggio(&[587.33, 880.0], 0.06, 0.18),
+            0.40,
+        ),
         creature => synthesize_creature(creature),
     };
 

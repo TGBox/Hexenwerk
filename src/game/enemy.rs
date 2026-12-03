@@ -11,7 +11,7 @@ use crate::domain::enemy::{
 };
 use crate::domain::level::EnemySpawnDef;
 use crate::game::audio::PlaySfx;
-use crate::game::combat::{CombatTarget, SparkParticle};
+use crate::game::combat::{BossTelegraphRing, CombatTarget, SparkParticle};
 use crate::game::player::PlayerMotor;
 use crate::game::state::{
     ActiveRoom, AppState, BossHudState, CampaignProgressRes, CombatFeedbackState, PlayerCombat,
@@ -131,7 +131,14 @@ fn step_enemies(
         if spec.kind.is_boss() {
             let phase = boss_phase_for_hp(target.health.current, target.health.max);
             if agent.brain.set_boss_phase(phase) && phase == BossPhase::Phase2 {
+                boss_hud.boss_phase_banner_timer = 3.2;
                 feedback.add_trauma(0.45);
+                let ring = registry.spawn_telegraph_ring(&mut commands, tf.translation, 0.8, true);
+                commands.entity(ring).insert(BossTelegraphRing {
+                    remaining_secs: 0.65,
+                    total_secs: 0.65,
+                    max_radius: 5.5,
+                });
                 let phase_notice = match spec.kind {
                     EnemyKind::ArchAlchemist => {
                         "PHASE II: Erz-Alchemist Vaelor bricht die Großen Phiolen!"
@@ -277,13 +284,17 @@ fn step_enemies(
                 EnemyAttackKind::Melee { range } => {
                     if tf.translation.distance(player_pos) <= range + 0.4 && has_los {
                         let outcome = player_combat.0.take_damage(scaled_damage);
-                        feedback.register_directional_damage(
-                            0.36,
-                            tf.translation,
-                            player_pos,
-                            player_motor.yaw,
-                        );
-                        sfx.write(PlaySfx::new(SfxId::PlayerHurt));
+                        if outcome.health_lost > 0 || outcome.absorbed_by_shield > 0 {
+                            feedback.register_directional_damage(
+                                0.36,
+                                tf.translation,
+                                player_pos,
+                                player_motor.yaw,
+                            );
+                            sfx.write(PlaySfx::new(SfxId::PlayerHurt));
+                        } else if player_combat.0.is_dash_invulnerable() {
+                            feedback.set_notice("Ausgewichen!", 0.9);
+                        }
                         if outcome.dead {
                             hit_player = true;
                         }
@@ -312,13 +323,17 @@ fn step_enemies(
                     );
                     if tf.translation.distance(player_pos) <= range + 0.5 && has_los {
                         let outcome = player_combat.0.take_damage(scaled_damage);
-                        feedback.register_directional_damage(
-                            0.38,
-                            tf.translation,
-                            player_pos,
-                            player_motor.yaw,
-                        );
-                        sfx.write(PlaySfx::new(SfxId::PlayerHurt));
+                        if outcome.health_lost > 0 || outcome.absorbed_by_shield > 0 {
+                            feedback.register_directional_damage(
+                                0.38,
+                                tf.translation,
+                                player_pos,
+                                player_motor.yaw,
+                            );
+                            sfx.write(PlaySfx::new(SfxId::PlayerHurt));
+                        } else if player_combat.0.is_dash_invulnerable() {
+                            feedback.set_notice("Ausgewichen!", 0.9);
+                        }
                         if outcome.dead {
                             hit_player = true;
                         }
@@ -404,11 +419,40 @@ fn step_enemies(
                     spread_deg,
                     splash_radius,
                 } => {
-                    let count = if agent.brain.boss_phase == BossPhase::Phase2 {
+                    let phase_two = agent.brain.boss_phase == BossPhase::Phase2;
+                    let count = if phase_two {
                         count_phase2
                     } else {
                         count_phase1
                     };
+                    let ring_radius = if splash_radius > 0.0 {
+                        splash_radius.max(3.2)
+                    } else if phase_two {
+                        4.0
+                    } else {
+                        2.8
+                    };
+                    let ring =
+                        registry.spawn_telegraph_ring(&mut commands, player_pos, 0.5, phase_two);
+                    commands.entity(ring).insert(BossTelegraphRing {
+                        remaining_secs: 0.72,
+                        total_secs: 0.72,
+                        max_radius: ring_radius,
+                    });
+                    let ring_radius = if splash_radius > 0.0 {
+                        splash_radius.max(3.2)
+                    } else if phase_two {
+                        4.0
+                    } else {
+                        2.8
+                    };
+                    let ring =
+                        registry.spawn_telegraph_ring(&mut commands, player_pos, 0.5, phase_two);
+                    commands.entity(ring).insert(BossTelegraphRing {
+                        remaining_secs: 0.72,
+                        total_secs: 0.72,
+                        max_radius: ring_radius,
+                    });
                     let dir = to_player.normalize_or_zero();
                     let spawn_offset = (spec.radius + 0.30).min((dist_eyes - 0.15).max(0.0));
                     let spawn_pos = enemy_eye + dir * spawn_offset;
@@ -556,14 +600,18 @@ fn step_enemy_projectiles(
 
             if let Some(dmg) = applied_dmg {
                 let outcome = player_combat.0.take_damage(dmg);
-                let source_pos = impact - proj.velocity.normalize_or_zero();
-                feedback.register_directional_damage(
-                    0.28,
-                    source_pos,
-                    player_tf.translation,
-                    player_motor.yaw,
-                );
-                sfx.write(PlaySfx::new(SfxId::PlayerHurt));
+                if outcome.health_lost > 0 || outcome.absorbed_by_shield > 0 {
+                    let source_pos = impact - proj.velocity.normalize_or_zero();
+                    feedback.register_directional_damage(
+                        0.28,
+                        source_pos,
+                        player_tf.translation,
+                        player_motor.yaw,
+                    );
+                    sfx.write(PlaySfx::new(SfxId::PlayerHurt));
+                } else if player_combat.0.is_dash_invulnerable() {
+                    feedback.set_notice("Ausgewichen!", 0.9);
+                }
                 let boss_already_cleared = room.definition.id == "boss_altar"
                     && (if run_state.0.active {
                         !boss_hud.active

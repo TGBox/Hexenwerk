@@ -49,7 +49,13 @@
         (id: "catacombs_brazier_ne", kind: Brazier, position: (7.5, 1.05, -10.5), scale: 1.0),
         (id: "catacombs_mana_blue", kind: ManaCrystalBlue, position: (-8.5, 0.0, 1.0), scale: 1.0),
         (id: "catacombs_mana_green", kind: ManaCrystalGreen, position: (8.5, 0.0, 1.0), scale: 1.0),
+        (id: "catacombs_urn_sw", kind: DestructibleUrn, position: (-8.5, 0.0, 7.5), scale: 1.0),
+        (id: "catacombs_crystal_se", kind: RuneCrystal, position: (8.5, 0.0, 7.5), scale: 1.0),
+        (id: "catacombs_switch_nw", kind: RuneSwitch, position: (-10.0, 1.05, -10.5), scale: 1.0),
         (id: "catacombs_portal_frame_return", kind: PortalFrame, position: (0.0, 0.0, 12.2), scale: 1.2),
+    ],
+    hazards: [
+        (id: "catacombs_spike_west", kind: RuneSpikePlate, position: (-7.2, 0.0, 3.2), radius: 1.4, damage: 9, cycle_secs: 3.4, active_secs: 1.0),
     ],
     enemies: [
         (id: "catacombs_acolyte_west", kind: Acolyte, position: (-6.5, 0.0, -1.5)),
