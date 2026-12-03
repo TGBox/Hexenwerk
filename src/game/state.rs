@@ -128,7 +128,7 @@ pub struct PlayerCombat(pub PlayerCombatState);
 #[derive(Resource, Debug, Default, Clone)]
 pub struct CampaignProgressRes(pub CampaignProgress);
 
-/// Live boss encounter HUD state synced while fighting the Sanctuary Boss.
+/// Live boss encounter HUD state synced while fighting a Sanctuary or Roguelite Boss.
 #[derive(Resource, Debug, Default, Clone)]
 pub struct BossHudState {
     /// Whether an active boss encounter is in progress.
@@ -141,6 +141,18 @@ pub struct BossHudState {
     pub max_hp: i32,
     /// True once the boss has transitioned into Phase 2.
     pub phase_two: bool,
+    /// Remaining display duration in seconds for the Phase-2 HUD banner.
+    pub boss_phase_banner_timer: f32,
+}
+
+/// Toggleable visibility for the in-game top-right 2D spatial automap (`[M]`).
+#[derive(Resource, Debug, Clone, Copy)]
+pub struct AutomapVisible(pub bool);
+
+impl Default for AutomapVisible {
+    fn default() -> Self {
+        Self(true)
+    }
 }
 
 /// Persistent user configuration resource shared across input, camera, audio, and settings UI.

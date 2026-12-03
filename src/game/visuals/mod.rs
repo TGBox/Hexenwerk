@@ -32,7 +32,7 @@ use textures::{
     generate_weapon_hud_sprite,
 };
 
-pub use spawners::VisualRegistry;
+pub use spawners::{GroundZoneStyle, VisualRegistry};
 
 /// Plugin managing procedural/override textures, dual-visual toggling, billboards, and torch flicker.
 pub struct VisualsPlugin;
@@ -165,16 +165,7 @@ fn init_visual_registry(
     }
 
     let mut sprite_materials = HashMap::new();
-    for kind in [
-        PropVisualKind::Brazier,
-        PropVisualKind::StoneRelic,
-        PropVisualKind::AcolyteStatue,
-        PropVisualKind::ManaCrystalBlue,
-        PropVisualKind::ManaCrystalGreen,
-        PropVisualKind::PortalFrame,
-        PropVisualKind::RuneTargetDummy,
-        PropVisualKind::WingSeal,
-    ] {
+    for kind in PropVisualKind::ALL {
         let key = prop_key(kind);
         let albedo_override = format!("assets/overrides/sprites/{key}.png");
         let emissive_override = format!("assets/overrides/sprites/{key}_emissive.png");
@@ -199,6 +190,10 @@ fn init_visual_registry(
                 PropVisualKind::PortalFrame => LinearRgba::rgb(0.18, 0.10, 0.42),
                 PropVisualKind::RuneTargetDummy => LinearRgba::rgb(0.35, 0.08, 0.06),
                 PropVisualKind::WingSeal => LinearRgba::rgb(1.4, 1.05, 0.22),
+                PropVisualKind::DestructibleUrn => LinearRgba::rgb(0.35, 0.18, 0.08),
+                PropVisualKind::RuneCrystal => LinearRgba::rgb(0.15, 0.55, 0.95),
+                PropVisualKind::AlchemicalBarrel => LinearRgba::rgb(0.18, 0.75, 0.28),
+                PropVisualKind::RuneSwitch => LinearRgba::rgb(0.95, 0.65, 0.18),
                 _ => LinearRgba::BLACK,
             };
             (fallback_tint, None)
@@ -279,6 +274,7 @@ fn init_visual_registry(
         ProjectileVisualKind::ShadowBolt,
         ProjectileVisualKind::HexSpore,
         ProjectileVisualKind::AstralOrb,
+        ProjectileVisualKind::PlagueFlaskOrb,
     ] {
         let tex = images.add(generate_projectile_sprite(kind));
         let emissive = match kind {
@@ -292,6 +288,7 @@ fn init_visual_registry(
             ProjectileVisualKind::ShadowBolt => LinearRgba::rgb(1.7, 0.35, 2.3),
             ProjectileVisualKind::HexSpore => LinearRgba::rgb(0.85, 2.1, 0.65),
             ProjectileVisualKind::AstralOrb => LinearRgba::rgb(1.2, 1.85, 2.6),
+            ProjectileVisualKind::PlagueFlaskOrb => LinearRgba::rgb(0.40, 2.2, 0.65),
         };
         projectile_sprite_materials.insert(
             kind,
@@ -740,6 +737,10 @@ fn prop_key(kind: PropVisualKind) -> &'static str {
         PropVisualKind::PortalFrame => "portal_frame",
         PropVisualKind::RuneTargetDummy => "rune_target_dummy",
         PropVisualKind::WingSeal => "wing_seal",
+        PropVisualKind::DestructibleUrn => "destructible_urn",
+        PropVisualKind::RuneCrystal => "rune_crystal",
+        PropVisualKind::AlchemicalBarrel => "alchemical_barrel",
+        PropVisualKind::RuneSwitch => "rune_switch",
     }
 }
 
@@ -752,6 +753,10 @@ pub(super) fn prop_sprite_size(kind: PropVisualKind) -> Vec2 {
         PropVisualKind::PortalFrame => Vec2::new(2.4, 3.1),
         PropVisualKind::RuneTargetDummy => Vec2::new(1.25, 2.2),
         PropVisualKind::WingSeal => Vec2::new(1.05, 1.35),
+        PropVisualKind::DestructibleUrn => Vec2::new(0.85, 1.05),
+        PropVisualKind::RuneCrystal => Vec2::new(0.95, 1.35),
+        PropVisualKind::AlchemicalBarrel => Vec2::new(0.95, 1.15),
+        PropVisualKind::RuneSwitch => Vec2::new(0.90, 1.30),
     }
 }
 

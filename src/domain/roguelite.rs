@@ -477,6 +477,46 @@ pub fn relic_catalog() -> Vec<RelicEntry> {
             class_filter: Some(PlayerClass::ShadowHunter),
             description_de: "+38 % Schaden, +10 LP/Kill, Waffentreffer verlangsamen (2,0 s)",
         },
+        RelicEntry {
+            modifier: ModifierDef {
+                id: "chrono_pendulum".to_string(),
+                label_de: "Chrono-Pendel".to_string(),
+                effects: vec![
+                    ModifierEffect::FireCooldownMultiplier(0.84),
+                    ModifierEffect::ArtifactPotencyMultiplier(1.25),
+                ],
+            },
+            rarity: RelicRarity::Rare,
+            class_filter: None,
+            description_de: "-16 % Abklingzeit, +25 % Artefakt-Kraft",
+        },
+        RelicEntry {
+            modifier: ModifierDef {
+                id: "sanguine_vial".to_string(),
+                label_de: "Blut-Phiole".to_string(),
+                effects: vec![
+                    ModifierEffect::LifeStealOnKill(12),
+                    ModifierEffect::ArtifactPotencyMultiplier(1.30),
+                ],
+            },
+            rarity: RelicRarity::Rare,
+            class_filter: Some(PlayerClass::BloodAlchemist),
+            description_de: "+12 LP/Kill, +30 % Artefakt-Kraft",
+        },
+        RelicEntry {
+            modifier: ModifierDef {
+                id: "plague_alembic".to_string(),
+                label_de: "Seuchen-Alembik".to_string(),
+                effects: vec![
+                    ModifierEffect::WeaponDamageMultiplier(1.32),
+                    ModifierEffect::FrostProcSecs(2.0),
+                    ModifierEffect::OverdriveChargeMultiplier(1.30),
+                ],
+            },
+            rarity: RelicRarity::Eldritch,
+            class_filter: Some(PlayerClass::BloodAlchemist),
+            description_de: "+32 % Schaden, Frost-Effekt (2,0 s), +30 % Overdrive-Ladung",
+        },
     ]
 }
 
@@ -1057,8 +1097,11 @@ impl RunState {
                     ArtifactKind::QuartzFlask,
                     ArtifactKind::AegisSeal,
                     ArtifactKind::FrostUrn,
+                    ArtifactKind::ChronoHourglass,
+                    ArtifactKind::PhaseRelic,
                 ];
-                let idx = (self.current_stage + (self.seed().unwrap_or(0) as usize)) % 3;
+                let idx =
+                    (self.current_stage + (self.seed().unwrap_or(0) as usize)) % candidates.len();
                 let artifact = candidates[idx];
                 combat.artifacts.add(artifact, 1);
                 combat.add_mana(ManaPoolKind::Blue, MANA_GAIN);
@@ -1102,6 +1145,8 @@ impl RunState {
                 ArtifactKind::QuartzFlask,
                 ArtifactKind::AegisSeal,
                 ArtifactKind::FrostUrn,
+                ArtifactKind::ChronoHourglass,
+                ArtifactKind::PhaseRelic,
             ];
             Some(candidates[cleared_stage_idx % candidates.len()])
         } else {
@@ -1312,12 +1357,12 @@ mod tests {
     }
 
     #[test]
-    fn relic_catalog_has_twenty_one_unique_entries_and_filters_by_class() {
+    fn relic_catalog_has_twenty_four_unique_entries_and_filters_by_class() {
         let catalog = relic_catalog();
-        assert_eq!(catalog.len(), 21);
+        assert_eq!(catalog.len(), 24);
         let ids: std::collections::HashSet<&str> =
             catalog.iter().map(|r| r.modifier.id.as_str()).collect();
-        assert_eq!(ids.len(), 21);
+        assert_eq!(ids.len(), 24);
 
         let mut witch_state = RunState::start_new_run_for_class(555, PlayerClass::RuneWitch);
         for stage in 0..3 {
@@ -1326,6 +1371,7 @@ mod tests {
             assert!(witch_state.pending_rewards.iter().all(|r| {
                 r.class_filter != Some(PlayerClass::IronPriest)
                     && r.class_filter != Some(PlayerClass::ShadowHunter)
+                    && r.class_filter != Some(PlayerClass::BloodAlchemist)
             }));
         }
 
@@ -1336,6 +1382,19 @@ mod tests {
             assert!(hunter_state.pending_rewards.iter().all(|r| {
                 r.class_filter != Some(PlayerClass::IronPriest)
                     && r.class_filter != Some(PlayerClass::RuneWitch)
+                    && r.class_filter != Some(PlayerClass::BloodAlchemist)
+            }));
+        }
+
+        let mut alchemist_state =
+            RunState::start_new_run_for_class(888, PlayerClass::BloodAlchemist);
+        for stage in 0..3 {
+            alchemist_state.current_stage = stage;
+            alchemist_state.roll_reward_choices();
+            assert!(alchemist_state.pending_rewards.iter().all(|r| {
+                r.class_filter != Some(PlayerClass::IronPriest)
+                    && r.class_filter != Some(PlayerClass::RuneWitch)
+                    && r.class_filter != Some(PlayerClass::ShadowHunter)
             }));
         }
     }

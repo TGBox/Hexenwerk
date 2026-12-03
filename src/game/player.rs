@@ -6,14 +6,15 @@ use bevy::window::{CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindo
 
 use crate::domain::audio_synth::SfxId;
 use crate::domain::collision::CylinderCollider;
+use crate::domain::combat::{ArtifactKind, ManaPoolKind, DASH_SPEED_MULT};
 use crate::domain::level::MaterialTag;
 use crate::game::audio::PlaySfx;
-use crate::game::combat::MuzzleFlashLight;
+use crate::game::combat::{CombatTarget, MuzzleFlashLight, RuneSwitchProp};
 use crate::game::level_loader::room_exists;
 use crate::game::state::{
-    ActiveRoom, AppState, CampaignProgressRes, CombatFeedbackState, InteractionHint, PlayerCombat,
-    PortalNotice, RoomTransitionRequest, RunStateRes, SettingsReturnTarget, StartupPhase,
-    UserSettingsRes, VisualMode, WeaponBobState,
+    ActiveRoom, AppState, AutomapVisible, CampaignProgressRes, CombatFeedbackState,
+    InteractionHint, PlayerCombat, PortalNotice, RoomTransitionRequest, RunStateRes,
+    SettingsReturnTarget, StartupPhase, UserSettingsRes, VisualMode, WeaponBobState,
 };
 use crate::game::visuals::{Viewmodel3d, VisualRegistry};
 
@@ -46,6 +47,7 @@ impl Plugin for PlayerPlugin {
                 (
                     handle_pause_input,
                     toggle_fullscreen_input,
+                    toggle_automap_input.run_if(in_state(AppState::Playing)),
                     sync_camera_fov_from_settings,
                     player_look_and_move.run_if(in_state(AppState::Playing)),
                     check_portal_interaction.run_if(in_state(AppState::Playing)),
@@ -70,6 +72,8 @@ pub struct PlayerMotor {
     pub landing_dip: f32,
     /// Accumulated grounded horizontal travel distance for procedural footstep SFX.
     pub step_distance: f32,
+    /// Locked horizontal direction of the active evade dash.
+    pub dash_dir: Vec3,
     /// Upright cylinder collision parameters.
     pub collider: CylinderCollider,
 }
@@ -171,6 +175,7 @@ fn spawn_player(
                 grounded: true,
                 landing_dip: 0.0,
                 step_distance: 0.0,
+                dash_dir: Vec3::NEG_Z,
                 collider: CylinderCollider::default(),
             },
             Transform::from_translation(spawn_pos).with_rotation(Quat::from_rotation_y(yaw)),
@@ -230,7 +235,16 @@ fn sync_camera_fov_from_settings(
     } else {
         0.0
     };
-    let target_rad = (settings.0.fov_deg + overdrive_bonus).to_radians();
+    let dash_bonus = if player_combat.0.is_dashing() {
+        if settings.0.reduced_screen_shake {
+            1.0
+        } else {
+            4.0
+        }
+    } else {
+        0.0
+    };
+    let target_rad = (settings.0.fov_deg + overdrive_bonus + dash_bonus).to_radians();
     let blend = (time.delta_secs() * 8.0).clamp(0.0, 1.0);
     for mut projection in &mut cameras {
         if let Projection::Perspective(ref mut persp) = *projection {
@@ -249,6 +263,15 @@ fn toggle_fullscreen_input(
         if let Ok(mut window) = window_query.single_mut() {
             toggle_window_mode(&mut window);
         }
+    }
+}
+
+fn toggle_automap_input(
+    keyboard: Res<ButtonInput<KeyCode>>,
+    mut automap_visible: ResMut<AutomapVisible>,
+) {
+    if keyboard.just_pressed(KeyCode::KeyM) {
+        automap_visible.0 = !automap_visible.0;
     }
 }
 
@@ -287,7 +310,7 @@ fn player_look_and_move(
     keyboard: Res<ButtonInput<KeyCode>>,
     mouse_motion: Res<AccumulatedMouseMotion>,
     active_room: Option<Res<ActiveRoom>>,
-    player_combat: Res<PlayerCombat>,
+    mut player_combat: ResMut<PlayerCombat>,
     mut feedback: ResMut<CombatFeedbackState>,
     settings: Res<UserSettingsRes>,
     mut bob_state: ResMut<WeaponBobState>,
@@ -352,8 +375,26 @@ fn player_look_and_move(
 
     let move_speed = player_combat.0.class.move_speed();
     let horiz_dir = wish.normalize_or_zero();
-    motor.velocity[0] = horiz_dir.x * move_speed;
-    motor.velocity[2] = horiz_dir.z * move_speed;
+    if keyboard.just_pressed(KeyCode::ShiftLeft) || keyboard.just_pressed(KeyCode::ShiftRight) {
+        let dir = if horiz_dir.length_squared() > 1e-4 {
+            horiz_dir
+        } else {
+            forward
+        };
+        if player_combat.0.try_dash() {
+            motor.dash_dir = dir;
+            feedback.add_trauma(0.05 * shake_scale);
+            sfx.write(PlaySfx::new(SfxId::DashWhoosh));
+        }
+    }
+
+    if player_combat.0.is_dashing() {
+        motor.velocity[0] = motor.dash_dir.x * move_speed * DASH_SPEED_MULT;
+        motor.velocity[2] = motor.dash_dir.z * move_speed * DASH_SPEED_MULT;
+    } else {
+        motor.velocity[0] = horiz_dir.x * move_speed;
+        motor.velocity[2] = horiz_dir.z * move_speed;
+    }
 
     if motor.grounded && keyboard.just_pressed(KeyCode::Space) {
         motor.velocity[1] = JUMP_VELOCITY;
@@ -457,10 +498,16 @@ fn check_portal_interaction(
     active_room: Option<Res<ActiveRoom>>,
     progress: Res<CampaignProgressRes>,
     run_state: Res<RunStateRes>,
+    mut player_combat: ResMut<PlayerCombat>,
     player_query: Query<&Transform, With<PlayerMotor>>,
+    mut switch_query: Query<
+        (&mut RuneSwitchProp, &mut CombatTarget, &mut Visibility),
+        Without<PlayerMotor>,
+    >,
     mut hint: ResMut<InteractionHint>,
     mut notice: ResMut<PortalNotice>,
     mut transition: ResMut<RoomTransitionRequest>,
+    mut feedback: ResMut<CombatFeedbackState>,
     mut sfx: MessageWriter<PlaySfx>,
 ) {
     let Some(room) = active_room else {
@@ -525,7 +572,31 @@ fn check_portal_interaction(
             }
         }
     } else {
-        hint.0 = None;
+        let mut nearby_switch = false;
+        for (mut sw, mut target, mut vis) in &mut switch_query {
+            if sw.activated || sw.position.distance(p) > 2.4 {
+                continue;
+            }
+            nearby_switch = true;
+            hint.0 = Some("[E] Geheimer Runen-Schalter aktivieren".to_string());
+            if keyboard.just_pressed(KeyCode::KeyE) {
+                sw.activated = true;
+                target.health.current = 0;
+                *vis = Visibility::Hidden;
+                player_combat.0.artifacts.add(ArtifactKind::PhaseRelic, 1);
+                player_combat.0.add_mana(ManaPoolKind::Blue, 20);
+                player_combat.0.add_mana(ManaPoolKind::Green, 20);
+                feedback.set_notice(
+                    "Geheimer Runen-Schalter aktiviert: +1 Phasen-Relikt & +20 Mana!",
+                    2.6,
+                );
+                sfx.write(PlaySfx::new(SfxId::SwitchActivate));
+            }
+            break;
+        }
+        if !nearby_switch {
+            hint.0 = None;
+        }
     }
 }
 

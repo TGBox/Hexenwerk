@@ -9,25 +9,27 @@ use crate::domain::modifiers::{duo_synergy_spec, DuoSynergyId};
 use crate::domain::persistence::ascension_spec;
 use crate::domain::progression::CampaignProgress;
 use crate::domain::roguelite::{ChamberMutator, RunState};
-use crate::game::combat::CombatTarget;
+use crate::game::combat::{CombatTarget, RoomHazard, RuneSwitchProp};
 use crate::game::enemy::EnemyAgent;
 use crate::game::player::PlayerMotor;
 use crate::game::state::{
-    ActiveRoom, BossHudState, CampaignProgressRes, CombatFeedbackState, InteractionHint,
-    PlayerCombat, RunStateRes, VisualMode, WeaponBobState,
+    ActiveRoom, AutomapVisible, BossHudState, CampaignProgressRes, CombatFeedbackState,
+    InteractionHint, PlayerCombat, RunStateRes, VisualMode, WeaponBobState,
 };
 use crate::game::visuals::{Viewmodel2d, VisualRegistry};
 
 use super::{
-    room_display_name_de, ArtifactStripText, BlueManaBarFill, BlueManaValueText, BossBarFill,
-    BossBarRoot, BossHpText, BossNameText, CombatClassText, CrosshairNode, DamageDirIndicator,
-    DamageFlashOverlay, GreenManaBarFill, GreenManaValueText, HealthBarFill, HealthValueText,
-    HitFeedbackText, InteractionHintText, MinimapCompassText, MinimapSegmentBox,
+    room_display_name_de, ArtifactStripText, AutomapCanvas, AutomapEnemyDot, AutomapHazardDot,
+    AutomapPlayerDot, AutomapPlayerFacingDot, AutomapPortalDot, AutomapRoomRect, AutomapSwitchDot,
+    BlueManaBarFill, BlueManaValueText, BossBarFill, BossBarRoot, BossHpText, BossNameText,
+    BossPhaseBannerText, CombatClassText, CrosshairNode, DamageDirIndicator, DamageFlashOverlay,
+    DashBarFill, DashValueText, GreenManaBarFill, GreenManaValueText, HealthBarFill,
+    HealthValueText, HitFeedbackText, InteractionHintText, MinimapCompassText, MinimapSegmentBox,
     MinimapSegmentText, ModeBadgeText, OverdriveBarFill, OverdriveValueText, PlayingHudRoot,
     RoomTitleText, RunInspectOverlayRoot, RunInspectRelicsText, RunInspectStatsText,
     RunInspectSynergiesText, SealCounterText, StitchedMinimapRoot, UiFonts, WeaponSlotBox,
     WeaponSlotText, BLUE_MANA_FILL, BORDER_HIGHLIGHT, BORDER_MUTED, BTN_BORDER, CARD_SELECTED_BG,
-    GREEN_MANA_FILL, HP_FILL, OVERDRIVE_FILL, TEXT_GOLD, TEXT_MUTED, TEXT_PARCHMENT,
+    DASH_FILL, GREEN_MANA_FILL, HP_FILL, OVERDRIVE_FILL, TEXT_GOLD, TEXT_MUTED, TEXT_PARCHMENT,
 };
 
 fn format_room_header(active_room: Option<&ActiveRoom>, run_state: &RunState) -> String {
@@ -91,6 +93,7 @@ pub(super) fn spawn_playing_hud(
     progress: Res<CampaignProgressRes>,
     run_state: Res<RunStateRes>,
     boss_hud: Res<BossHudState>,
+    automap_visible: Res<AutomapVisible>,
     registry: Res<VisualRegistry>,
     enemies_query: Query<&CombatTarget, With<EnemyAgent>>,
 ) {
@@ -289,6 +292,13 @@ pub(super) fn spawn_playing_hud(
                                 BackgroundColor(HP_FILL),
                             ));
                         });
+                    panel.spawn((
+                        BossPhaseBannerText,
+                        Text::new("--- PHASE II ENTFESSELT ---"),
+                        fonts.bold(13.5),
+                        TextColor(Color::srgb(1.0, 0.42, 0.72)),
+                        Visibility::Hidden,
+                    ));
                 });
             });
 
@@ -314,10 +324,8 @@ pub(super) fn spawn_playing_hud(
                 ));
             });
 
-            // Top-right stitched floor minimap & compass (visible on multi-hall stitched floors)
-            let has_stitched_map = active_room
-                .as_ref()
-                .is_some_and(|r| r.floor_segments.len() > 1);
+            // Top-right 2D spatial automap & stitched floor readout ([M])
+            let show_automap = automap_visible.0;
             root.spawn((
                 StitchedMinimapRoot,
                 Node {
@@ -331,9 +339,9 @@ pub(super) fn spawn_playing_hud(
                     border: UiRect::all(Val::Px(1.0)),
                     ..default()
                 },
-                BackgroundColor(Color::srgba(0.06, 0.05, 0.09, 0.78)),
+                BackgroundColor(Color::srgba(0.06, 0.05, 0.09, 0.80)),
                 BorderColor::all(BTN_BORDER),
-                if has_stitched_map {
+                if show_automap {
                     Visibility::Visible
                 } else {
                     Visibility::Hidden
@@ -342,10 +350,126 @@ pub(super) fn spawn_playing_hud(
             .with_children(|map_panel| {
                 map_panel.spawn((
                     MinimapCompassText,
-                    Text::new("Blick: N · Feind: —"),
-                    fonts.bold(12.5),
+                    Text::new("Karte [M] · Blick: N"),
+                    fonts.bold(12.0),
                     TextColor(TEXT_GOLD),
                 ));
+                map_panel
+                    .spawn((
+                        AutomapCanvas,
+                        Node {
+                            width: Val::Px(220.0),
+                            height: Val::Px(136.0),
+                            border: UiRect::all(Val::Px(1.0)),
+                            overflow: Overflow::clip(),
+                            ..default()
+                        },
+                        BackgroundColor(Color::srgba(0.03, 0.03, 0.05, 0.92)),
+                        BorderColor::all(BORDER_MUTED),
+                    ))
+                    .with_children(|canvas| {
+                        for idx in 0..3_usize {
+                            canvas.spawn((
+                                AutomapRoomRect(idx),
+                                Node {
+                                    position_type: PositionType::Absolute,
+                                    left: Val::Px(0.0),
+                                    top: Val::Px(0.0),
+                                    width: Val::Px(20.0),
+                                    height: Val::Px(20.0),
+                                    border: UiRect::all(Val::Px(1.0)),
+                                    ..default()
+                                },
+                                BackgroundColor(Color::srgba(0.14, 0.12, 0.20, 0.72)),
+                                BorderColor::all(BORDER_MUTED),
+                                Visibility::Hidden,
+                            ));
+                        }
+                        for idx in 0..6_usize {
+                            canvas.spawn((
+                                AutomapPortalDot(idx),
+                                Node {
+                                    position_type: PositionType::Absolute,
+                                    left: Val::Px(0.0),
+                                    top: Val::Px(0.0),
+                                    width: Val::Px(6.0),
+                                    height: Val::Px(6.0),
+                                    ..default()
+                                },
+                                BackgroundColor(Color::srgb(0.45, 0.76, 1.0)),
+                                Visibility::Hidden,
+                            ));
+                        }
+                        for idx in 0..4_usize {
+                            canvas.spawn((
+                                AutomapHazardDot(idx),
+                                Node {
+                                    position_type: PositionType::Absolute,
+                                    left: Val::Px(0.0),
+                                    top: Val::Px(0.0),
+                                    width: Val::Px(7.0),
+                                    height: Val::Px(7.0),
+                                    ..default()
+                                },
+                                BackgroundColor(Color::srgb(0.95, 0.56, 0.14)),
+                                Visibility::Hidden,
+                            ));
+                        }
+                        for idx in 0..4_usize {
+                            canvas.spawn((
+                                AutomapSwitchDot(idx),
+                                Node {
+                                    position_type: PositionType::Absolute,
+                                    left: Val::Px(0.0),
+                                    top: Val::Px(0.0),
+                                    width: Val::Px(6.0),
+                                    height: Val::Px(6.0),
+                                    ..default()
+                                },
+                                BackgroundColor(Color::srgb(0.96, 0.82, 0.24)),
+                                Visibility::Hidden,
+                            ));
+                        }
+                        for idx in 0..16_usize {
+                            canvas.spawn((
+                                AutomapEnemyDot(idx),
+                                Node {
+                                    position_type: PositionType::Absolute,
+                                    left: Val::Px(0.0),
+                                    top: Val::Px(0.0),
+                                    width: Val::Px(5.0),
+                                    height: Val::Px(5.0),
+                                    ..default()
+                                },
+                                BackgroundColor(Color::srgb(0.92, 0.22, 0.24)),
+                                Visibility::Hidden,
+                            ));
+                        }
+                        canvas.spawn((
+                            AutomapPlayerFacingDot,
+                            Node {
+                                position_type: PositionType::Absolute,
+                                left: Val::Px(108.0),
+                                top: Val::Px(60.0),
+                                width: Val::Px(4.0),
+                                height: Val::Px(4.0),
+                                ..default()
+                            },
+                            BackgroundColor(Color::srgb(1.0, 0.96, 0.78)),
+                        ));
+                        canvas.spawn((
+                            AutomapPlayerDot,
+                            Node {
+                                position_type: PositionType::Absolute,
+                                left: Val::Px(106.0),
+                                top: Val::Px(64.0),
+                                width: Val::Px(7.0),
+                                height: Val::Px(7.0),
+                                ..default()
+                            },
+                            BackgroundColor(Color::srgb(0.32, 0.96, 0.56)),
+                        ));
+                    });
                 for seg_idx in (0..3_usize).rev() {
                     map_panel
                         .spawn((
@@ -364,7 +488,7 @@ pub(super) fn spawn_playing_hud(
                             seg_box.spawn((
                                 MinimapSegmentText(seg_idx),
                                 Text::new(""),
-                                fonts.regular(12.0),
+                                fonts.regular(11.5),
                                 TextColor(TEXT_PARCHMENT),
                             ));
                         });
@@ -479,6 +603,14 @@ pub(super) fn spawn_playing_hud(
                     OverdriveValueText,
                     format_overdrive_label(&combat.overdrive),
                 );
+                spawn_vital_bar(
+                    vitals,
+                    &fonts,
+                    DASH_FILL,
+                    DashBarFill,
+                    DashValueText,
+                    format_dash_label(combat),
+                );
             });
 
             // Bottom-right Weapon Slot Bar & Artifact Strip
@@ -579,7 +711,7 @@ pub(super) fn spawn_playing_hud(
             .with_children(|strip| {
                 strip.spawn((
                     Text::new(
-                        "WASD Bewegen · LMB Angriff · 1-3/Q/Rad Waffe · R Overdrive · F/G/C Artefakte · Tab Runen · E Portal · F2 2.5D/3D · Esc Pause",
+                        "WASD · Shift Dash · LMB · 1-3/Q · R Overdrive · F/G/C/V/X Artefakte · Tab Runen · M Karte · E · F2 · Esc",
                     ),
                     fonts.regular(12.0),
                     TextColor(TEXT_MUTED),
@@ -709,12 +841,24 @@ fn format_overdrive_label(od: &crate::domain::combat::OverdriveMeter) -> String 
     }
 }
 
+fn format_dash_label(state: &crate::domain::combat::PlayerCombatState) -> String {
+    if state.is_dashing() {
+        "DASH AKTIV".to_string()
+    } else if state.dash_cooldown <= 0.0 {
+        "Dash [Shift] Bereit".to_string()
+    } else {
+        format!("Dash {:.1}s", state.dash_cooldown)
+    }
+}
+
 fn format_artifact_strip(state: &crate::domain::combat::PlayerCombatState) -> String {
     format!(
-        "[F] Phiole: {} · [G] Aegis: {} · [C] Frost: {}",
+        "[F] Phiole {} · [G] Aegis {} · [C] Frost {} · [V] Zeit {} · [X] Phase {}",
         state.artifacts.count(ArtifactKind::QuartzFlask),
         state.artifacts.count(ArtifactKind::AegisSeal),
         state.artifacts.count(ArtifactKind::FrostUrn),
+        state.artifacts.count(ArtifactKind::ChronoHourglass),
+        state.artifacts.count(ArtifactKind::PhaseRelic),
     )
 }
 
@@ -864,6 +1008,7 @@ pub(super) type VitalTextSet<'w, 's> = ParamSet<
         Query<'static, 'static, &'static mut Text, With<BlueManaValueText>>,
         Query<'static, 'static, &'static mut Text, With<GreenManaValueText>>,
         Query<'static, 'static, &'static mut Text, With<OverdriveValueText>>,
+        Query<'static, 'static, &'static mut Text, With<DashValueText>>,
     ),
 >;
 
@@ -875,6 +1020,7 @@ pub(super) type VitalFillSet<'w, 's> = ParamSet<
         Query<'static, 'static, &'static mut Node, With<BlueManaBarFill>>,
         Query<'static, 'static, &'static mut Node, With<GreenManaBarFill>>,
         Query<'static, 'static, &'static mut Node, With<OverdriveBarFill>>,
+        Query<'static, 'static, &'static mut Node, With<DashBarFill>>,
     ),
 >;
 
@@ -902,6 +1048,9 @@ pub(super) fn update_hud_combat_vitals(
     for mut text in &mut texts.p4() {
         text.0 = format_overdrive_label(&state.overdrive);
     }
+    for mut text in &mut texts.p5() {
+        text.0 = format_dash_label(state);
+    }
 
     let hp_pct = ((state.health as f32 / state.max_health.max(1) as f32) * 100.0).clamp(0.0, 100.0);
     let blue_pct =
@@ -909,6 +1058,7 @@ pub(super) fn update_hud_combat_vitals(
     let green_pct =
         ((state.green_mana as f32 / state.max_green_mana.max(1) as f32) * 100.0).clamp(0.0, 100.0);
     let od_pct = (state.overdrive.fill_ratio() * 100.0).clamp(0.0, 100.0);
+    let dash_pct = (state.dash_ready_ratio() * 100.0).clamp(0.0, 100.0);
 
     for mut node in &mut fills.p0() {
         node.width = Val::Percent(hp_pct);
@@ -921,6 +1071,9 @@ pub(super) fn update_hud_combat_vitals(
     }
     for mut node in &mut fills.p3() {
         node.width = Val::Percent(od_pct);
+    }
+    for mut node in &mut fills.p4() {
+        node.width = Val::Percent(dash_pct);
     }
 }
 
@@ -989,16 +1142,29 @@ pub(super) type BossAndSealTextSet<'w, 's> = ParamSet<
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn update_hud_progression_and_boss(
+    time: Res<Time>,
     progress: Res<CampaignProgressRes>,
     run_state: Res<RunStateRes>,
     player_combat: Res<PlayerCombat>,
-    boss_hud: Res<BossHudState>,
+    mut boss_hud: ResMut<BossHudState>,
     enemies_query: Query<&CombatTarget, With<EnemyAgent>>,
     mut last_alive: Local<Option<usize>>,
     mut texts: BossAndSealTextSet<'_, '_>,
-    mut boss_root: Query<&mut Visibility, With<BossBarRoot>>,
+    mut boss_root: Query<&mut Visibility, (With<BossBarRoot>, Without<BossPhaseBannerText>)>,
+    mut banner_vis: Query<&mut Visibility, (With<BossPhaseBannerText>, Without<BossBarRoot>)>,
     mut boss_fill: Query<(&mut Node, &mut BackgroundColor), With<BossBarFill>>,
 ) {
+    if boss_hud.boss_phase_banner_timer > 0.0 {
+        boss_hud.boss_phase_banner_timer =
+            (boss_hud.boss_phase_banner_timer - time.delta_secs()).max(0.0);
+    }
+    for mut vis in &mut banner_vis {
+        *vis = if boss_hud.active && boss_hud.boss_phase_banner_timer > 0.0 {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+    }
     let alive_enemies = enemies_query.iter().filter(|t| t.is_active()).count();
     let count_changed = *last_alive != Some(alive_enemies);
     if count_changed {
@@ -1088,12 +1254,76 @@ pub(super) type MinimapSegmentBoxQuery<'w, 's> = Query<
     Without<StitchedMinimapRoot>,
 >;
 
+pub(super) type AutomapNodeSet<'w, 's> = ParamSet<
+    'w,
+    's,
+    (
+        Query<
+            'static,
+            'static,
+            (
+                &'static AutomapRoomRect,
+                &'static mut Node,
+                &'static mut Visibility,
+                &'static mut BackgroundColor,
+                &'static mut BorderColor,
+            ),
+        >,
+        Query<
+            'static,
+            'static,
+            (
+                &'static AutomapPortalDot,
+                &'static mut Node,
+                &'static mut Visibility,
+                &'static mut BackgroundColor,
+            ),
+        >,
+        Query<
+            'static,
+            'static,
+            (
+                &'static AutomapEnemyDot,
+                &'static mut Node,
+                &'static mut Visibility,
+            ),
+        >,
+        Query<
+            'static,
+            'static,
+            (
+                &'static AutomapHazardDot,
+                &'static mut Node,
+                &'static mut Visibility,
+            ),
+        >,
+        Query<
+            'static,
+            'static,
+            (
+                &'static AutomapSwitchDot,
+                &'static mut Node,
+                &'static mut Visibility,
+            ),
+        >,
+        Query<'static, 'static, &'static mut Node, With<AutomapPlayerDot>>,
+        Query<'static, 'static, &'static mut Node, With<AutomapPlayerFacingDot>>,
+    ),
+>;
+
+pub(super) type AutomapSwitchSourceQuery<'w, 's> =
+    Query<'w, 's, &'static RuneSwitchProp, (Without<EnemyAgent>, Without<RoomHazard>)>;
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn update_hud_minimap(
     active_room: Option<Res<ActiveRoom>>,
+    automap_visible: Res<AutomapVisible>,
     player_query: Query<&Transform, (With<PlayerMotor>, Without<EnemyAgent>)>,
     enemies_query: MinimapEnemyQuery<'_, '_>,
-    mut minimap_root: Query<&mut Visibility, With<StitchedMinimapRoot>>,
+    mut minimap_root: Query<
+        &mut Visibility,
+        (With<StitchedMinimapRoot>, Without<MinimapSegmentBox>),
+    >,
     mut compass_query: Query<&mut Text, (With<MinimapCompassText>, Without<MinimapSegmentText>)>,
     mut seg_boxes: MinimapSegmentBoxQuery<'_, '_>,
     mut seg_texts: Query<
@@ -1104,7 +1334,7 @@ pub(super) fn update_hud_minimap(
     let Some(room) = active_room else {
         return;
     };
-    let show_map = room.floor_segments.len() > 1;
+    let show_map = automap_visible.0;
     for mut vis in &mut minimap_root {
         *vis = if show_map {
             Visibility::Visible
@@ -1129,7 +1359,7 @@ pub(super) fn update_hud_minimap(
         .find(|s| s.contains_xz(p_pos.x, p_pos.z))
         .map_or(0, |s| s.index);
 
-    let mut seg_alive_counts = vec![0_usize; room.floor_segments.len()];
+    let mut seg_alive_counts = vec![0_usize; room.floor_segments.len().max(1)];
     let mut nearest_enemy: Option<(f32, &str)> = None;
     for (e_tf, target) in &enemies_query {
         if !target.is_active() {
@@ -1149,12 +1379,13 @@ pub(super) fn update_hud_minimap(
         {
             seg_alive_counts[seg.index] += 1;
         } else {
-            seg_alive_counts[current_seg_idx] += 1;
+            let fallback_idx = current_seg_idx.min(seg_alive_counts.len() - 1);
+            seg_alive_counts[fallback_idx] += 1;
         }
     }
 
     let compass_line = if let Some((dist, dir)) = nearest_enemy {
-        format!("Blick: {heading} · Nächster Feind: {dir} ({dist:.0}m)")
+        format!("Karte [M] · {heading} · Feind: {dir} ({dist:.0}m)")
     } else if let Some(door_xz) = room
         .floor_segments
         .get(current_seg_idx)
@@ -1164,11 +1395,11 @@ pub(super) fn update_hud_minimap(
         let dz = door_xz[1] - p_pos.z;
         let dist = (dx * dx + dz * dz).sqrt();
         format!(
-            "Blick: {heading} · Tor: {} ({dist:.0}m)",
+            "Karte [M] · {heading} · Tor: {} ({dist:.0}m)",
             compass_dir_8(dx, dz)
         )
     } else {
-        format!("Blick: {heading} · Etage geräumt")
+        format!("Karte [M] · {heading} · Raum klar")
     };
     for mut text in &mut compass_query {
         if text.0 != compass_line {
@@ -1176,7 +1407,12 @@ pub(super) fn update_hud_minimap(
         }
     }
 
+    let show_seg_list = room.floor_segments.len() > 1;
     for (seg_box, mut vis, mut border, mut bg) in &mut seg_boxes {
+        if !show_seg_list {
+            *vis = Visibility::Hidden;
+            continue;
+        }
         let Some(seg) = room.floor_segments.get(seg_box.0) else {
             *vis = Visibility::Hidden;
             continue;
@@ -1198,33 +1434,215 @@ pub(super) fn update_hud_minimap(
         });
     }
 
-    for (seg_text, mut text, mut color) in &mut seg_texts {
-        let Some(seg) = room.floor_segments.get(seg_text.0) else {
-            continue;
-        };
-        let is_current = seg.index == current_seg_idx;
-        let alive = seg_alive_counts.get(seg.index).copied().unwrap_or(0);
-        let marker = if is_current { "▶ " } else { "" };
-        let status = if alive == 0 {
-            "✓".to_string()
-        } else {
-            format!("{alive}F")
-        };
-        let label = format!(
-            "{marker}{}. {} [{status}]",
-            seg.index + 1,
-            room_display_name_de(&seg.room_id)
-        );
-        if text.0 != label {
-            text.0 = label;
+    if show_seg_list {
+        for (seg_text, mut text, mut color) in &mut seg_texts {
+            let Some(seg) = room.floor_segments.get(seg_text.0) else {
+                continue;
+            };
+            let is_current = seg.index == current_seg_idx;
+            let alive = seg_alive_counts.get(seg.index).copied().unwrap_or(0);
+            let marker = if is_current { "▶ " } else { "" };
+            let status = if alive == 0 {
+                "✓".to_string()
+            } else {
+                format!("{alive}F")
+            };
+            let label = format!(
+                "{marker}{}. {} [{status}]",
+                seg.index + 1,
+                room_display_name_de(&seg.room_id)
+            );
+            if text.0 != label {
+                text.0 = label;
+            }
+            color.0 = if is_current {
+                TEXT_GOLD
+            } else if alive == 0 {
+                GREEN_MANA_FILL
+            } else {
+                TEXT_PARCHMENT
+            };
         }
-        color.0 = if is_current {
-            TEXT_GOLD
-        } else if alive == 0 {
-            GREEN_MANA_FILL
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn update_hud_automap_canvas(
+    active_room: Option<Res<ActiveRoom>>,
+    automap_visible: Res<AutomapVisible>,
+    player_query: Query<&Transform, (With<PlayerMotor>, Without<EnemyAgent>)>,
+    enemies_query: MinimapEnemyQuery<'_, '_>,
+    hazards_query: Query<&RoomHazard, (Without<EnemyAgent>, Without<PlayerMotor>)>,
+    switches_query: AutomapSwitchSourceQuery<'_, '_>,
+    mut automap_nodes: AutomapNodeSet<'_, '_>,
+) {
+    if !automap_visible.0 {
+        return;
+    }
+    let Some(room) = active_room else {
+        return;
+    };
+    let Ok(player_tf) = player_query.single() else {
+        return;
+    };
+    let p_pos = player_tf.translation;
+    let forward = player_tf.forward();
+
+    let current_seg_idx = room
+        .floor_segments
+        .iter()
+        .find(|s| s.contains_xz(p_pos.x, p_pos.z))
+        .map_or(0, |s| s.index);
+
+    let mut seg_alive_counts = vec![0_usize; room.floor_segments.len().max(1)];
+    let mut enemy_positions = Vec::new();
+    for (e_tf, target) in &enemies_query {
+        if !target.is_active() {
+            continue;
+        }
+        let e_pos = e_tf.translation;
+        enemy_positions.push(e_pos);
+        if let Some(seg) = room
+            .floor_segments
+            .iter()
+            .find(|s| s.contains_xz(e_pos.x, e_pos.z))
+        {
+            seg_alive_counts[seg.index] += 1;
         } else {
-            TEXT_PARCHMENT
-        };
+            let fallback_idx = current_seg_idx.min(seg_alive_counts.len() - 1);
+            seg_alive_counts[fallback_idx] += 1;
+        }
+    }
+
+    // Project world XZ onto 220 x 136 px AutomapCanvas
+    let mut min_x = f32::INFINITY;
+    let mut max_x = f32::NEG_INFINITY;
+    let mut min_z = f32::INFINITY;
+    let mut max_z = f32::NEG_INFINITY;
+    for seg in &room.floor_segments {
+        min_x = min_x.min(seg.min_xz[0]);
+        max_x = max_x.max(seg.max_xz[0]);
+        min_z = min_z.min(seg.min_xz[1]);
+        max_z = max_z.max(seg.max_xz[1]);
+    }
+    if !min_x.is_finite() {
+        for s in &room.definition.solids {
+            min_x = min_x.min(s.min[0]);
+            max_x = max_x.max(s.max[0]);
+            min_z = min_z.min(s.min[2]);
+            max_z = max_z.max(s.max[2]);
+        }
+    }
+    if !min_x.is_finite() {
+        min_x = -12.0;
+        max_x = 12.0;
+        min_z = -12.0;
+        max_z = 12.0;
+    }
+    let span_x = (max_x - min_x).max(8.0);
+    let span_z = (max_z - min_z).max(8.0);
+    let scale = (198.0 / span_x).min(116.0 / span_z);
+    let off_x = (220.0 - span_x * scale) * 0.5;
+    let off_z = (136.0 - span_z * scale) * 0.5;
+    let project = |wx: f32, wz: f32| -> (f32, f32) {
+        (
+            (off_x + (wx - min_x) * scale).clamp(4.0, 214.0),
+            (off_z + (wz - min_z) * scale).clamp(4.0, 130.0),
+        )
+    };
+
+    for (rect, mut node, mut vis, mut bg, mut border) in &mut automap_nodes.p0() {
+        let seg_opt = room.floor_segments.get(rect.0);
+        if let Some(seg) = seg_opt {
+            *vis = Visibility::Inherited;
+            let (x0, z0) = project(seg.min_xz[0], seg.min_xz[1]);
+            let (x1, z1) = project(seg.max_xz[0], seg.max_xz[1]);
+            node.left = Val::Px(x0);
+            node.top = Val::Px(z0);
+            node.width = Val::Px((x1 - x0).max(8.0));
+            node.height = Val::Px((z1 - z0).max(8.0));
+            let is_cur = seg.index == current_seg_idx;
+            let cleared = seg_alive_counts.get(seg.index).copied().unwrap_or(0) == 0;
+            *bg = BackgroundColor(if is_cur {
+                Color::srgba(0.24, 0.20, 0.32, 0.85)
+            } else {
+                Color::srgba(0.11, 0.09, 0.16, 0.72)
+            });
+            *border = BorderColor::all(if is_cur {
+                BORDER_HIGHLIGHT
+            } else if cleared {
+                GREEN_MANA_FILL
+            } else {
+                BORDER_MUTED
+            });
+        } else {
+            *vis = Visibility::Hidden;
+        }
+    }
+
+    for (dot, mut node, mut vis, mut bg) in &mut automap_nodes.p1() {
+        if let Some(portal) = room.definition.portals.get(dot.0) {
+            *vis = Visibility::Inherited;
+            let (px, pz) = project(portal.position[0], portal.position[2]);
+            node.left = Val::Px(px - 3.0);
+            node.top = Val::Px(pz - 3.0);
+            *bg = BackgroundColor(Color::srgb(0.45, 0.78, 1.0));
+        } else {
+            *vis = Visibility::Hidden;
+        }
+    }
+
+    for (dot, mut node, mut vis) in &mut automap_nodes.p2() {
+        if let Some(ep) = enemy_positions.get(dot.0) {
+            *vis = Visibility::Inherited;
+            let (px, pz) = project(ep.x, ep.z);
+            node.left = Val::Px(px - 2.5);
+            node.top = Val::Px(pz - 2.5);
+        } else {
+            *vis = Visibility::Hidden;
+        }
+    }
+
+    let hazard_positions: Vec<Vec3> = hazards_query
+        .iter()
+        .map(|h| Vec3::from_array(h.def.position))
+        .collect();
+    for (dot, mut node, mut vis) in &mut automap_nodes.p3() {
+        if let Some(hp) = hazard_positions.get(dot.0) {
+            *vis = Visibility::Inherited;
+            let (px, pz) = project(hp.x, hp.z);
+            node.left = Val::Px(px - 3.5);
+            node.top = Val::Px(pz - 3.5);
+        } else {
+            *vis = Visibility::Hidden;
+        }
+    }
+
+    let switch_positions: Vec<Vec3> = switches_query
+        .iter()
+        .filter(|sw| !sw.activated)
+        .map(|sw| sw.position)
+        .collect();
+    for (dot, mut node, mut vis) in &mut automap_nodes.p4() {
+        if let Some(sp) = switch_positions.get(dot.0) {
+            *vis = Visibility::Inherited;
+            let (px, pz) = project(sp.x, sp.z);
+            node.left = Val::Px(px - 3.0);
+            node.top = Val::Px(pz - 3.0);
+        } else {
+            *vis = Visibility::Hidden;
+        }
+    }
+
+    let (px, pz) = project(p_pos.x, p_pos.z);
+    for mut node in &mut automap_nodes.p5() {
+        node.left = Val::Px(px - 3.5);
+        node.top = Val::Px(pz - 3.5);
+    }
+    let look = Vec2::new(forward.x, forward.z).normalize_or_zero() * 7.0;
+    for mut node in &mut automap_nodes.p6() {
+        node.left = Val::Px((px + look.x - 2.0).clamp(4.0, 214.0));
+        node.top = Val::Px((pz + look.y - 2.0).clamp(4.0, 130.0));
     }
 }
 

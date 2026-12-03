@@ -1,8 +1,13 @@
 # Changelog
 
+## SemVer v0.13.0
+
+- 2026-12-03 (9451e01): feat: improve movement and fight feeling + 2D automap, add traps, destructable objects and secret switches to the dungeons, add 4. class, weapon, artefacts and synergies
+
 ## SemVer v0.11.1
 
-- 2026-12-03 (62601b1): feat: add roster 3.0, 2 new vertical arenas, third boss, add run inspector, add rune synergies 2.0, add world ambience and movement sounds
+- 2026-12-03 (57dc632): Merge pull request #13 from TGBox/r6
+- 2026-12-03 (a6fb91a): feat: add roster 3.0, 2 new vertical arenas, third boss, add run inspector, add rune synergies 2.0, add world ambience and movement sounds
 
 ## SemVer v0.10.0
 

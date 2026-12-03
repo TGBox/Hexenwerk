@@ -53,6 +53,10 @@ pub enum DuoSynergyId {
     ArcaneBarrage,
     /// Artifact potency + Weapon tempo/damage -> -15% incoming damage & +20% artifact potency.
     AlchemicalAegis,
+    /// Frost chill + Life-steal on kill -> +18% weapon damage & +5 HP on kill.
+    PlagueVortex,
+    /// Fire cooldown reduction + Overdrive charge boost -> -12% cooldown & +20% overdrive charge.
+    TemporalSurge,
 }
 
 /// Descriptive metadata for one Duo-Synergy displayed in HUD & reward cards.
@@ -69,12 +73,14 @@ pub struct DuoSynergySpec {
 }
 
 impl DuoSynergyId {
-    /// Canonical list of all Duo-Synergies in R6.
-    pub const ALL: [Self; 4] = [
+    /// Canonical list of all Duo-Synergies in R7.
+    pub const ALL: [Self; 6] = [
         Self::ShatterStorm,
         Self::CrimsonFrenzy,
         Self::ArcaneBarrage,
         Self::AlchemicalAegis,
+        Self::PlagueVortex,
+        Self::TemporalSurge,
     ];
 }
 
@@ -105,6 +111,18 @@ pub const fn duo_synergy_spec(id: DuoSynergyId) -> DuoSynergySpec {
             name_de: "Alchemie-Aegis",
             requirement_de: "Artefakt-Stärke + Waffenfokus",
             bonus_de: "-15 % erlittener Schaden · +20 % Artefakt-Kraft",
+        },
+        DuoSynergyId::PlagueVortex => DuoSynergySpec {
+            id,
+            name_de: "Seuchenstrudel",
+            requirement_de: "Frost-Effekt + Lebensraub",
+            bonus_de: "+18 % Waffenschaden · +5 LP pro Kill",
+        },
+        DuoSynergyId::TemporalSurge => DuoSynergySpec {
+            id,
+            name_de: "Zeitschub",
+            requirement_de: "Abklingzeit-Tempo + Overdrive-Ladung",
+            bonus_de: "-12 % Abklingzeit · +20 % Overdrive-Ladung",
         },
     }
 }
@@ -249,6 +267,13 @@ impl CombatModifiers {
         {
             active.push(DuoSynergyId::AlchemicalAegis);
         }
+        if self.base_frost_proc_secs() > 0.0 && self.base_lifesteal_on_kill() > 0 {
+            active.push(DuoSynergyId::PlagueVortex);
+        }
+        if self.base_cooldown_multiplier() < 0.99 && self.base_overdrive_charge_multiplier() > 1.01
+        {
+            active.push(DuoSynergyId::TemporalSurge);
+        }
         active
     }
 
@@ -274,22 +299,26 @@ impl CombatModifiers {
     /// Combined damage multiplier clamped to `0.25..=4.0`.
     #[must_use]
     pub fn damage_multiplier(&self) -> f32 {
-        let bonus = if self.has_duo_synergy(DuoSynergyId::ShatterStorm) {
-            1.20
-        } else {
-            1.0
-        };
+        let mut bonus = 1.0_f32;
+        if self.has_duo_synergy(DuoSynergyId::ShatterStorm) {
+            bonus *= 1.20;
+        }
+        if self.has_duo_synergy(DuoSynergyId::PlagueVortex) {
+            bonus *= 1.18;
+        }
         (self.base_damage_multiplier() * bonus).clamp(0.25, 4.0)
     }
 
     /// Combined cooldown multiplier clamped to `0.35..=2.5`.
     #[must_use]
     pub fn cooldown_multiplier(&self) -> f32 {
-        let bonus = if self.has_duo_synergy(DuoSynergyId::ArcaneBarrage) {
-            0.88
-        } else {
-            1.0
-        };
+        let mut bonus = 1.0_f32;
+        if self.has_duo_synergy(DuoSynergyId::ArcaneBarrage) {
+            bonus *= 0.88;
+        }
+        if self.has_duo_synergy(DuoSynergyId::TemporalSurge) {
+            bonus *= 0.88;
+        }
         (self.base_cooldown_multiplier() * bonus).clamp(0.35, 2.5)
     }
 
@@ -313,11 +342,13 @@ impl CombatModifiers {
     /// Combined Tome-of-Overdrive charge multiplier clamped to `0.25..=3.0`.
     #[must_use]
     pub fn overdrive_charge_multiplier(&self) -> f32 {
-        let bonus = if self.has_duo_synergy(DuoSynergyId::CrimsonFrenzy) {
-            1.25
-        } else {
-            1.0
-        };
+        let mut bonus = 1.0_f32;
+        if self.has_duo_synergy(DuoSynergyId::CrimsonFrenzy) {
+            bonus *= 1.25;
+        }
+        if self.has_duo_synergy(DuoSynergyId::TemporalSurge) {
+            bonus *= 1.20;
+        }
         (self.base_overdrive_charge_multiplier() * bonus).clamp(0.25, 3.0)
     }
 
@@ -372,11 +403,13 @@ impl CombatModifiers {
     /// Health restored per enemy kill, clamped to `0..=40`.
     #[must_use]
     pub fn lifesteal_on_kill(&self) -> i32 {
-        let bonus = if self.has_duo_synergy(DuoSynergyId::CrimsonFrenzy) {
-            4
-        } else {
-            0
-        };
+        let mut bonus = 0_i32;
+        if self.has_duo_synergy(DuoSynergyId::CrimsonFrenzy) {
+            bonus += 4;
+        }
+        if self.has_duo_synergy(DuoSynergyId::PlagueVortex) {
+            bonus += 5;
+        }
         (self.base_lifesteal_on_kill().saturating_add(bonus)).clamp(0, 40)
     }
 
@@ -572,7 +605,7 @@ mod tests {
     }
 
     #[test]
-    fn duo_synergies_preview_and_boost_all_four_pairs() {
+    fn duo_synergies_preview_and_boost_all_six_pairs() {
         let mut m = CombatModifiers::default();
         let frost = ModifierDef {
             id: "frost".to_string(),
@@ -605,12 +638,13 @@ mod tests {
                 ModifierEffect::ManaCostMultiplier(0.85),
                 ModifierEffect::ArtifactPotencyMultiplier(1.3),
                 ModifierEffect::WeaponDamageMultiplier(1.1),
+                ModifierEffect::FireCooldownMultiplier(0.9),
             ],
         });
-        assert_eq!(m.active_duo_synergies().len(), 4);
-        assert_eq!(m.lifesteal_on_kill(), 12);
+        assert_eq!(m.active_duo_synergies().len(), 6);
+        assert_eq!(m.lifesteal_on_kill(), 17);
         assert_eq!(m.mana_on_kill(), 4);
-        assert!(m.cooldown_multiplier() < 0.90);
+        assert!(m.cooldown_multiplier() < 0.80);
         assert!(m.incoming_damage_multiplier() < 0.90);
     }
 }

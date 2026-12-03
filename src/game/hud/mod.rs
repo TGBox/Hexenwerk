@@ -25,7 +25,7 @@ use menus::{
     spawn_defeated_menu, spawn_main_menu, spawn_pause_menu, spawn_settings_menu, spawn_victory_menu,
 };
 use playing_hud::{
-    spawn_playing_hud, update_hud_combat_vitals, update_hud_minimap,
+    spawn_playing_hud, update_hud_automap_canvas, update_hud_combat_vitals, update_hud_minimap,
     update_hud_progression_and_boss, update_hud_prompts_and_viewmodel, update_hud_weapon_slots,
     update_run_inspect_overlay,
 };
@@ -57,6 +57,7 @@ pub(super) const HP_FILL: Color = Color::srgb(0.76, 0.18, 0.20);
 pub(super) const BLUE_MANA_FILL: Color = Color::srgb(0.20, 0.56, 0.92);
 pub(super) const GREEN_MANA_FILL: Color = Color::srgb(0.22, 0.76, 0.36);
 pub(super) const OVERDRIVE_FILL: Color = Color::srgb(0.78, 0.36, 0.92);
+pub(super) const DASH_FILL: Color = Color::srgb(0.84, 0.68, 0.24);
 
 const FIRA_REGULAR_BYTES: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -184,6 +185,7 @@ impl Plugin for HudPlugin {
                     update_hud_weapon_slots.run_if(in_state(AppState::Playing)),
                     update_hud_progression_and_boss.run_if(in_state(AppState::Playing)),
                     update_hud_minimap.run_if(in_state(AppState::Playing)),
+                    update_hud_automap_canvas.run_if(in_state(AppState::Playing)),
                     update_run_inspect_overlay.run_if(in_state(AppState::Playing)),
                 ),
             );
@@ -224,6 +226,30 @@ pub(super) struct VictoryMenuRoot;
 pub(super) struct StitchedMinimapRoot;
 
 #[derive(Component)]
+pub(super) struct AutomapCanvas;
+
+#[derive(Component, Clone, Copy)]
+pub(super) struct AutomapRoomRect(pub(super) usize);
+
+#[derive(Component, Clone, Copy)]
+pub(super) struct AutomapPortalDot(pub(super) usize);
+
+#[derive(Component, Clone, Copy)]
+pub(super) struct AutomapEnemyDot(pub(super) usize);
+
+#[derive(Component, Clone, Copy)]
+pub(super) struct AutomapHazardDot(pub(super) usize);
+
+#[derive(Component, Clone, Copy)]
+pub(super) struct AutomapSwitchDot(pub(super) usize);
+
+#[derive(Component)]
+pub(super) struct AutomapPlayerDot;
+
+#[derive(Component)]
+pub(super) struct AutomapPlayerFacingDot;
+
+#[derive(Component)]
 pub(super) struct MinimapCompassText;
 
 #[derive(Component, Clone, Copy)]
@@ -261,6 +287,9 @@ pub(super) struct BossBarFill;
 
 #[derive(Component)]
 pub(super) struct BossHpText;
+
+#[derive(Component)]
+pub(super) struct BossPhaseBannerText;
 
 #[derive(Component)]
 pub(super) struct ModeBadgeText;
@@ -348,6 +377,12 @@ pub(super) struct OverdriveBarFill;
 
 #[derive(Component)]
 pub(super) struct OverdriveValueText;
+
+#[derive(Component)]
+pub(super) struct DashBarFill;
+
+#[derive(Component)]
+pub(super) struct DashValueText;
 
 #[derive(Component)]
 pub(super) struct ArtifactStripText;

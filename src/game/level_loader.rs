@@ -8,18 +8,22 @@ use crate::domain::collision::CollisionWorld;
 use crate::domain::combat::{HealthPool, ManaPoolKind};
 use crate::domain::enemy::EnemyKind;
 use crate::domain::level::{
-    EnemySpawnDef, FloorSegmentInfo, PropSpawnDef, PropVisualKind, RoomDefinition,
+    EnemySpawnDef, FloorSegmentInfo, HazardKind, PropSpawnDef, PropVisualKind, RoomDefinition,
 };
 use crate::domain::progression::CampaignProgress;
 use crate::domain::roguelite::{ChamberMutator, RunState};
-use crate::game::combat::{CombatTarget, ManaPickup, WingSealPickup};
+use crate::game::combat::{
+    CombatTarget, DestructibleProp, ManaPickup, RoomHazard, RuneSwitchProp, WingSealPickup,
+};
 use crate::game::enemy::EnemyAgent;
 use crate::game::player::{PlayerCamera, PlayerMotor};
 use crate::game::state::{
     ActiveRoom, BossHudState, CampaignProgressRes, CombatFeedbackState, InteractionHint,
     PortalNotice, RoomScoped, RoomTransitionRequest, RunStateRes, StartupPhase, VisualMode,
 };
-use crate::game::visuals::{create_tiled_cuboid_mesh, FlickerLight, VisualRegistry};
+use crate::game::visuals::{
+    create_tiled_cuboid_mesh, FlickerLight, GroundZoneStyle, VisualRegistry,
+};
 
 /// Plugin responsible for loading the initial Sanctuary Hub and handling portal transitions.
 pub struct LevelPlugin;
@@ -354,8 +358,60 @@ fn spawn_room_contents(
                     .entity(entity)
                     .insert(ManaPickup::new(ManaPoolKind::Green, 25, pos));
             }
+            PropVisualKind::DestructibleUrn => {
+                commands.entity(entity).insert((
+                    CombatTarget::new_destructible("Alte Urne", 15, pos, 0.45, 1.1),
+                    DestructibleProp {
+                        kind: prop.kind,
+                        shattered: false,
+                    },
+                ));
+            }
+            PropVisualKind::RuneCrystal => {
+                commands.entity(entity).insert((
+                    CombatTarget::new_destructible("Runenkristall", 20, pos, 0.48, 1.35),
+                    DestructibleProp {
+                        kind: prop.kind,
+                        shattered: false,
+                    },
+                ));
+            }
+            PropVisualKind::AlchemicalBarrel => {
+                commands.entity(entity).insert((
+                    CombatTarget::new_destructible("Alchemie-Fass", 25, pos, 0.52, 1.2),
+                    DestructibleProp {
+                        kind: prop.kind,
+                        shattered: false,
+                    },
+                ));
+            }
+            PropVisualKind::RuneSwitch => {
+                commands.entity(entity).insert((
+                    CombatTarget::new_destructible("Runen-Schalter", 1, pos, 0.55, 1.35),
+                    RuneSwitchProp {
+                        activated: false,
+                        position: pos,
+                    },
+                ));
+            }
             _ => {}
         }
+    }
+
+    for (idx, hazard) in definition.hazards.iter().enumerate() {
+        let style = match hazard.kind {
+            HazardKind::RuneSpikePlate => GroundZoneStyle::SpikePlate,
+            HazardKind::AcidPool => GroundZoneStyle::AcidPool,
+            HazardKind::FlameJet => GroundZoneStyle::FlameJet,
+        };
+        let pos = Vec3::from_array(hazard.position);
+        let zone_ent = registry.spawn_ground_zone(commands, pos, hazard.radius, style);
+        commands.entity(zone_ent).insert(RoomHazard {
+            def: hazard.clone(),
+            cycle_timer: (idx as f32 * 0.75) % hazard.cycle_secs.max(0.1),
+            damage_tick_timer: 0.0,
+            was_active: false,
+        });
     }
 
     let hp_scale = if run_state.active {
@@ -401,6 +457,7 @@ fn spawn_room_contents(
                 current_hp: max_hp,
                 max_hp,
                 phase_two: false,
+                boss_phase_banner_timer: 0.0,
             };
         }
     }
