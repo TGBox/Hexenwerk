@@ -94,7 +94,7 @@ fn step_enemies(
     mut sfx: MessageWriter<PlaySfx>,
     player_query: Query<(&Transform, &PlayerMotor), Without<EnemyAgent>>,
     mut enemy_query: Query<
-        (&mut EnemyAgent, &mut CombatTarget, &mut Transform),
+        (Entity, &mut EnemyAgent, &mut CombatTarget, &mut Transform),
         Without<PlayerMotor>,
     >,
 ) {
@@ -116,8 +116,10 @@ fn step_enemies(
     };
     let player_pos = player_tf.translation;
     let player_eye = player_pos + Vec3::new(0.0, 1.45, 0.0);
+    let mut pending_ally_heals: Vec<(Entity, Vec3, i32)> = Vec::new();
+    let mut hit_player = false;
 
-    for (mut agent, mut target, mut tf) in &mut enemy_query {
+    for (enemy_entity, mut agent, mut target, mut tf) in &mut enemy_query {
         if !target.is_active() {
             continue;
         }
@@ -130,33 +132,44 @@ fn step_enemies(
             let phase = boss_phase_for_hp(target.health.current, target.health.max);
             if agent.brain.set_boss_phase(phase) && phase == BossPhase::Phase2 {
                 feedback.add_trauma(0.45);
-                let phase_notice = if spec.kind == EnemyKind::ArchAlchemist {
-                    "PHASE II: Erz-Alchemist Vaelor bricht die Großen Phiolen!"
-                } else {
-                    "PHASE II: Der Sanktuarium-Wächter entfesselt seinen Zorn!"
+                let phase_notice = match spec.kind {
+                    EnemyKind::ArchAlchemist => {
+                        "PHASE II: Erz-Alchemist Vaelor bricht die Großen Phiolen!"
+                    }
+                    EnemyKind::AstralArchon => {
+                        "PHASE II: Der Astral-Archon zerreißt den Schleier der Sterne!"
+                    }
+                    _ => "PHASE II: Der Sanktuarium-Wächter entfesselt seinen Zorn!",
                 };
                 feedback.set_notice(phase_notice, 3.2);
                 sfx.write(PlaySfx::new(SfxId::BossPhaseTwo));
                 spawn_enemy_impact_sparks(&mut commands, &registry, tf.translation + Vec3::Y * 1.5);
 
-                let (minion_kind, minion_offsets) = if spec.kind == EnemyKind::ArchAlchemist {
-                    (
+                let (minion_kind, minion_offsets) = match spec.kind {
+                    EnemyKind::ArchAlchemist => (
                         EnemyKind::PlagueAlchemist,
                         [
                             tf.translation + Vec3::new(3.0, 0.0, 1.4),
                             tf.translation + Vec3::new(-3.0, 0.0, 1.4),
                             tf.translation + Vec3::new(0.0, 0.0, 2.2),
                         ],
-                    )
-                } else {
-                    (
+                    ),
+                    EnemyKind::AstralArchon => (
+                        EnemyKind::ShadowAssassin,
+                        [
+                            tf.translation + Vec3::new(3.2, 0.0, 1.4),
+                            tf.translation + Vec3::new(-3.2, 0.0, 1.4),
+                            tf.translation + Vec3::new(0.0, 0.0, 2.4),
+                        ],
+                    ),
+                    _ => (
                         EnemyKind::GargoyleWisp,
                         [
                             tf.translation + Vec3::new(3.2, 1.4, 1.5),
                             tf.translation + Vec3::new(-3.2, 1.4, 1.5),
                             tf.translation + Vec3::new(0.0, 1.6, 2.2),
                         ],
-                    )
+                    ),
                 };
                 let minion_spec = enemy_spec(minion_kind);
                 let summon_pos = minion_offsets
@@ -271,16 +284,76 @@ fn step_enemies(
                             player_motor.yaw,
                         );
                         sfx.write(PlaySfx::new(SfxId::PlayerHurt));
-                        let boss_already_cleared = room.definition.id == "boss_altar"
-                            && (if run_state.0.active {
-                                !boss_hud.active
-                            } else {
-                                progress.0.boss_defeated
-                            });
-                        if outcome.dead && !boss_already_cleared {
-                            next_state.set(AppState::Defeated);
-                            return;
+                        if outcome.dead {
+                            hit_player = true;
                         }
+                    }
+                }
+                EnemyAttackKind::ShadowDash { range, dash_speed } => {
+                    let flat = Vec3::new(
+                        player_pos.x - tf.translation.x,
+                        0.0,
+                        player_pos.z - tf.translation.z,
+                    );
+                    let dir = flat.normalize_or_zero();
+                    let dash_vel = [dir.x * dash_speed, 0.0, dir.z * dash_speed];
+                    let res = room.collision.move_and_slide(
+                        tf.translation.to_array(),
+                        dash_vel,
+                        agent.collider,
+                        0.22,
+                    );
+                    tf.translation = Vec3::from_array(res.position);
+                    target.base_position = tf.translation;
+                    spawn_enemy_impact_sparks(
+                        &mut commands,
+                        &registry,
+                        tf.translation + Vec3::Y * 1.1,
+                    );
+                    if tf.translation.distance(player_pos) <= range + 0.5 && has_los {
+                        let outcome = player_combat.0.take_damage(scaled_damage);
+                        feedback.register_directional_damage(
+                            0.38,
+                            tf.translation,
+                            player_pos,
+                            player_motor.yaw,
+                        );
+                        sfx.write(PlaySfx::new(SfxId::PlayerHurt));
+                        if outcome.dead {
+                            hit_player = true;
+                        }
+                    }
+                }
+                EnemyAttackKind::WardVolley {
+                    speed,
+                    radius,
+                    count,
+                    spread_deg,
+                    heal_ally_amount,
+                } => {
+                    let dir = to_player.normalize_or_zero();
+                    let spawn_offset = (spec.radius + 0.25).min((dist_eyes - 0.15).max(0.0));
+                    let spawn_pos = enemy_eye + dir * spawn_offset;
+                    let right = dir.cross(Vec3::Y).normalize_or_zero();
+                    let dirs =
+                        spread_directions(dir.to_array(), right.to_array(), count, spread_deg);
+                    for d in dirs {
+                        let proj = registry.spawn_enemy_projectile_visual(
+                            &mut commands,
+                            spec.kind,
+                            spawn_pos,
+                            *visual_mode,
+                        );
+                        commands.entity(proj).insert(EnemyProjectile {
+                            velocity: Vec3::from_array(d) * speed,
+                            radius,
+                            damage: scaled_damage,
+                            splash_radius: 0.0,
+                            remaining_secs: 4.0,
+                        });
+                    }
+                    if heal_ally_amount > 0 {
+                        pending_ally_heals.push((enemy_entity, tf.translation, heal_ally_amount));
                     }
                 }
                 EnemyAttackKind::Projectile { speed, radius } => {
@@ -360,6 +433,43 @@ fn step_enemies(
                     }
                 }
             }
+        }
+    }
+
+    for (caster_ent, caster_pos, heal_amt) in pending_ally_heals {
+        let mut best: Option<(Entity, Vec3, f32)> = None;
+        for (other_ent, _, target, tf) in &enemy_query {
+            if other_ent == caster_ent || !target.is_active() {
+                continue;
+            }
+            if target.health.current >= target.health.max {
+                continue;
+            }
+            if tf.translation.distance(caster_pos) <= 12.0 {
+                let ratio = target.health.current as f32 / target.health.max.max(1) as f32;
+                if best.is_none_or(|(_, _, best_ratio)| ratio < best_ratio) {
+                    best = Some((other_ent, tf.translation, ratio));
+                }
+            }
+        }
+        if let Some((ally_ent, ally_pos, _)) = best {
+            if let Ok((_, _, mut ally_target, _)) = enemy_query.get_mut(ally_ent) {
+                ally_target.health.current =
+                    (ally_target.health.current + heal_amt).min(ally_target.health.max);
+                spawn_enemy_impact_sparks(&mut commands, &registry, ally_pos + Vec3::Y * 1.3);
+            }
+        }
+    }
+
+    if hit_player {
+        let boss_already_cleared = room.definition.id == "boss_altar"
+            && (if run_state.0.active {
+                !boss_hud.active
+            } else {
+                progress.0.boss_defeated
+            });
+        if !boss_already_cleared {
+            next_state.set(AppState::Defeated);
         }
     }
 }

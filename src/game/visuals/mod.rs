@@ -278,6 +278,7 @@ fn init_visual_registry(
         ProjectileVisualKind::AcidFlask,
         ProjectileVisualKind::ShadowBolt,
         ProjectileVisualKind::HexSpore,
+        ProjectileVisualKind::AstralOrb,
     ] {
         let tex = images.add(generate_projectile_sprite(kind));
         let emissive = match kind {
@@ -290,6 +291,7 @@ fn init_visual_registry(
             ProjectileVisualKind::AcidFlask => LinearRgba::rgb(0.45, 2.2, 0.55),
             ProjectileVisualKind::ShadowBolt => LinearRgba::rgb(1.7, 0.35, 2.3),
             ProjectileVisualKind::HexSpore => LinearRgba::rgb(0.85, 2.1, 0.65),
+            ProjectileVisualKind::AstralOrb => LinearRgba::rgb(1.2, 1.85, 2.6),
         };
         projectile_sprite_materials.insert(
             kind,
@@ -760,7 +762,10 @@ pub(crate) fn enemy_sprite_size(kind: EnemyKind) -> Vec2 {
         EnemyKind::GargoyleWisp => Vec2::new(1.5, 1.5),
         EnemyKind::IronGolem => Vec2::new(1.8, 2.7),
         EnemyKind::PlagueAlchemist => Vec2::new(1.25, 2.2),
+        EnemyKind::ShadowAssassin => Vec2::new(1.1, 2.05),
+        EnemyKind::RuneSummoner => Vec2::new(1.25, 2.3),
         EnemyKind::SanctuaryBoss => Vec2::new(2.45, 3.5),
         EnemyKind::ArchAlchemist => Vec2::new(2.4, 3.4),
+        EnemyKind::AstralArchon => Vec2::new(2.45, 3.5),
     }
 }

@@ -13,10 +13,16 @@ pub enum EnemyKind {
     IronGolem,
     /// Ranged alchemist hurling volatile splash acid flasks.
     PlagueAlchemist,
+    /// Swift shadow-clad melee ambusher lunging through corridors.
+    ShadowAssassin,
+    /// Arcane cult summoner firing ward bolts while mending wounded allies.
+    RuneSummoner,
     /// Multi-phase Sanctuary Boss encountered in the Boss Altar.
     SanctuaryBoss,
     /// Alternate Stage 2 Roguelite Boss hurling corrosive splash volleys.
     ArchAlchemist,
+    /// Floating celestial Roguelite Boss unleashing explosive astral volleys.
+    AstralArchon,
 }
 
 impl EnemyKind {
@@ -31,14 +37,23 @@ impl EnemyKind {
         Self::PlagueAlchemist,
     ];
 
+    /// Roster 3.0 tactical specialists introduced in R6 arenas.
+    pub const ROSTER_THREE: [Self; 2] = [Self::ShadowAssassin, Self::RuneSummoner];
+
+    /// Selectable Roguelite final boss encounters.
+    pub const BOSSES: [Self; 3] = [Self::SanctuaryBoss, Self::ArchAlchemist, Self::AstralArchon];
+
     /// Canonical list of all enemy archetypes including bosses.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 9] = [
         Self::Acolyte,
         Self::GargoyleWisp,
         Self::IronGolem,
         Self::PlagueAlchemist,
+        Self::ShadowAssassin,
+        Self::RuneSummoner,
         Self::SanctuaryBoss,
         Self::ArchAlchemist,
+        Self::AstralArchon,
     ];
 
     /// Stable snake_case asset key for sprite override lookup.
@@ -49,8 +64,11 @@ impl EnemyKind {
             Self::GargoyleWisp => "gargoyle_wisp",
             Self::IronGolem => "iron_golem",
             Self::PlagueAlchemist => "plague_alchemist",
+            Self::ShadowAssassin => "shadow_assassin",
+            Self::RuneSummoner => "rune_summoner",
             Self::SanctuaryBoss => "sanctuary_boss",
             Self::ArchAlchemist => "arch_alchemist",
+            Self::AstralArchon => "astral_archon",
         }
     }
 
@@ -62,15 +80,21 @@ impl EnemyKind {
             Self::GargoyleWisp => "Gargoyle-Irrlicht",
             Self::IronGolem => "Eisengolem",
             Self::PlagueAlchemist => "Pest-Alchemist",
+            Self::ShadowAssassin => "Schatten-Assassine",
+            Self::RuneSummoner => "Runen-Beschwörer",
             Self::SanctuaryBoss => "Sanktuarium-Wächter",
             Self::ArchAlchemist => "Erz-Alchemist Vaelor",
+            Self::AstralArchon => "Astral-Archon",
         }
     }
 
     /// Returns true if this archetype uses multi-phase boss mechanics.
     #[must_use]
     pub const fn is_boss(self) -> bool {
-        matches!(self, Self::SanctuaryBoss | Self::ArchAlchemist)
+        matches!(
+            self,
+            Self::SanctuaryBoss | Self::ArchAlchemist | Self::AstralArchon
+        )
     }
 }
 
@@ -102,12 +126,32 @@ pub enum EnemyAttackKind {
         /// Maximum strike reach in meters.
         range: f32,
     },
+    /// Swift forward dash culminating in a close-range strike.
+    ShadowDash {
+        /// Strike reach in meters after lunging.
+        range: f32,
+        /// Horizontal lunge speed impulse in m/s.
+        dash_speed: f32,
+    },
     /// Aimed projectile launched toward the player.
     Projectile {
         /// Travel speed in m/s.
         speed: f32,
         /// Collision radius in meters.
         radius: f32,
+    },
+    /// Spread bolt volley paired with a mending ward pulse on nearby allies.
+    WardVolley {
+        /// Travel speed in m/s.
+        speed: f32,
+        /// Collision radius in meters.
+        radius: f32,
+        /// Number of aimed ward bolts fired.
+        count: u8,
+        /// Horizontal angular spacing between bolts in degrees.
+        spread_deg: f32,
+        /// Hit points restored to the most wounded nearby ally.
+        heal_ally_amount: i32,
     },
     /// Aimed corrosive projectile detonating in an area splash on impact.
     SplashProjectile {
@@ -246,6 +290,47 @@ pub const fn enemy_spec(kind: EnemyKind) -> EnemySpec {
                 splash_radius: 2.3,
             },
         },
+        EnemyKind::ShadowAssassin => EnemySpec {
+            kind,
+            max_health: 85,
+            radius: 0.42,
+            height: 1.85,
+            move_speed: 5.4,
+            is_flying: false,
+            sight_range: 20.0,
+            attack_range: 6.2,
+            stop_dist: 1.8,
+            damage: 18,
+            cooldown_secs: 1.45,
+            windup_secs: 0.28,
+            recover_secs: 0.36,
+            attack: EnemyAttackKind::ShadowDash {
+                range: 2.6,
+                dash_speed: 14.0,
+            },
+        },
+        EnemyKind::RuneSummoner => EnemySpec {
+            kind,
+            max_health: 115,
+            radius: 0.48,
+            height: 2.15,
+            move_speed: 2.9,
+            is_flying: false,
+            sight_range: 20.0,
+            attack_range: 14.0,
+            stop_dist: 8.5,
+            damage: 13,
+            cooldown_secs: 2.30,
+            windup_secs: 0.45,
+            recover_secs: 0.50,
+            attack: EnemyAttackKind::WardVolley {
+                speed: 15.5,
+                radius: 0.17,
+                count: 2,
+                spread_deg: 10.0,
+                heal_ally_amount: 18,
+            },
+        },
         EnemyKind::SanctuaryBoss => EnemySpec {
             kind,
             max_health: 520,
@@ -290,6 +375,29 @@ pub const fn enemy_spec(kind: EnemyKind) -> EnemySpec {
                 count_phase2: 5,
                 spread_deg: 14.0,
                 splash_radius: 1.8,
+            },
+        },
+        EnemyKind::AstralArchon => EnemySpec {
+            kind,
+            max_health: 580,
+            radius: 0.85,
+            height: 3.10,
+            move_speed: 3.6,
+            is_flying: true,
+            sight_range: 30.0,
+            attack_range: 20.0,
+            stop_dist: 8.0,
+            damage: 15,
+            cooldown_secs: 1.50,
+            windup_secs: 0.40,
+            recover_secs: 0.42,
+            attack: EnemyAttackKind::BossVolley {
+                speed: 17.5,
+                radius: 0.22,
+                count_phase1: 4,
+                count_phase2: 6,
+                spread_deg: 12.0,
+                splash_radius: 1.6,
             },
         },
     }
@@ -719,5 +827,38 @@ mod tests {
         });
         assert!(volley.perform_attack);
         assert_eq!(brain.strafe_sign, -1.0);
+    }
+
+    #[test]
+    fn roster_three_assassin_summoner_and_astral_archon_expose_distinct_specs() {
+        let assassin = enemy_spec(EnemyKind::ShadowAssassin);
+        assert!(!EnemyKind::ShadowAssassin.is_boss());
+        assert!(matches!(
+            assassin.attack,
+            EnemyAttackKind::ShadowDash { dash_speed, .. } if dash_speed > 10.0
+        ));
+
+        let summoner = enemy_spec(EnemyKind::RuneSummoner);
+        assert!(!EnemyKind::RuneSummoner.is_boss());
+        assert!(matches!(
+            summoner.attack,
+            EnemyAttackKind::WardVolley {
+                count: 2,
+                heal_ally_amount,
+                ..
+            } if heal_ally_amount > 0
+        ));
+
+        let archon = enemy_spec(EnemyKind::AstralArchon);
+        assert!(EnemyKind::AstralArchon.is_boss());
+        assert!(archon.is_flying);
+        assert!(matches!(
+            archon.attack,
+            EnemyAttackKind::BossVolley {
+                count_phase1: 4,
+                count_phase2: 6,
+                ..
+            }
+        ));
     }
 }

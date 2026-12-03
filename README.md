@@ -2,8 +2,8 @@
 
 Eine eigenständige Rust-Adaption im Geiste von *Heretic* und *Hexen* – umgesetzt mit **Bevy 0.20**, modularen `RON`-Räumen und einem jederzeit umschaltbaren **Dual-Visual-Modus** (*2.5D-Sprites* ↔ *Low-Poly-3D*).
 
-> **Aktueller Stand: v0.10.0 – Adaptives Audio, Game Feel & Dark-Fantasy-Pixel-Art**
-> Adaptives **Musik- & Ambience-System** (4 synchronisierte Ebenen: *Sanktuarium*, *Kampf*, *Boss* & *Overdrive* inkl. Sidechain-Ducking), spürbares **Game Feel** (Echtzeit-Hit-Stop, Richtungs-Trefferanzeige am Bildschirmrand, Lande-Kameraimpuls, Overdrive-FOV-Kick & Barrierefreiheit „Kamera-Wucht: Reduziert“), überarbeitete **64×64-Texturen, 48×48-Requisiten mit selektiven Leuchtmasken & 96×96-Waffen-Viewmodels** sowie modularisiertes HUD/Visuals. Basierend auf Stufe 2 – Meilenstein R5 (*Connector-Stitching*, *Altar der Ewigkeit*, *Fluchstufen 1–5*, *3 Heldenklassen*, *Endlos-Modus*, *Tages-Seed*, *Alchemie-Schrein* & *21 Relikte*, [Modding-Leitfaden](docs/modding-and-assets.md)).
+> **Aktueller Stand: v0.11.0 – Roster 3.0, Runen-Synergien 2.0 & Welt-Ambience**
+> **Roster 3.0** (*Schatten-Assassine*, *Runen-Beschwörer* & 3. Endboss *Astral-Archon*) auf **7 Roguelite-Arenen** (neu: *Knochen-Ossuarium* & *Astral-Observatorium*), **Runen-Synergien 2.0** (4 kombinierbare Duo-Synergien mit Belohnungs-Vorschau & `Tab`-Run-Übersicht), **Bewegungs- & Welt-Ambience-SFX** (materialabhängige Schritte, räumliches Fackelknistern, Portal-Brummen & Torbogen-Durchgang), **adaptives Musiksystem**, **Dark-Fantasy-Pixel-Art mit Leuchtmasken** sowie **Connector-Stitching**, **Altar der Ewigkeit** (*Fluchstufen 1–5*), **3 Heldenklassen**, **Endlos-Modus** & **21 Relikten** ([Modding-Leitfaden](docs/modding-and-assets.md)).
 
 ## Voraussetzungen
 
@@ -16,7 +16,7 @@ Eine eigenständige Rust-Adaption im Geiste von *Heretic* und *Hexen* – umgese
 cargo run
 ```
 
-## Steuerung (Stufe 2 – R5)
+## Steuerung (v0.11.0)
 
 - `WASD` / Pfeiltasten: Bewegen
 - `Maus`: Umsehen
@@ -26,6 +26,7 @@ cargo run
 - `F`: *Quarz-Phiole* (Heilung)
 - `G`: *Aegis-Siegel* (temporärer Schild)
 - `C`: *Frost-Urne* (Flächen-Schaden & Verlangsamung)
+- `Tab`: Runen-, Synergie- & Status-Übersicht öffnen
 - `Leertaste`: Springen
 - `E`: Mit Portal interagieren (*Sanktuarium* ↔ *Katakomben* / *Glockenturm* → *Boss-Altar*)
 - `F2`: Grafikmodus live umschalten (*2.5D-Sprites* ↔ *Low-Poly-3D*)

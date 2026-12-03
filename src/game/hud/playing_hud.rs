@@ -5,6 +5,8 @@ use std::f32::consts::PI;
 use bevy::prelude::*;
 
 use crate::domain::combat::{ArtifactKind, ManaPoolKind};
+use crate::domain::modifiers::{duo_synergy_spec, DuoSynergyId};
+use crate::domain::persistence::ascension_spec;
 use crate::domain::progression::CampaignProgress;
 use crate::domain::roguelite::{ChamberMutator, RunState};
 use crate::game::combat::CombatTarget;
@@ -22,9 +24,10 @@ use super::{
     DamageFlashOverlay, GreenManaBarFill, GreenManaValueText, HealthBarFill, HealthValueText,
     HitFeedbackText, InteractionHintText, MinimapCompassText, MinimapSegmentBox,
     MinimapSegmentText, ModeBadgeText, OverdriveBarFill, OverdriveValueText, PlayingHudRoot,
-    RoomTitleText, SealCounterText, StitchedMinimapRoot, UiFonts, WeaponSlotBox, WeaponSlotText,
-    BLUE_MANA_FILL, BORDER_HIGHLIGHT, BORDER_MUTED, BTN_BORDER, CARD_SELECTED_BG, GREEN_MANA_FILL,
-    HP_FILL, OVERDRIVE_FILL, TEXT_GOLD, TEXT_MUTED, TEXT_PARCHMENT,
+    RoomTitleText, RunInspectOverlayRoot, RunInspectRelicsText, RunInspectStatsText,
+    RunInspectSynergiesText, SealCounterText, StitchedMinimapRoot, UiFonts, WeaponSlotBox,
+    WeaponSlotText, BLUE_MANA_FILL, BORDER_HIGHLIGHT, BORDER_MUTED, BTN_BORDER, CARD_SELECTED_BG,
+    GREEN_MANA_FILL, HP_FILL, OVERDRIVE_FILL, TEXT_GOLD, TEXT_MUTED, TEXT_PARCHMENT,
 };
 
 fn format_room_header(active_room: Option<&ActiveRoom>, run_state: &RunState) -> String {
@@ -576,11 +579,68 @@ pub(super) fn spawn_playing_hud(
             .with_children(|strip| {
                 strip.spawn((
                     Text::new(
-                        "WASD Bewegen · LMB Angriff · 1-3/Q/Rad Waffe · R Overdrive · F/G/C Artefakte · E Portal · F2 2.5D/3D · F11 Vollbild · Esc Pause",
+                        "WASD Bewegen · LMB Angriff · 1-3/Q/Rad Waffe · R Overdrive · F/G/C Artefakte · Tab Runen · E Portal · F2 2.5D/3D · Esc Pause",
                     ),
-                    fonts.regular(12.5),
+                    fonts.regular(12.0),
                     TextColor(TEXT_MUTED),
                 ));
+            });
+
+            // Centered [Tab] Run Inspect overlay (active relics, Duo-Synergies & multipliers)
+            root.spawn((
+                RunInspectOverlayRoot,
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(0.0),
+                    top: Val::Px(0.0),
+                    width: Val::Percent(100.0),
+                    height: Val::Percent(100.0),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+                Visibility::Hidden,
+            ))
+            .with_children(|center| {
+                center
+                    .spawn((
+                        Node {
+                            width: Val::Px(580.0),
+                            flex_direction: FlexDirection::Column,
+                            align_items: AlignItems::FlexStart,
+                            padding: UiRect::all(Val::Px(20.0)),
+                            row_gap: Val::Px(10.0),
+                            border: UiRect::all(Val::Px(2.0)),
+                            ..default()
+                        },
+                        BackgroundColor(Color::srgba(0.07, 0.05, 0.10, 0.94)),
+                        BorderColor::all(BORDER_HIGHLIGHT),
+                    ))
+                    .with_children(|panel| {
+                        panel.spawn((
+                            Text::new("RUNEN-, SYNERGIE- & STATUS-ÜBERSICHT [Tab]"),
+                            fonts.bold(19.0),
+                            TextColor(TEXT_GOLD),
+                        ));
+                        panel.spawn((
+                            RunInspectStatsText,
+                            Text::new(""),
+                            fonts.regular(13.5),
+                            TextColor(TEXT_PARCHMENT),
+                        ));
+                        panel.spawn((
+                            RunInspectSynergiesText,
+                            Text::new(""),
+                            fonts.regular(13.5),
+                            TextColor(TEXT_GOLD),
+                        ));
+                        panel.spawn((
+                            RunInspectRelicsText,
+                            Text::new(""),
+                            fonts.regular(13.0),
+                            TextColor(TEXT_MUTED),
+                        ));
+                    });
             });
         });
 }
@@ -1165,5 +1225,104 @@ pub(super) fn update_hud_minimap(
         } else {
             TEXT_PARCHMENT
         };
+    }
+}
+
+type RunInspectTextSet<'w, 's> = ParamSet<
+    'w,
+    's,
+    (
+        Query<'static, 'static, &'static mut Text, With<RunInspectStatsText>>,
+        Query<'static, 'static, &'static mut Text, With<RunInspectSynergiesText>>,
+        Query<'static, 'static, &'static mut Text, With<RunInspectRelicsText>>,
+    ),
+>;
+
+pub(super) fn update_run_inspect_overlay(
+    keyboard: Res<ButtonInput<KeyCode>>,
+    player_combat: Res<PlayerCombat>,
+    run_state: Res<RunStateRes>,
+    mut root_query: Query<&mut Visibility, With<RunInspectOverlayRoot>>,
+    mut texts: RunInspectTextSet<'_, '_>,
+) {
+    let show = keyboard.pressed(KeyCode::Tab);
+    for mut vis in &mut root_query {
+        *vis = if show {
+            Visibility::Visible
+        } else {
+            Visibility::Hidden
+        };
+    }
+    if !show {
+        return;
+    }
+
+    let c = &player_combat.0;
+    let m = &c.modifiers;
+    let total_dmg_pct = m.damage_multiplier() * c.meta_damage_mult * 100.0;
+    let asc_line = if run_state.0.active && run_state.0.ascension_level > 0 {
+        let asc = ascension_spec(run_state.0.ascension_level);
+        format!(" · Fluch {}: {}", asc.level, asc.title_de)
+    } else {
+        String::new()
+    };
+    let stats_line = format!(
+        "Klasse: {}{asc_line}\nSchaden: {total_dmg_pct:.0}% · Tempo: {:.0}% · Manakosten: {:.0}% · Overdrive-Gain: {:.0}% · Erlittener Schaden: {:.0}%",
+        c.class.display_name_de(),
+        (1.0 / m.cooldown_multiplier()) * 100.0,
+        m.mana_cost_multiplier() * 100.0,
+        m.overdrive_charge_multiplier() * c.meta_overdrive_mult * 100.0,
+        m.incoming_damage_multiplier() * 100.0,
+    );
+
+    let active_syn = m.active_duo_synergies();
+    let syn_line = if active_syn.is_empty() {
+        let hints: Vec<String> = DuoSynergyId::ALL
+            .iter()
+            .map(|&id| {
+                let s = duo_synergy_spec(id);
+                format!("- {}: {} ({})", s.name_de, s.requirement_de, s.bonus_de)
+            })
+            .collect();
+        format!(
+            "Aktive Duo-Synergien: Keine\nMögliche Paare:\n{}",
+            hints.join("\n")
+        )
+    } else {
+        let items: Vec<String> = active_syn
+            .iter()
+            .map(|&id| {
+                let s = duo_synergy_spec(id);
+                format!("+ {}: {}", s.name_de, s.bonus_de)
+            })
+            .collect();
+        format!(
+            "Aktive Duo-Synergien ({}):\n{}",
+            active_syn.len(),
+            items.join("\n")
+        )
+    };
+
+    let relics_line = if m.modifiers.is_empty() {
+        "Gesammelte Runen: Noch keine (Kämpfe in Roguelite-Kammern für Synergien)".to_string()
+    } else {
+        let names: Vec<&str> = m.modifiers.iter().map(|d| d.label_de.as_str()).collect();
+        format!("Gesammelte Runen ({}): {}", names.len(), names.join(", "))
+    };
+
+    for mut text in &mut texts.p0() {
+        if text.0 != stats_line {
+            text.0 = stats_line.clone();
+        }
+    }
+    for mut text in &mut texts.p1() {
+        if text.0 != syn_line {
+            text.0 = syn_line.clone();
+        }
+    }
+    for mut text in &mut texts.p2() {
+        if text.0 != relics_line {
+            text.0 = relics_line.clone();
+        }
     }
 }

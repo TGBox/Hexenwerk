@@ -6,6 +6,7 @@ use bevy::window::{CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindo
 
 use crate::domain::audio_synth::SfxId;
 use crate::domain::collision::CylinderCollider;
+use crate::domain::level::MaterialTag;
 use crate::game::audio::PlaySfx;
 use crate::game::combat::MuzzleFlashLight;
 use crate::game::level_loader::room_exists;
@@ -67,6 +68,8 @@ pub struct PlayerMotor {
     pub grounded: bool,
     /// Transient camera dip in meters triggered upon landing from a fall or jump.
     pub landing_dip: f32,
+    /// Accumulated grounded horizontal travel distance for procedural footstep SFX.
+    pub step_distance: f32,
     /// Upright cylinder collision parameters.
     pub collider: CylinderCollider,
 }
@@ -167,6 +170,7 @@ fn spawn_player(
                 pitch: 0.0,
                 grounded: true,
                 landing_dip: 0.0,
+                step_distance: 0.0,
                 collider: CylinderCollider::default(),
             },
             Transform::from_translation(spawn_pos).with_rotation(Quat::from_rotation_y(yaw)),
@@ -287,6 +291,7 @@ fn player_look_and_move(
     mut feedback: ResMut<CombatFeedbackState>,
     settings: Res<UserSettingsRes>,
     mut bob_state: ResMut<WeaponBobState>,
+    mut sfx: MessageWriter<PlaySfx>,
     mut player_query: PlayerTransformQuery<'_, '_>,
     mut camera_query: CameraTransformQuery<'_, '_>,
     mut vm3d_query: ViewmodelTransformQuery<'_, '_>,
@@ -376,8 +381,31 @@ fn player_look_and_move(
     if !was_grounded && step.grounded && impact_vy < -3.0 {
         motor.landing_dip = (impact_vy.abs() * 0.016).min(0.16);
         feedback.add_trauma(0.06 * shake_scale);
+        let land_sfx = footstep_sfx_for_material(
+            room.collision
+                .ground_material_at(step.position, motor.collider.radius),
+        );
+        sfx.write(PlaySfx::new(land_sfx).with_gain(0.85));
+        motor.step_distance = 0.0;
     }
     motor.landing_dip *= (1.0 - dt * 14.0).clamp(0.0, 1.0);
+
+    if step.grounded {
+        let step_dx = step.position[0] - pos[0];
+        let step_dz = step.position[2] - pos[2];
+        let moved = (step_dx * step_dx + step_dz * step_dz).sqrt();
+        motor.step_distance += moved;
+        if motor.step_distance >= 2.35 {
+            motor.step_distance -= 2.35;
+            let foot_sfx = footstep_sfx_for_material(
+                room.collision
+                    .ground_material_at(step.position, motor.collider.radius),
+            );
+            sfx.write(PlaySfx::new(foot_sfx));
+        }
+    } else {
+        motor.step_distance = 0.0;
+    }
 
     // Update shared viewmodel bobbing and weapon attack animation for both 2D and 3D modes.
     let speed_ratio = if motor.grounded {
@@ -507,5 +535,17 @@ fn tick_portal_notice(time: Res<Time>, mut notice: ResMut<PortalNotice>) {
         if notice.remaining_secs == 0.0 {
             notice.text = None;
         }
+    }
+}
+
+const fn footstep_sfx_for_material(material: MaterialTag) -> SfxId {
+    match material {
+        MaterialTag::DarkWood => SfxId::FootstepWood,
+        MaterialTag::RuneStone => SfxId::FootstepRune,
+        MaterialTag::CathedralStone
+        | MaterialTag::CryptFloor
+        | MaterialTag::MossyBrick
+        | MaterialTag::BronzeTrim
+        | MaterialTag::Obsidian => SfxId::FootstepStone,
     }
 }
