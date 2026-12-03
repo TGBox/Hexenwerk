@@ -828,7 +828,14 @@ mod tests {
     #[test]
     fn hud_plugin_initializes_bundled_ui_fonts_before_initial_state_transition() {
         let mut app = App::new();
-        app.init_asset::<Font>().add_plugins(HudPlugin);
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+            bevy::state::app::StatesPlugin,
+        ))
+        .init_asset::<Font>()
+        .init_state::<AppState>()
+        .add_plugins(HudPlugin);
 
         let ui_fonts = app.world().resource::<UiFonts>();
         assert!(matches!(ui_fonts.regular, FontSource::List(_)));
