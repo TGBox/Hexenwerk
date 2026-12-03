@@ -317,5 +317,20 @@ fn meta_altar_upgrades_ascension_and_stitched_floor_work_in_headless_ecs() {
     assert_eq!(persisted.meta.vitality_rank, 1);
     assert_eq!(persisted.meta.max_unlocked_ascension, 1);
 
+    // Verify new Roster 3.0 arena loads cleanly via RoomTransitionRequest in headless ECS
+    app.world_mut().resource_mut::<RoomTransitionRequest>().0 =
+        Some("chamber_bone_ossuary".to_string());
+    app.world_mut()
+        .resource_mut::<NextState<AppState>>()
+        .set(AppState::Playing);
+    app.update();
+    app.update();
+    assert_eq!(
+        app.world()
+            .get_resource::<ActiveRoom>()
+            .map(|r| r.definition.id.as_str()),
+        Some("chamber_bone_ossuary")
+    );
+
     let _ = fs::remove_dir_all(temp_dir);
 }

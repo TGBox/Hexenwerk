@@ -13,8 +13,11 @@ pub(super) const fn enemy_sprite_pixels(kind: EnemyKind) -> (u32, u32) {
         EnemyKind::GargoyleWisp => (44, 44),
         EnemyKind::IronGolem => (36, 54),
         EnemyKind::PlagueAlchemist => (30, 52),
+        EnemyKind::ShadowAssassin => (28, 52),
+        EnemyKind::RuneSummoner => (30, 56),
         EnemyKind::SanctuaryBoss => (42, 60),
         EnemyKind::ArchAlchemist => (42, 60),
+        EnemyKind::AstralArchon => (42, 60),
     }
 }
 
@@ -27,8 +30,11 @@ pub(super) fn generate_enemy_sprite(kind: EnemyKind) -> (Image, Image) {
         EnemyKind::GargoyleWisp => draw_gargoyle_wisp(&mut c),
         EnemyKind::IronGolem => draw_iron_golem(&mut c),
         EnemyKind::PlagueAlchemist => draw_plague_alchemist(&mut c),
+        EnemyKind::ShadowAssassin => draw_shadow_assassin(&mut c),
+        EnemyKind::RuneSummoner => draw_rune_summoner(&mut c),
         EnemyKind::SanctuaryBoss => draw_sanctuary_boss(&mut c),
         EnemyKind::ArchAlchemist => draw_arch_alchemist(&mut c),
+        EnemyKind::AstralArchon => draw_astral_archon(&mut c),
     }
     c.into_images()
 }
@@ -400,6 +406,103 @@ fn draw_arch_alchemist(c: &mut Canvas) {
     }
     c.weather(89, 0.30, 0.38);
     c.outline([4, 8, 5]);
+}
+
+/// Agile hooded shadow assassin with twin crescent daggers and piercing violet eyes.
+fn draw_shadow_assassin(c: &mut Canvas) {
+    let cloak = [18, 16, 26];
+    let cloak_hi = [34, 30, 46];
+    let steel = [118, 126, 146];
+    let scarf = [68, 22, 42];
+
+    c.poly(
+        &[(8.0, 15.0), (20.0, 15.0), (24.0, 47.0), (4.0, 47.0)],
+        cloak,
+    );
+    c.poly(
+        &[(11.0, 16.0), (17.0, 16.0), (18.0, 44.0), (10.0, 44.0)],
+        cloak_hi,
+    );
+    // Tucked arms & curved daggers
+    c.line((8.0, 18.0), (3.0, 32.0), 2.5, 2.0, cloak);
+    c.line((20.0, 18.0), (25.0, 32.0), 2.5, 2.0, cloak);
+    c.line((3.0, 32.0), (1.0, 44.0), 2.0, 1.0, steel);
+    c.line((25.0, 32.0), (27.0, 44.0), 2.0, 1.0, steel);
+    // Hood & scarf
+    c.ellipse(14.0, 10.5, 5.8, 6.2, cloak);
+    c.rect(9, 13, 19, 17, scarf);
+    c.ellipse(14.0, 11.0, 3.6, 3.8, [4, 2, 6]);
+    c.glow(12, 11, [208, 118, 255]);
+    c.glow(16, 11, [208, 118, 255]);
+    c.weather(101, 0.28, 0.38);
+    c.outline([6, 4, 10]);
+}
+
+/// Arcane rune summoner wearing vaulted indigo mantle, horned crown, and glowing focus sigil.
+fn draw_rune_summoner(c: &mut Canvas) {
+    let robe = [24, 24, 48];
+    let robe_hi = [44, 44, 82];
+    let bronze = [126, 98, 46];
+    let void = [6, 6, 14];
+
+    c.poly(
+        &[(8.0, 16.0), (22.0, 16.0), (26.0, 52.0), (4.0, 52.0)],
+        robe,
+    );
+    c.poly(
+        &[(12.0, 18.0), (18.0, 18.0), (19.0, 50.0), (11.0, 50.0)],
+        robe_hi,
+    );
+    c.line((8.5, 19.0), (4.0, 38.0), 3.0, 2.5, robe);
+    c.line((21.5, 19.0), (26.0, 38.0), 3.0, 2.5, robe);
+    // Shoulder bronze mantle & chest rune
+    c.rect(7, 15, 23, 19, bronze);
+    c.glow_ellipse(15.0, 29.0, 2.2, 2.2, [95, 195, 255]);
+    // Hood + tall rune horns
+    c.ellipse(15.0, 10.5, 6.0, 6.5, robe);
+    c.line((10.0, 8.0), (6.0, 2.0), 2.2, 1.0, bronze);
+    c.line((20.0, 8.0), (24.0, 2.0), 2.2, 1.0, bronze);
+    c.ellipse(15.0, 11.5, 3.8, 4.0, void);
+    c.glow(13, 11, [120, 225, 255]);
+    c.glow(17, 11, [120, 225, 255]);
+    c.weather(113, 0.30, 0.40);
+    c.outline([5, 6, 14]);
+}
+
+/// Astral Archon: levitating celestial sovereign in deep indigo plates with cyan halo and three star eyes.
+fn draw_astral_archon(c: &mut Canvas) {
+    let armor = [22, 24, 46];
+    let armor_hi = [46, 52, 92];
+    let bronze = [132, 108, 54];
+    let void = [6, 6, 16];
+
+    // Draped celestial robe & flared wing fins
+    c.poly(
+        &[(12.0, 18.0), (30.0, 18.0), (35.0, 56.0), (7.0, 56.0)],
+        armor,
+    );
+    c.poly(
+        &[(17.0, 20.0), (25.0, 20.0), (27.0, 54.0), (15.0, 54.0)],
+        armor_hi,
+    );
+    // Swept astral wing blades
+    c.poly(&[(12.0, 20.0), (2.0, 10.0), (6.0, 32.0)], armor_hi);
+    c.poly(&[(30.0, 20.0), (40.0, 10.0), (36.0, 32.0)], armor_hi);
+    c.line((11.0, 21.0), (3.0, 12.0), 1.5, 1.0, bronze);
+    c.line((31.0, 21.0), (39.0, 12.0), 1.5, 1.0, bronze);
+    // Star core in torso
+    c.ellipse(21.0, 30.0, 5.5, 5.5, void);
+    c.glow_ellipse(21.0, 30.0, 2.3, 2.3, [120, 225, 255]);
+    // Crowned astral helm
+    c.ellipse(21.0, 11.5, 6.5, 7.5, armor_hi);
+    c.line((15.0, 7.0), (11.0, 1.0), 2.5, 1.0, bronze);
+    c.line((27.0, 7.0), (31.0, 1.0), 2.5, 1.0, bronze);
+    c.ellipse(21.0, 12.5, 4.2, 4.5, void);
+    for (ex, ey) in [(19, 12), (23, 12), (21, 9)] {
+        c.glow(ex, ey, [155, 240, 255]);
+    }
+    c.weather(131, 0.28, 0.36);
+    c.outline([5, 6, 14]);
 }
 
 #[cfg(test)]

@@ -27,6 +27,7 @@ use menus::{
 use playing_hud::{
     spawn_playing_hud, update_hud_combat_vitals, update_hud_minimap,
     update_hud_progression_and_boss, update_hud_prompts_and_viewmodel, update_hud_weapon_slots,
+    update_run_inspect_overlay,
 };
 use roguelite_ui::{
     rebuild_meta_altar_on_change, rebuild_run_reward_on_shrine, spawn_meta_altar_menu,
@@ -183,6 +184,7 @@ impl Plugin for HudPlugin {
                     update_hud_weapon_slots.run_if(in_state(AppState::Playing)),
                     update_hud_progression_and_boss.run_if(in_state(AppState::Playing)),
                     update_hud_minimap.run_if(in_state(AppState::Playing)),
+                    update_run_inspect_overlay.run_if(in_state(AppState::Playing)),
                 ),
             );
     }
@@ -229,6 +231,18 @@ pub(super) struct MinimapSegmentBox(pub(super) usize);
 
 #[derive(Component, Clone, Copy)]
 pub(super) struct MinimapSegmentText(pub(super) usize);
+
+#[derive(Component)]
+pub(super) struct RunInspectOverlayRoot;
+
+#[derive(Component)]
+pub(super) struct RunInspectStatsText;
+
+#[derive(Component)]
+pub(super) struct RunInspectSynergiesText;
+
+#[derive(Component)]
+pub(super) struct RunInspectRelicsText;
 
 #[derive(Component)]
 pub(super) struct RoomTitleText;
@@ -426,6 +440,8 @@ pub(super) fn room_display_name_de(room_id: &str) -> &'static str {
         "chamber_alchemist_vault" => "Alchemie-Gewölbe",
         "chamber_rune_library" => "Runen-Bibliothek",
         "chamber_crypt_bridge" => "Krypta-Brücke",
+        "chamber_bone_ossuary" => "Knochen-Ossuarium",
+        "chamber_astral_observatory" => "Astral-Observatorium",
         "boss_altar" => "Boss-Altar",
         _ => "Halle",
     }

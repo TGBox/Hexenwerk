@@ -1,6 +1,6 @@
 //! Deterministic kinematic FPS collision solver and raycaster.
 
-use crate::domain::level::RoomDefinition;
+use crate::domain::level::{MaterialTag, RoomDefinition};
 
 const EPSILON: f32 = 1e-4;
 const GROUND_PROBE_DIST: f32 = 0.03;
@@ -166,34 +166,64 @@ pub struct MoveResult {
 #[derive(Debug, Clone, Default)]
 pub struct CollisionWorld {
     solids: Vec<Aabb3>,
+    solid_materials: Vec<MaterialTag>,
 }
 
 impl CollisionWorld {
     /// Builds a `CollisionWorld` from all movement-blocking solids in a room.
     #[must_use]
     pub fn from_room(room: &RoomDefinition) -> Self {
-        let solids = room
-            .solids
-            .iter()
-            .filter(|s| s.blocks_movement)
-            .map(|s| Aabb3 {
-                min: s.min,
-                max: s.max,
-            })
-            .collect();
-        Self { solids }
+        let mut solids = Vec::new();
+        let mut solid_materials = Vec::new();
+        for solid in room.solids.iter().filter(|s| s.blocks_movement) {
+            solids.push(Aabb3 {
+                min: solid.min,
+                max: solid.max,
+            });
+            solid_materials.push(solid.material);
+        }
+        Self {
+            solids,
+            solid_materials,
+        }
     }
 
     /// Creates a `CollisionWorld` directly from a slice of AABBs (useful in tests).
     #[must_use]
     pub fn from_aabbs(solids: Vec<Aabb3>) -> Self {
-        Self { solids }
+        let solid_materials = vec![MaterialTag::CryptFloor; solids.len()];
+        Self {
+            solids,
+            solid_materials,
+        }
     }
 
     /// Returns all active blocking AABBs.
     #[must_use]
     pub fn solids(&self) -> &[Aabb3] {
         &self.solids
+    }
+
+    /// Returns the architectural material directly beneath `feet_pos`, falling back to `CryptFloor`.
+    #[must_use]
+    pub fn ground_material_at(&self, feet_pos: [f32; 3], radius: f32) -> MaterialTag {
+        let mut best: Option<(f32, MaterialTag)> = None;
+        for (idx, aabb) in self.solids.iter().enumerate() {
+            if !aabb.overlaps_circle_xz(feet_pos[0], feet_pos[2], radius) {
+                continue;
+            }
+            if aabb.max[1] >= feet_pos[1] - 0.15 && aabb.max[1] <= feet_pos[1] + 0.08 {
+                let mat = self
+                    .solid_materials
+                    .get(idx)
+                    .copied()
+                    .unwrap_or(MaterialTag::CryptFloor);
+                if best.is_none_or(|(best_y, _)| aabb.max[1] > best_y) {
+                    best = Some((aabb.max[1], mat));
+                }
+            }
+        }
+        best.map_or(MaterialTag::CryptFloor, |(_, mat)| mat)
     }
 
     /// Advances a cylinder collider with wall sliding, automatic stair step-up, and vertical collision.
@@ -524,5 +554,59 @@ mod tests {
         let world = basic_world();
         assert!(world.sphere_overlaps_solid([0.0, 1.0, -2.9], 0.25));
         assert!(!world.sphere_overlaps_solid([0.0, 1.5, 0.0], 0.25));
+    }
+
+    #[test]
+    fn ground_material_at_distinguishes_surface_tags() {
+        use crate::domain::level::SolidBlock;
+        let room = RoomDefinition {
+            id: "mat_test".to_string(),
+            title_de: "Mat".to_string(),
+            ambient_color: [0.2, 0.2, 0.2],
+            ambient_brightness: 100.0,
+            fog_color: [0.05, 0.05, 0.05],
+            fog_density: 0.02,
+            player_spawn: [0.0, 0.0, 0.0],
+            player_yaw_deg: 0.0,
+            solids: vec![
+                SolidBlock {
+                    min: [-10.0, -0.5, -10.0],
+                    max: [10.0, 0.0, 10.0],
+                    material: MaterialTag::CryptFloor,
+                    blocks_movement: true,
+                },
+                SolidBlock {
+                    min: [2.0, 0.0, -2.0],
+                    max: [5.0, 0.3, 2.0],
+                    material: MaterialTag::DarkWood,
+                    blocks_movement: true,
+                },
+                SolidBlock {
+                    min: [-5.0, 0.0, -2.0],
+                    max: [-2.0, 0.3, 2.0],
+                    material: MaterialTag::RuneStone,
+                    blocks_movement: true,
+                },
+            ],
+            lights: vec![],
+            props: vec![],
+            enemies: vec![],
+            seal_reward: None,
+            portals: vec![],
+            connectors: vec![],
+        };
+        let world = CollisionWorld::from_room(&room);
+        assert_eq!(
+            world.ground_material_at([0.0, 0.0, 0.0], 0.4),
+            MaterialTag::CryptFloor
+        );
+        assert_eq!(
+            world.ground_material_at([3.5, 0.3, 0.0], 0.4),
+            MaterialTag::DarkWood
+        );
+        assert_eq!(
+            world.ground_material_at([-3.5, 0.3, 0.0], 0.4),
+            MaterialTag::RuneStone
+        );
     }
 }

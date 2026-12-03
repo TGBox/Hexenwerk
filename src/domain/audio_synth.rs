@@ -52,6 +52,24 @@ pub enum SfxId {
     ArchAlchemistWindup,
     ArchAlchemistLurk,
     ArchAlchemistDeath,
+    ShadowAssassinAlert,
+    ShadowAssassinWindup,
+    ShadowAssassinLurk,
+    ShadowAssassinDeath,
+    RuneSummonerAlert,
+    RuneSummonerWindup,
+    RuneSummonerLurk,
+    RuneSummonerDeath,
+    AstralArchonAlert,
+    AstralArchonWindup,
+    AstralArchonLurk,
+    AstralArchonDeath,
+    FootstepStone,
+    FootstepWood,
+    FootstepRune,
+    TorchCrackle,
+    PortalHum,
+    ArchwayWhoosh,
 }
 
 /// Creature vocalization moments shared by every enemy archetype.
@@ -69,7 +87,7 @@ pub enum EnemyCue {
 
 impl SfxId {
     /// Complete ordered list of every synthesized gameplay and UI sound effect.
-    pub const ALL: [Self; 42] = [
+    pub const ALL: [Self; 60] = [
         Self::MeleeSwing,
         Self::SpellCastBlue,
         Self::SpellCastGreen,
@@ -112,6 +130,24 @@ impl SfxId {
         Self::ArchAlchemistWindup,
         Self::ArchAlchemistLurk,
         Self::ArchAlchemistDeath,
+        Self::ShadowAssassinAlert,
+        Self::ShadowAssassinWindup,
+        Self::ShadowAssassinLurk,
+        Self::ShadowAssassinDeath,
+        Self::RuneSummonerAlert,
+        Self::RuneSummonerWindup,
+        Self::RuneSummonerLurk,
+        Self::RuneSummonerDeath,
+        Self::AstralArchonAlert,
+        Self::AstralArchonWindup,
+        Self::AstralArchonLurk,
+        Self::AstralArchonDeath,
+        Self::FootstepStone,
+        Self::FootstepWood,
+        Self::FootstepRune,
+        Self::TorchCrackle,
+        Self::PortalHum,
+        Self::ArchwayWhoosh,
     ];
 
     /// Maps an enemy archetype and vocalization moment to its creature sound.
@@ -134,6 +170,14 @@ impl SfxId {
             (EnemyKind::PlagueAlchemist, EnemyCue::Windup) => Self::AlchemistWindup,
             (EnemyKind::PlagueAlchemist, EnemyCue::Lurk) => Self::AlchemistLurk,
             (EnemyKind::PlagueAlchemist, EnemyCue::Death) => Self::AlchemistDeath,
+            (EnemyKind::ShadowAssassin, EnemyCue::Alert) => Self::ShadowAssassinAlert,
+            (EnemyKind::ShadowAssassin, EnemyCue::Windup) => Self::ShadowAssassinWindup,
+            (EnemyKind::ShadowAssassin, EnemyCue::Lurk) => Self::ShadowAssassinLurk,
+            (EnemyKind::ShadowAssassin, EnemyCue::Death) => Self::ShadowAssassinDeath,
+            (EnemyKind::RuneSummoner, EnemyCue::Alert) => Self::RuneSummonerAlert,
+            (EnemyKind::RuneSummoner, EnemyCue::Windup) => Self::RuneSummonerWindup,
+            (EnemyKind::RuneSummoner, EnemyCue::Lurk) => Self::RuneSummonerLurk,
+            (EnemyKind::RuneSummoner, EnemyCue::Death) => Self::RuneSummonerDeath,
             (EnemyKind::SanctuaryBoss, EnemyCue::Alert) => Self::BossAlert,
             (EnemyKind::SanctuaryBoss, EnemyCue::Windup) => Self::BossWindup,
             (EnemyKind::SanctuaryBoss, EnemyCue::Lurk) => Self::BossLurk,
@@ -142,6 +186,10 @@ impl SfxId {
             (EnemyKind::ArchAlchemist, EnemyCue::Windup) => Self::ArchAlchemistWindup,
             (EnemyKind::ArchAlchemist, EnemyCue::Lurk) => Self::ArchAlchemistLurk,
             (EnemyKind::ArchAlchemist, EnemyCue::Death) => Self::ArchAlchemistDeath,
+            (EnemyKind::AstralArchon, EnemyCue::Alert) => Self::AstralArchonAlert,
+            (EnemyKind::AstralArchon, EnemyCue::Windup) => Self::AstralArchonWindup,
+            (EnemyKind::AstralArchon, EnemyCue::Lurk) => Self::AstralArchonLurk,
+            (EnemyKind::AstralArchon, EnemyCue::Death) => Self::AstralArchonDeath,
         }
     }
 
@@ -174,6 +222,18 @@ impl SfxId {
                 | Self::ArchAlchemistWindup
                 | Self::ArchAlchemistLurk
                 | Self::ArchAlchemistDeath
+                | Self::ShadowAssassinAlert
+                | Self::ShadowAssassinWindup
+                | Self::ShadowAssassinLurk
+                | Self::ShadowAssassinDeath
+                | Self::RuneSummonerAlert
+                | Self::RuneSummonerWindup
+                | Self::RuneSummonerLurk
+                | Self::RuneSummonerDeath
+                | Self::AstralArchonAlert
+                | Self::AstralArchonWindup
+                | Self::AstralArchonLurk
+                | Self::AstralArchonDeath
         )
     }
 
@@ -223,6 +283,24 @@ impl SfxId {
             Self::ArchAlchemistWindup => "arch_alchemist_windup",
             Self::ArchAlchemistLurk => "arch_alchemist_lurk",
             Self::ArchAlchemistDeath => "arch_alchemist_death",
+            Self::ShadowAssassinAlert => "shadow_assassin_alert",
+            Self::ShadowAssassinWindup => "shadow_assassin_windup",
+            Self::ShadowAssassinLurk => "shadow_assassin_lurk",
+            Self::ShadowAssassinDeath => "shadow_assassin_death",
+            Self::RuneSummonerAlert => "rune_summoner_alert",
+            Self::RuneSummonerWindup => "rune_summoner_windup",
+            Self::RuneSummonerLurk => "rune_summoner_lurk",
+            Self::RuneSummonerDeath => "rune_summoner_death",
+            Self::AstralArchonAlert => "astral_archon_alert",
+            Self::AstralArchonWindup => "astral_archon_windup",
+            Self::AstralArchonLurk => "astral_archon_lurk",
+            Self::AstralArchonDeath => "astral_archon_death",
+            Self::FootstepStone => "footstep_stone",
+            Self::FootstepWood => "footstep_wood",
+            Self::FootstepRune => "footstep_rune",
+            Self::TorchCrackle => "torch_crackle",
+            Self::PortalHum => "portal_hum",
+            Self::ArchwayWhoosh => "archway_whoosh",
         }
     }
 
@@ -230,6 +308,10 @@ impl SfxId {
     #[must_use]
     pub const fn base_gain(self) -> f32 {
         match self {
+            Self::TorchCrackle => 0.28,
+            Self::PortalHum => 0.30,
+            Self::FootstepStone | Self::FootstepWood | Self::FootstepRune => 0.34,
+            Self::ArchwayWhoosh => 0.48,
             Self::UiClick => 0.42,
             Self::HitConfirm | Self::ManaPickup => 0.56,
             Self::MeleeSwing | Self::SpellCastBlue | Self::SpellCastGreen => 0.62,
@@ -246,25 +328,37 @@ impl SfxId {
             | Self::GolemLurk
             | Self::BossLurk
             | Self::AlchemistLurk
-            | Self::ArchAlchemistLurk => 0.60,
+            | Self::ArchAlchemistLurk
+            | Self::ShadowAssassinLurk
+            | Self::RuneSummonerLurk
+            | Self::AstralArchonLurk => 0.60,
             Self::AcolyteWindup
             | Self::WispWindup
             | Self::GolemWindup
             | Self::BossWindup
             | Self::AlchemistWindup
-            | Self::ArchAlchemistWindup => 0.74,
+            | Self::ArchAlchemistWindup
+            | Self::ShadowAssassinWindup
+            | Self::RuneSummonerWindup
+            | Self::AstralArchonWindup => 0.74,
             Self::AcolyteAlert
             | Self::WispAlert
             | Self::GolemAlert
             | Self::BossAlert
             | Self::AlchemistAlert
             | Self::ArchAlchemistAlert
+            | Self::ShadowAssassinAlert
+            | Self::RuneSummonerAlert
+            | Self::AstralArchonAlert
             | Self::AcolyteDeath
             | Self::WispDeath
             | Self::GolemDeath
             | Self::BossDeath
             | Self::AlchemistDeath
-            | Self::ArchAlchemistDeath => 0.88,
+            | Self::ArchAlchemistDeath
+            | Self::ShadowAssassinDeath
+            | Self::RuneSummonerDeath
+            | Self::AstralArchonDeath => 0.88,
         }
     }
 
@@ -740,6 +834,62 @@ fn synthesize_creature(id: SfxId) -> Vec<f32> {
             &synthesize_metal_crash(2.05, 181),
             0.6,
         ),
+        SfxId::ShadowAssassinAlert => mix_into(
+            synthesize_whisper(0.65, 16.0, &[1_200.0, 2_100.0], 191),
+            &synthesize_sweep(0.45, 920.0, 310.0, 0.35, 0.25),
+            0.55,
+        ),
+        SfxId::ShadowAssassinWindup => mix_into(
+            synthesize_sweep(0.32, 420.0, 1_150.0, 0.45, 0.30),
+            &synthesize_crackle(0.32, true, 193),
+            0.35,
+        ),
+        SfxId::ShadowAssassinLurk => synthesize_whisper(0.80, 10.0, &[1_050.0, 1_800.0], 197),
+        SfxId::ShadowAssassinDeath => mix_into(
+            synthesize_wail(0.85, 680.0, 180.0, 199),
+            &synthesize_whisper(0.85, 14.0, &[740.0, 1_400.0], 211),
+            0.45,
+        ),
+        SfxId::RuneSummonerAlert => mix_into(
+            synthesize_drone(1.10, 118.0, 223),
+            &synthesize_arpeggio(&[293.66, 369.99, 440.0], 0.14, 0.15),
+            0.55,
+        ),
+        SfxId::RuneSummonerWindup => mix_into(
+            synthesize_sweep(0.44, 240.0, 680.0, 0.30, 0.15),
+            &synthesize_drone(0.44, 150.0, 227),
+            0.50,
+        ),
+        SfxId::RuneSummonerLurk => mix_into(
+            synthesize_drone(1.15, 102.0, 229),
+            &synthesize_whisper(1.15, 6.0, &[660.0, 1_120.0], 233),
+            0.45,
+        ),
+        SfxId::RuneSummonerDeath => mix_into(
+            synthesize_wail(1.25, 480.0, 110.0, 239),
+            &synthesize_crackle(1.25, false, 241),
+            0.45,
+        ),
+        SfxId::AstralArchonAlert => mix_into(
+            synthesize_drone(1.75, 74.0, 251),
+            &synthesize_arpeggio(&[220.0, 329.63, 493.88, 659.25], 0.18, 0.20),
+            0.60,
+        ),
+        SfxId::AstralArchonWindup => mix_into(
+            synthesize_sweep(0.48, 280.0, 960.0, 0.40, 0.20),
+            &synthesize_crackle(0.48, true, 257),
+            0.45,
+        ),
+        SfxId::AstralArchonLurk => mix_into(
+            synthesize_drone(1.40, 82.0, 263),
+            &synthesize_whisper(1.40, 5.0, &[540.0, 980.0], 269),
+            0.50,
+        ),
+        SfxId::AstralArchonDeath => mix_into(
+            synthesize_wail(2.10, 520.0, 64.0, 271),
+            &synthesize_metal_crash(2.10, 277),
+            0.55,
+        ),
         _ => Vec::new(),
     }
 }
@@ -790,6 +940,16 @@ pub fn synthesize_sfx_samples(id: SfxId) -> Vec<f32> {
             synthesize_arpeggio(&[261.63, 329.63, 392.0, 523.25, 659.25, 783.99], 0.12, 0.25)
         }
         SfxId::UiClick => synthesize_sweep(0.055, 760.0, 520.0, 0.15, 0.05),
+        SfxId::FootstepStone => synthesize_sweep(0.11, 145.0, 62.0, 0.22, 0.55),
+        SfxId::FootstepWood => synthesize_sweep(0.12, 210.0, 88.0, 0.15, 0.35),
+        SfxId::FootstepRune => mix_into(
+            synthesize_sweep(0.14, 175.0, 72.0, 0.18, 0.40),
+            &synthesize_arpeggio(&[523.25, 659.25], 0.045, 0.08),
+            0.25,
+        ),
+        SfxId::TorchCrackle => synthesize_crackle(0.18, false, 307),
+        SfxId::PortalHum => synthesize_drone(0.44, 112.0, 311),
+        SfxId::ArchwayWhoosh => synthesize_whisper(0.36, 9.0, &[340.0, 720.0], 313),
         creature => synthesize_creature(creature),
     };
 

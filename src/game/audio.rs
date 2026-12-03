@@ -12,6 +12,7 @@ use bevy::prelude::*;
 use crate::domain::audio_synth::{synthesize_sfx_wav, SfxId};
 use crate::domain::music_synth::{synthesize_music_wav, MusicTrackId};
 use crate::game::combat::CombatTarget;
+use crate::game::player::PlayerMotor;
 use crate::game::state::{
     ActiveRoom, AppState, BossHudState, PlayerCombat, StartupPhase, UserSettingsRes,
 };
@@ -27,7 +28,14 @@ impl Plugin for AudioPlugin {
                 Startup,
                 (init_sfx_registry, init_music_registry).in_set(StartupPhase::Registry),
             )
-            .add_systems(Update, (dispatch_sfx_messages, update_adaptive_music));
+            .add_systems(
+                Update,
+                (
+                    dispatch_sfx_messages,
+                    update_adaptive_music,
+                    update_world_ambience.run_if(in_state(AppState::Playing)),
+                ),
+            );
     }
 }
 
@@ -318,5 +326,86 @@ fn update_adaptive_music(
         let vol = (music_gain * id.base_gain() * mix.weights[id.index()] * mix.duck_factor)
             .clamp(0.0, 1.0);
         sink.set_volume(Volume::Linear(vol));
+    }
+}
+
+#[derive(Default)]
+struct AmbienceState {
+    torch_timer: f32,
+    portal_timer: f32,
+    last_room_id: String,
+    last_segment: Option<usize>,
+}
+
+fn update_world_ambience(
+    time: Res<Time>,
+    active_room: Option<Res<ActiveRoom>>,
+    player_query: Query<&Transform, With<PlayerMotor>>,
+    mut state: Local<AmbienceState>,
+    mut sfx: MessageWriter<PlaySfx>,
+) {
+    let Some(room) = active_room else {
+        return;
+    };
+    let Ok(player_tf) = player_query.single() else {
+        return;
+    };
+    let p_pos = player_tf.translation;
+    let dt = time.delta_secs().min(0.05);
+
+    if state.last_room_id != room.definition.id {
+        state.last_room_id = room.definition.id.clone();
+        state.last_segment = None;
+    }
+
+    if room.floor_segments.len() > 1 {
+        if let Some(seg) = room
+            .floor_segments
+            .iter()
+            .find(|s| s.contains_xz(p_pos.x, p_pos.z))
+        {
+            if let Some(prev_seg) = state.last_segment {
+                if prev_seg != seg.index {
+                    sfx.write(PlaySfx::new(SfxId::ArchwayWhoosh));
+                }
+            }
+            state.last_segment = Some(seg.index);
+        }
+    }
+
+    state.torch_timer -= dt;
+    if state.torch_timer <= 0.0 {
+        state.torch_timer = 1.9;
+        let nearest_torch = room
+            .definition
+            .lights
+            .iter()
+            .map(|l| Vec3::from_array(l.position))
+            .filter(|pos| pos.distance(p_pos) <= 11.0)
+            .min_by(|a, b| {
+                a.distance_squared(p_pos)
+                    .total_cmp(&b.distance_squared(p_pos))
+            });
+        if let Some(torch_pos) = nearest_torch {
+            sfx.write(PlaySfx::at(SfxId::TorchCrackle, torch_pos));
+        }
+    }
+
+    state.portal_timer -= dt;
+    if state.portal_timer <= 0.0 {
+        state.portal_timer = 3.1;
+        let nearest_portal = room
+            .definition
+            .portals
+            .iter()
+            .map(|p| Vec3::from_array(p.position))
+            .filter(|pos| pos.distance(p_pos) <= 10.0)
+            .min_by(|a, b| {
+                a.distance_squared(p_pos)
+                    .total_cmp(&b.distance_squared(p_pos))
+            });
+        if let Some(portal_pos) = nearest_portal {
+            sfx.write(PlaySfx::at(SfxId::PortalHum, portal_pos));
+        }
     }
 }

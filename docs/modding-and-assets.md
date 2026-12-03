@@ -38,8 +38,11 @@ Hexenwerk erzeugt alle Texturen, 2.5D-Sprites, Low-Poly-Materialien und Retro-So
   - `enemy_gargoyle_wisp.png` (`GargoyleWisp`)
   - `enemy_iron_golem.png` (`IronGolem`)
   - `enemy_plague_alchemist.png` (`PlagueAlchemist`)
+  - `enemy_shadow_assassin.png` (`ShadowAssassin`)
+  - `enemy_rune_summoner.png` (`RuneSummoner`)
   - `enemy_sanctuary_boss.png` (`SanctuaryBoss`)
   - `enemy_arch_alchemist.png` (`ArchAlchemist`)
+  - `enemy_astral_archon.png` (`AstralArchon`)
 
 > Sowohl für Requisiten (`<key>_emissive.png`) als auch für Gegner (`enemy_<key>_emissive.png`) werden optionale Leuchtmasken automatisch als `emissive_texture` gebunden.
 
@@ -59,9 +62,10 @@ Hexenwerk erzeugt alle Texturen, 2.5D-Sprites, Low-Poly-Materialien und Retro-So
 Für jedes `SfxId`-Ereignis prüft das Spiel zuerst `<key>.ogg` und anschließend `<key>.wav`:
 
 - Kampf & Treffer: `melee_swing`, `spell_cast_blue`, `spell_cast_green`, `hit_confirm`, `enemy_defeated`, `player_hurt`
+- Bewegung & Welt-Ambience: `footstep_stone`, `footstep_wood`, `footstep_rune`, `torch_crackle`, `portal_hum`, `archway_whoosh`
 - Overdrive & Artefakte: `overdrive_activate`, `artifact_heal`, `artifact_shield`, `artifact_frost_nova`
 - Kampagne, Boss & UI: `mana_pickup`, `wing_seal_unlock`, `wing_seal_pickup`, `portal_enter`, `boss_phase_two`, `boss_volley`, `victory_fanfare`, `ui_click`
-- Kreatur-Stimmen (`<kreatur>_<moment>`): `acolyte_{alert,windup,lurk,death}`, `wisp_{alert,windup,lurk,death}`, `golem_{alert,windup,lurk,death}`, `boss_{alert,windup,lurk,death}`, `alchemist_{alert,windup,lurk,death}`, `arch_alchemist_{alert,windup,lurk,death}`
+- Kreatur-Stimmen (`<kreatur>_<moment>`): `acolyte_{alert,windup,lurk,death}`, `wisp_{alert,windup,lurk,death}`, `golem_{alert,windup,lurk,death}`, `boss_{alert,windup,lurk,death}`, `alchemist_{alert,windup,lurk,death}`, `arch_alchemist_{alert,windup,lurk,death}`, `shadow_assassin_{alert,windup,lurk,death}`, `rune_summoner_{alert,windup,lurk,death}`, `astral_archon_{alert,windup,lurk,death}`
 
 ### Adaptive Musik-Overrides (`assets/overrides/music/<key>.{ogg,wav}`)
 
@@ -137,7 +141,8 @@ cargo test --test room_validation
 
 ## 3. Stufe 2 (Roguelite-Routenwahl, Schrein, Roster 2.0 & Synergien)
 
-- **Verzweigter 5-Kammern-Pool & Endlos-Abstieg (`src/domain/roguelite.rs`):** `RunBlueprint::generate_for_loop` mischt deterministisch aus `wing_catacombs`, `wing_belfry`, `chamber_alchemist_vault`, `chamber_rune_library` und `chamber_crypt_bridge`, bietet ab Kammer 2 jeweils 2 Pfade (`AppState::RunRoute`) mit unterschiedlichem Raum & Mutator und wählt per Seed zwischen *Sanktuarium-Wächter* und *Erz-Alchemist Vaelor* als Endboss. Nach einem Boss-Sieg erlaubt *Tiefer absteigen* den Übergang in Schleife 2+ (`RunState::descend_to_next_loop`) mit erhaltenen Runen sowie skalierenden Gegner-LP/Schaden.
+- **Verzweigter 7-Kammern-Pool & Endlos-Abstieg (`src/domain/roguelite.rs`):** `RunBlueprint::generate_for_loop` mischt deterministisch aus `wing_catacombs`, `wing_belfry`, `chamber_alchemist_vault`, `chamber_rune_library`, `chamber_crypt_bridge`, `chamber_bone_ossuary` und `chamber_astral_observatory`, bietet ab Kammer 2 jeweils 2 Pfade (`AppState::RunRoute`) mit unterschiedlichem Raum & Mutator und wählt per Seed zwischen *Sanktuarium-Wächter*, *Erz-Alchemist Vaelor* und *Astral-Archon* als Endboss. Nach einem Boss-Sieg erlaubt *Tiefer absteigen* den Übergang in Schleife 2+ (`RunState::descend_to_next_loop`) mit erhaltenen Runen sowie skalierenden Gegner-LP/Schaden.
+- **Runen-Synergien 2.0 (`src/domain/modifiers.rs` & `Tab`-Übersicht):** 4 automatische Duo-Synergien (*Splittersturm*, *Blutrausch*, *Arkane Salve*, *Alchemie-Aegis*) kombinieren komplementäre Relikte, werden auf Belohnungskarten vorab angezeigt und lassen sich im Lauf jederzeit per `Tab` einsehen.
 - **Alchemie-Schrein & klassenspezifische Runen:** Pro geräumter Kammer erlaubt der Schrein genau einmal *Blut-Altar* (`-20 LP -> +1 Artefakt & +35 Mana`) oder *Runen-Schmiede* (`-30 Blau-/Grün-Mana -> Neu würfeln`); 6 der 21 Relikte sind exklusiv für *Eisenpriester*, *Runenhexe* bzw. *Schattenjäger*.
 - **Kammer-Mutatoren (`ChamberMutator`):** Ab Kammer 2 können *Elite-Prüfung* (`+25 %` Gegner-LP, garantierte seltene+ Rune & Bonus-Artefakt), *Arkane Leylinie* (doppeltes Mana aus Kristallen, `+15 %` Gegnerschaden) oder *Blut-Finsternis* (`+30 %` Overdrive-Ladung, `+20 %` Gegnerschaden, dichterer roter Nebel) aktiv werden.
 - **Konnektor-Stitching (`src/domain/level.rs` & `src/game/level_loader.rs`):** Jeder `RoomConnector` besitzt Richtung (`CardinalDirection`), Position und lichte Öffnung (`width`, `height`). `RoomDefinition::stitch_chain` verknüpft 2–3 kompatible `RON`-Module live entlang `STITCH_WALL_GAP = 1.0`, schneidet Durchgangs-Torbögen in beide Grenzwände (`subtract_doorway_from_solid`), setzt Schwellen-/Sturzblöcke samt Portal-Fackel und liefert `StitchedFloor` inkl. `FloorSegmentInfo` für die HUD-Minimap.

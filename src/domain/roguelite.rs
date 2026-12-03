@@ -14,12 +14,14 @@ use crate::domain::persistence::{ascension_spec, MAX_ASCENSION_LEVEL};
 const DEFAULT_SEED_NONZERO: u64 = 0x9E37_79B9_7F4A_7C15;
 
 /// Authoritative Stage 2 Roguelite combat chamber pool `(room_id, localized_name_de)`.
-pub const ROGUELITE_CHAMBER_POOL: [(&str, &str); 5] = [
+pub const ROGUELITE_CHAMBER_POOL: [(&str, &str); 7] = [
     ("wing_catacombs", "Katakomben"),
     ("wing_belfry", "Glockenturm"),
     ("chamber_alchemist_vault", "Alchemie-Gewölbe"),
     ("chamber_rune_library", "Runen-Bibliothek"),
     ("chamber_crypt_bridge", "Krypta-Brücke"),
+    ("chamber_bone_ossuary", "Knochen-Ossuarium"),
+    ("chamber_astral_observatory", "Astral-Observatorium"),
 ];
 
 /// Environmental and combat mutator applied to a generated Roguelite chamber.
@@ -749,11 +751,7 @@ impl RunBlueprint {
             }
         }
 
-        let boss_kind = if rng.next_usize(2) == 0 {
-            EnemyKind::SanctuaryBoss
-        } else {
-            EnemyKind::ArchAlchemist
-        };
+        let boss_kind = EnemyKind::BOSSES[rng.next_usize(EnemyKind::BOSSES.len())];
         let loop_hp = 1.0 + 0.35 * ((depth - 1) as f32);
         let loop_dmg = 1.0 + 0.18 * ((depth - 1) as f32);
         let boss_title = if depth > 1 {
@@ -1229,15 +1227,15 @@ mod tests {
             "3-chamber branching run must use all 5 distinct arenas across paths"
         );
 
-        let bp_five = RunBlueprint::generate(7777, 5);
-        let five_rooms: std::collections::HashSet<&str> = bp_five.stages[0..5]
+        let bp_seven = RunBlueprint::generate(7777, 7);
+        let seven_rooms: std::collections::HashSet<&str> = bp_seven.stages[0..7]
             .iter()
             .map(|s| s.room_id.as_str())
             .collect();
         assert_eq!(
-            five_rooms.len(),
-            5,
-            "5-chamber run must cover all 5 authored arenas without repeats"
+            seven_rooms.len(),
+            7,
+            "7-chamber run must cover all 7 authored arenas without repeats"
         );
 
         let Some(last) = bp_a.stages.last() else {
@@ -1248,11 +1246,12 @@ mod tests {
         assert!(last.boss_override.is_some());
         assert!(bp_a.stages[2].enemy_hp_scale > bp_a.stages[0].enemy_hp_scale);
 
-        let bosses: std::collections::HashSet<EnemyKind> = (1..40_u64)
+        let bosses: std::collections::HashSet<EnemyKind> = (1..60_u64)
             .filter_map(|seed| RunBlueprint::generate(seed, 3).stages.last()?.boss_override)
             .collect();
         assert!(bosses.contains(&EnemyKind::SanctuaryBoss));
         assert!(bosses.contains(&EnemyKind::ArchAlchemist));
+        assert!(bosses.contains(&EnemyKind::AstralArchon));
     }
 
     #[test]

@@ -130,13 +130,20 @@ fn process_room_transition(
             fog_b *= 0.65;
             fog_density *= 1.35;
         }
-        if run_state.0.active
-            && run_state.0.is_final_stage()
-            && run_state.0.boss_kind() == EnemyKind::ArchAlchemist
-        {
-            fog_r *= 0.72;
-            fog_g = (fog_g + 0.06).min(1.0);
-            fog_b *= 0.78;
+        if run_state.0.active && run_state.0.is_final_stage() {
+            match run_state.0.boss_kind() {
+                EnemyKind::ArchAlchemist => {
+                    fog_r *= 0.72;
+                    fog_g = (fog_g + 0.06).min(1.0);
+                    fog_b *= 0.78;
+                }
+                EnemyKind::AstralArchon => {
+                    fog_r *= 0.65;
+                    fog_g = (fog_g + 0.04).min(1.0);
+                    fog_b = (fog_b + 0.10).min(1.0);
+                }
+                _ => {}
+            }
         }
         fog.color = Color::srgb(fog_r, fog_g, fog_b);
         fog.falloff = FogFalloff::Exponential {
@@ -254,15 +261,24 @@ fn spawn_room_contents(
     }
     *boss_hud = BossHudState::default();
 
-    ambient.color = if run_state.active
-        && run_state.is_final_stage()
-        && run_state.boss_kind() == EnemyKind::ArchAlchemist
-    {
-        Color::srgb(
-            definition.ambient_color[0] * 0.75,
-            (definition.ambient_color[1] + 0.10).min(1.0),
-            definition.ambient_color[2] * 0.85,
-        )
+    ambient.color = if run_state.active && run_state.is_final_stage() {
+        match run_state.boss_kind() {
+            EnemyKind::ArchAlchemist => Color::srgb(
+                definition.ambient_color[0] * 0.75,
+                (definition.ambient_color[1] + 0.10).min(1.0),
+                definition.ambient_color[2] * 0.85,
+            ),
+            EnemyKind::AstralArchon => Color::srgb(
+                definition.ambient_color[0] * 0.72,
+                (definition.ambient_color[1] + 0.05).min(1.0),
+                (definition.ambient_color[2] + 0.14).min(1.0),
+            ),
+            _ => Color::srgb(
+                definition.ambient_color[0],
+                definition.ambient_color[1],
+                definition.ambient_color[2],
+            ),
+        }
     } else {
         Color::srgb(
             definition.ambient_color[0],

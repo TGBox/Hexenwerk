@@ -1,0 +1,85 @@
+(
+    id: "chamber_astral_observatory",
+    title_de: "Astral-Observatorium",
+    ambient_color: (0.18, 0.20, 0.38),
+    ambient_brightness: 132.0,
+    fog_color: (0.03, 0.04, 0.10),
+    fog_density: 0.022,
+    player_spawn: (0.0, 0.0, 9.5),
+    player_yaw_deg: 0.0,
+    solids: [
+        // Main obsidian star-floor
+        (min: (-12.0, -0.5, -12.0), max: (12.0, 0.0, 12.0), material: Obsidian, blocks_movement: true),
+        // High celestial dome ceiling and bronze horizon ribs
+        (min: (-12.5, 11.5, -12.5), max: (12.5, 12.1, 12.5), material: Obsidian, blocks_movement: true),
+        (min: (-12.0, 10.6, -2.5), max: (12.0, 11.5, -1.5), material: BronzeTrim, blocks_movement: true),
+
+        // Perimeter walls
+        (min: (-12.5, 0.0, -12.5), max: (12.5, 11.5, -12.0), material: CathedralStone, blocks_movement: true),
+        (min: (-12.5, 0.0, 12.0), max: (12.5, 11.5, 12.5), material: CathedralStone, blocks_movement: true),
+        (min: (-12.5, 0.0, -12.0), max: (-12.0, 11.5, 12.0), material: CathedralStone, blocks_movement: true),
+        (min: (12.0, 0.0, -12.0), max: (12.5, 11.5, 12.0), material: CathedralStone, blocks_movement: true),
+
+        // Raised wooden astrolabe ring deck (0.35 m single step)
+        (min: (-4.2, 0.0, 2.0), max: (4.2, 0.35, 6.2), material: DarkWood, blocks_movement: true),
+
+        // Tall astral rune obelisks framing the central nave
+        (min: (-7.0, 0.0, -3.5), max: (-5.4, 9.2, -1.7), material: RuneStone, blocks_movement: true),
+        (min: (5.4, 0.0, -3.5), max: (7.0, 9.2, -1.7), material: RuneStone, blocks_movement: true),
+        (min: (-7.0, 0.0, 2.2), max: (-5.4, 9.2, 4.0), material: CathedralStone, blocks_movement: true),
+        (min: (5.4, 0.0, 2.2), max: (7.0, 9.2, 4.0), material: CathedralStone, blocks_movement: true),
+
+        // 4-step central staircase ascending to the northern astral terrace (0.35 m per step -> 1.40 m)
+        (min: (-3.0, 0.0, -4.0), max: (3.0, 0.35, -3.0), material: CathedralStone, blocks_movement: true),
+        (min: (-3.0, 0.0, -5.0), max: (3.0, 0.70, -4.0), material: CathedralStone, blocks_movement: true),
+        (min: (-3.0, 0.0, -6.0), max: (3.0, 1.05, -5.0), material: CathedralStone, blocks_movement: true),
+        (min: (-3.0, 0.0, -7.0), max: (3.0, 1.40, -6.0), material: CathedralStone, blocks_movement: true),
+
+        // Northern astral terrace and bronze railings
+        (min: (-12.0, 0.0, -12.0), max: (12.0, 1.40, -7.0), material: RuneStone, blocks_movement: true),
+        (min: (-12.0, 1.40, -7.3), max: (-3.0, 2.20, -6.9), material: BronzeTrim, blocks_movement: true),
+        (min: (3.0, 1.40, -7.3), max: (12.0, 2.20, -6.9), material: BronzeTrim, blocks_movement: true),
+    ],
+    lights: [
+        (position: (-8.8, 2.4, 5.8), color: (0.38, 0.76, 1.0), intensity: 270000.0, range: 17.0, flicker_amplitude: 0.10),
+        (position: (8.8, 2.4, 5.8), color: (0.38, 0.76, 1.0), intensity: 270000.0, range: 17.0, flicker_amplitude: 0.10),
+        (position: (-6.0, 3.6, -9.8), color: (0.68, 0.45, 1.0), intensity: 300000.0, range: 18.0, flicker_amplitude: 0.12),
+        (position: (6.0, 3.6, -9.8), color: (0.68, 0.45, 1.0), intensity: 300000.0, range: 18.0, flicker_amplitude: 0.12),
+    ],
+    props: [
+        (id: "observatory_brazier_sw", kind: Brazier, position: (-8.8, 0.0, 5.8), scale: 1.0),
+        (id: "observatory_brazier_se", kind: Brazier, position: (8.8, 0.0, 5.8), scale: 1.0),
+        (id: "observatory_brazier_nw", kind: Brazier, position: (-6.0, 1.40, -9.8), scale: 1.0),
+        (id: "observatory_brazier_ne", kind: Brazier, position: (6.0, 1.40, -9.8), scale: 1.0),
+        (id: "observatory_mana_blue", kind: ManaCrystalBlue, position: (-9.2, 0.0, 0.0), scale: 1.0),
+        (id: "observatory_mana_green", kind: ManaCrystalGreen, position: (9.2, 0.0, 0.0), scale: 1.0),
+        (id: "observatory_statue_nw", kind: AcolyteStatue, position: (-9.4, 1.40, -10.2), scale: 1.1),
+        (id: "observatory_statue_ne", kind: AcolyteStatue, position: (9.4, 1.40, -10.2), scale: 1.1),
+        (id: "observatory_portal_frame_return", kind: PortalFrame, position: (0.0, 0.0, 11.2), scale: 1.2),
+    ],
+    enemies: [
+        (id: "observatory_assassin_east", kind: ShadowAssassin, position: (4.4, 0.0, 0.5)),
+        (id: "observatory_golem_terrace", kind: IronGolem, position: (0.0, 1.40, -9.4)),
+        (id: "observatory_acolyte_west", kind: Acolyte, position: (-9.0, 0.0, 1.5)),
+        (id: "observatory_acolyte_east", kind: Acolyte, position: (9.0, 0.0, 1.5)),
+        (id: "observatory_wisp_west", kind: GargoyleWisp, position: (-3.4, 2.8, -0.5)),
+        (id: "observatory_wisp_east", kind: GargoyleWisp, position: (3.4, 2.8, -0.5)),
+        (id: "observatory_summoner_nw", kind: RuneSummoner, position: (-5.5, 1.40, -9.8)),
+        (id: "observatory_alchemist_ne", kind: PlagueAlchemist, position: (5.5, 1.40, -9.8)),
+    ],
+    seal_reward: None,
+    portals: [
+        (
+            id: "portal_return_hub",
+            label_de: "Sanktuarium",
+            target_room: "sanctuary_hub",
+            position: (0.0, 1.5, 11.0),
+            half_extents: (1.8, 2.0, 1.5),
+            required_seals: 0,
+        ),
+    ],
+    connectors: [
+        (id: "south_observatory_gate", position: (0.0, 0.0, 12.0), facing: South, width: 3.6, height: 4.0),
+        (id: "north_observatory_gate", position: (0.0, 1.40, -12.0), facing: North, width: 3.6, height: 4.0),
+    ],
+)

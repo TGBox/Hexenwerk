@@ -1,0 +1,86 @@
+(
+    id: "chamber_bone_ossuary",
+    title_de: "Knochen-Ossuarium",
+    ambient_color: (0.24, 0.20, 0.22),
+    ambient_brightness: 126.0,
+    fog_color: (0.06, 0.04, 0.05),
+    fog_density: 0.025,
+    player_spawn: (0.0, 0.0, 10.5),
+    player_yaw_deg: 0.0,
+    solids: [
+        // Main ossuary crypt floor
+        (min: (-12.0, -0.5, -13.0), max: (12.0, 0.0, 13.0), material: CryptFloor, blocks_movement: true),
+        // Vaulted obsidian ceiling and timber cross-beams
+        (min: (-12.5, 9.5, -13.5), max: (12.5, 10.1, 13.5), material: Obsidian, blocks_movement: true),
+        (min: (-12.0, 8.6, 3.0), max: (12.0, 9.5, 4.0), material: DarkWood, blocks_movement: true),
+        (min: (-12.0, 8.6, -4.0), max: (12.0, 9.5, -3.0), material: DarkWood, blocks_movement: true),
+
+        // Perimeter walls
+        (min: (-12.5, 0.0, -13.5), max: (12.5, 9.5, -13.0), material: MossyBrick, blocks_movement: true),
+        (min: (-12.5, 0.0, 13.0), max: (12.5, 9.5, 13.5), material: CathedralStone, blocks_movement: true),
+        (min: (-12.5, 0.0, -13.0), max: (-12.0, 9.5, 13.0), material: MossyBrick, blocks_movement: true),
+        (min: (12.0, 0.0, -13.0), max: (12.5, 9.5, 13.0), material: MossyBrick, blocks_movement: true),
+
+        // Raised DarkWood side catwalks (single-step 0.35 m height)
+        (min: (-12.0, 0.0, -7.5), max: (-8.2, 0.35, 6.0), material: DarkWood, blocks_movement: true),
+        (min: (8.2, 0.0, -7.5), max: (12.0, 0.35, 6.0), material: DarkWood, blocks_movement: true),
+
+        // Flanking ossuary tomb pillars
+        (min: (-7.0, 0.0, 2.0), max: (-5.2, 8.6, 3.8), material: CathedralStone, blocks_movement: true),
+        (min: (5.2, 0.0, 2.0), max: (7.0, 8.6, 3.8), material: CathedralStone, blocks_movement: true),
+        (min: (-7.0, 0.0, -3.8), max: (-5.2, 8.6, -2.0), material: CathedralStone, blocks_movement: true),
+        (min: (5.2, 0.0, -3.8), max: (7.0, 8.6, -2.0), material: CathedralStone, blocks_movement: true),
+
+        // Central 3-step staircase ascending to the north ossuary altar (0.35 m per step -> 1.05 m)
+        (min: (-3.2, 0.0, -5.5), max: (3.2, 0.35, -4.5), material: CathedralStone, blocks_movement: true),
+        (min: (-3.2, 0.0, -6.5), max: (3.2, 0.70, -5.5), material: CathedralStone, blocks_movement: true),
+        (min: (-3.2, 0.0, -7.5), max: (3.2, 1.05, -6.5), material: CathedralStone, blocks_movement: true),
+
+        // Northern ossuary runestone platform and bronze railings
+        (min: (-12.0, 0.0, -13.0), max: (12.0, 1.05, -7.5), material: RuneStone, blocks_movement: true),
+        (min: (-12.0, 1.05, -7.8), max: (-3.2, 1.85, -7.4), material: BronzeTrim, blocks_movement: true),
+        (min: (3.2, 1.05, -7.8), max: (12.0, 1.85, -7.4), material: BronzeTrim, blocks_movement: true),
+    ],
+    lights: [
+        (position: (-9.2, 2.4, 4.5), color: (1.0, 0.52, 0.24), intensity: 260000.0, range: 16.0, flicker_amplitude: 0.14),
+        (position: (9.2, 2.4, 4.5), color: (1.0, 0.52, 0.24), intensity: 260000.0, range: 16.0, flicker_amplitude: 0.14),
+        (position: (-5.8, 3.2, -10.2), color: (0.76, 0.36, 0.96), intensity: 280000.0, range: 17.0, flicker_amplitude: 0.12),
+        (position: (5.8, 3.2, -10.2), color: (0.76, 0.36, 0.96), intensity: 280000.0, range: 17.0, flicker_amplitude: 0.12),
+    ],
+    props: [
+        (id: "ossuary_brazier_sw", kind: Brazier, position: (-9.2, 0.35, 4.5), scale: 1.0),
+        (id: "ossuary_brazier_se", kind: Brazier, position: (9.2, 0.35, 4.5), scale: 1.0),
+        (id: "ossuary_brazier_nw", kind: Brazier, position: (-5.8, 1.05, -10.2), scale: 1.0),
+        (id: "ossuary_brazier_ne", kind: Brazier, position: (5.8, 1.05, -10.2), scale: 1.0),
+        (id: "ossuary_mana_blue", kind: ManaCrystalBlue, position: (-9.8, 0.35, -1.5), scale: 1.0),
+        (id: "ossuary_mana_green", kind: ManaCrystalGreen, position: (9.8, 0.35, -1.5), scale: 1.0),
+        (id: "ossuary_relic_nw", kind: StoneRelic, position: (-9.5, 1.05, -10.5), scale: 1.1),
+        (id: "ossuary_relic_ne", kind: StoneRelic, position: (9.5, 1.05, -10.5), scale: 1.1),
+        (id: "ossuary_portal_frame_return", kind: PortalFrame, position: (0.0, 0.0, 12.2), scale: 1.2),
+    ],
+    enemies: [
+        (id: "ossuary_assassin_mid", kind: ShadowAssassin, position: (-4.2, 0.0, 0.8)),
+        (id: "ossuary_golem_center", kind: IronGolem, position: (0.0, 0.0, 1.0)),
+        (id: "ossuary_acolyte_west", kind: Acolyte, position: (-9.6, 0.35, 0.0)),
+        (id: "ossuary_acolyte_east", kind: Acolyte, position: (9.6, 0.35, 0.0)),
+        (id: "ossuary_wisp_west", kind: GargoyleWisp, position: (-3.6, 2.5, -1.5)),
+        (id: "ossuary_wisp_east", kind: GargoyleWisp, position: (3.6, 2.5, -1.5)),
+        (id: "ossuary_summoner_altar", kind: RuneSummoner, position: (0.0, 1.05, -10.4)),
+        (id: "ossuary_alchemist_east", kind: PlagueAlchemist, position: (5.8, 1.05, -10.0)),
+    ],
+    seal_reward: None,
+    portals: [
+        (
+            id: "portal_return_hub",
+            label_de: "Sanktuarium",
+            target_room: "sanctuary_hub",
+            position: (0.0, 1.5, 12.0),
+            half_extents: (1.8, 2.0, 1.5),
+            required_seals: 0,
+        ),
+    ],
+    connectors: [
+        (id: "south_ossuary_gate", position: (0.0, 0.0, 13.0), facing: South, width: 3.6, height: 4.0),
+        (id: "north_ossuary_gate", position: (0.0, 1.05, -13.0), facing: North, width: 3.6, height: 4.0),
+    ],
+)

@@ -388,7 +388,7 @@ fn roguelite_blueprints_validate_across_all_pool_rooms_and_boss() {
     rooms.insert("boss_altar".to_string(), boss);
 
     let mut seen_bosses = std::collections::HashSet::new();
-    for seed in 1_u64..40 {
+    for seed in 1_u64..60 {
         let bp = RunBlueprint::generate(seed, 3);
         assert!(
             bp.validate_rooms(&rooms),
@@ -402,6 +402,7 @@ fn roguelite_blueprints_validate_across_all_pool_rooms_and_boss() {
     }
     assert!(seen_bosses.contains(&EnemyKind::SanctuaryBoss));
     assert!(seen_bosses.contains(&EnemyKind::ArchAlchemist));
+    assert!(seen_bosses.contains(&EnemyKind::AstralArchon));
 }
 
 #[test]
@@ -440,5 +441,49 @@ fn stitched_roguelite_floor_is_walkable_across_carved_archway() {
         (pos[1] - 1.05).abs() < 0.08,
         "player should stand smoothly on 1.05 m dais/vault floor, got y={}",
         pos[1]
+    );
+}
+
+#[test]
+fn roster_three_chambers_validate_stairs_and_stitched_archways() {
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/rooms");
+    let ossuary = RoomDefinition::load_from_file(&base.join("chamber_bone_ossuary.ron"))
+        .expect("chamber_bone_ossuary.ron should load");
+    let observatory =
+        RoomDefinition::load_from_file(&base.join("chamber_astral_observatory.ron"))
+            .expect("chamber_astral_observatory.ron should load");
+
+    for room in [&ossuary, &observatory] {
+        for kind in EnemyKind::ROGUELITE_STANDARD {
+            assert!(
+                room.enemies.iter().any(|e| e.kind == kind),
+                "{} should contain {kind:?}",
+                room.id
+            );
+        }
+        for kind in EnemyKind::ROSTER_THREE {
+            assert!(
+                room.enemies.iter().any(|e| e.kind == kind),
+                "{} should contain Roster 3.0 enemy {kind:?}",
+                room.id
+            );
+        }
+    }
+
+    let stitched = RoomDefinition::stitch_chain(&[&ossuary, &observatory], 0.5)
+        .expect("ossuary -> observatory stitched chain should validate");
+    assert_eq!(stitched.segments.len(), 2);
+
+    let world = CollisionWorld::from_room(&stitched.definition);
+    let collider = CylinderCollider::default();
+    let mut pos = [0.0, 0.0, 4.0];
+    for _ in 0..240 {
+        let step = world.move_and_slide(pos, [0.0, -2.0, -6.0], collider, 1.0 / 60.0);
+        pos = step.position;
+    }
+    assert!(
+        pos[2] < -16.0,
+        "player should traverse carved archway from bone ossuary into astral observatory, got z={}",
+        pos[2]
     );
 }

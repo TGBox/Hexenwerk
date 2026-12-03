@@ -1,12 +1,20 @@
 # Changelog
 
+## SemVer v0.11.1
+
+- 2026-12-03 (62601b1): feat: add roster 3.0, 2 new vertical arenas, third boss, add run inspector, add rune synergies 2.0, add world ambience and movement sounds
+
 ## SemVer v0.10.0
 
-- 2026-12-02: feat: modularize `hud/` and `visuals/`, add procedural adaptive music with sidechain ducking, hit-stop, directional damage indicators, landing dip, Overdrive FOV kick, and cohesive dark-fantasy pixel-art overhaul with selective emissive masks (`v0.10.0`)
+- 2026-12-02 (ddbf966): Merge pull request #12 from TGBox/next
+- 2026-12-02 (e26b627): fix: fix special characters and UI symbols, fix layout of ui elements, fix plastic 3d models and runestone lighting, fix mana refill in sancturay being too slow
+- 2026-12-02 (9b67748): Merge pull request #11 from TGBox/polish
+- 2026-12-02 (f67344e): fix: fix urgent maintainability issues with overly long files, feat: add adaptive music system that reacts to the game, update hit visualization and time stretch mechanics on heavy impacts, update sprites to have dark fantasy pixel styles, including emmissive masks for lighting effects
 
 ## SemVer v0.9.0
 
-- 2026-12-02 (dfbcf33): feat: finished r5 - connected dungeon stages, meta progression and curse levels - improvements in the ui
+- 2026-12-02 (2021e46): Merge pull request #10 from TGBox/r5
+- 2026-12-02 (e19e925): feat: finished r5 - connected dungeon stages, meta progression and curse levels - improvements in the ui
 
 ## SemVer v0.8.0
 

@@ -25,6 +25,7 @@ pub(super) enum ProjectileVisualKind {
     AcidFlask,
     ShadowBolt,
     HexSpore,
+    AstralOrb,
 }
 
 /// Central registry supplying materials, 2.5D sprite quads, and low-poly 3D prototypes.
@@ -797,6 +798,18 @@ impl VisualRegistry {
                 Color::srgb(0.32, 1.0, 0.54),
                 0.54,
             ),
+            EnemyKind::AstralArchon => (
+                ProjectileVisualKind::AstralOrb,
+                self.lowpoly_materials.frost_crystal.clone(),
+                Color::srgb(0.45, 0.85, 1.0),
+                0.55,
+            ),
+            EnemyKind::RuneSummoner => (
+                ProjectileVisualKind::SerpentBolt,
+                self.lowpoly_materials.blue_crystal.clone(),
+                Color::srgb(0.36, 0.78, 1.0),
+                0.42,
+            ),
             _ => (
                 ProjectileVisualKind::CultistBolt,
                 self.lowpoly_materials.enemy_violet.clone(),
@@ -1426,6 +1439,146 @@ impl VisualRegistry {
                                 .with_scale(Vec3::splat(0.42)),
                         ),
                     );
+                }
+            }
+            EnemyKind::ShadowAssassin => {
+                // Sleek obsidian cloak, crimson scarf, violet eyes, and twin crescent daggers
+                parts.push(self.creature_part(
+                    commands,
+                    &m.hood_cone,
+                    &mat.shadow_cloth,
+                    Transform::from_xyz(0.0, 0.78, 0.0).with_scale(Vec3::new(1.5, 2.0, 1.3)),
+                ));
+                parts.push(self.creature_part(
+                    commands,
+                    &m.armor_torso,
+                    &mat.shadow_cloth,
+                    Transform::from_xyz(0.0, 1.32, 0.0).with_scale(Vec3::new(0.74, 0.68, 0.58)),
+                ));
+                parts.push(self.creature_part(
+                    commands,
+                    &m.oct_pedestal,
+                    &mat.crimson,
+                    Transform::from_xyz(0.0, 1.54, 0.0).with_scale(Vec3::new(0.48, 0.16, 0.44)),
+                ));
+                parts.push(self.creature_part(
+                    commands,
+                    &m.orb,
+                    &mat.void_black,
+                    Transform::from_xyz(0.0, 1.66, 0.06).with_scale(Vec3::splat(0.62)),
+                ));
+                for side in [-1.0_f32, 1.0] {
+                    parts.push(self.creature_part(
+                        commands,
+                        &m.eye,
+                        &mat.eye_violet,
+                        Transform::from_xyz(side * 0.07, 1.68, 0.22),
+                    ));
+                    parts.push(self.creature_limb(
+                        commands,
+                        &mat.shadow_cloth,
+                        Vec3::new(side * 0.24, 1.38, 0.02),
+                        Vec3::new(side * 0.36, 0.92, 0.24),
+                        0.08,
+                    ));
+                    parts.push(self.creature_part(
+                        commands,
+                        &m.curved_sickle,
+                        &mat.steel,
+                        Transform::from_xyz(side * 0.38, 0.80, 0.34).with_scale(Vec3::splat(0.65)),
+                    ));
+                }
+            }
+            EnemyKind::RuneSummoner => {
+                // Indigo hooded mage with horned bronze crest and levitating rune spire
+                parts.push(self.creature_part(
+                    commands,
+                    &m.hood_cone,
+                    &mat.shadow_cloth,
+                    Transform::from_xyz(0.0, 0.92, 0.0).with_scale(Vec3::new(1.75, 2.35, 1.45)),
+                ));
+                parts.push(self.creature_part(
+                    commands,
+                    &m.armor_torso,
+                    &mat.dark_bronze,
+                    Transform::from_xyz(0.0, 1.58, 0.0).with_scale(Vec3::new(0.92, 0.28, 0.72)),
+                ));
+                parts.push(self.creature_part(
+                    commands,
+                    &m.crystal_spire,
+                    &mat.blue_crystal,
+                    Transform::from_xyz(0.0, 1.42, 0.28).with_scale(Vec3::splat(0.42)),
+                ));
+                parts.push(self.creature_part(
+                    commands,
+                    &m.orb,
+                    &mat.void_black,
+                    Transform::from_xyz(0.0, 1.90, 0.05).with_scale(Vec3::splat(0.68)),
+                ));
+                for side in [-1.0_f32, 1.0] {
+                    parts.push(self.creature_part(
+                        commands,
+                        &m.eye,
+                        &mat.frost_crystal,
+                        Transform::from_xyz(side * 0.08, 1.92, 0.24),
+                    ));
+                    parts.push(
+                        self.creature_part(
+                            commands,
+                            &m.crystal_shard,
+                            &mat.dark_bronze,
+                            Transform::from_xyz(side * 0.18, 2.18, 0.0)
+                                .with_rotation(Quat::from_rotation_z(-side * 0.32))
+                                .with_scale(Vec3::new(0.16, 0.55, 0.16)),
+                        ),
+                    );
+                }
+            }
+            EnemyKind::AstralArchon => {
+                // Levitating astral sovereign with swept bronze wing blades and radiant frost-blue core
+                parts.push(self.creature_part(
+                    commands,
+                    &m.hood_cone,
+                    &mat.shadow_cloth,
+                    Transform::from_xyz(0.0, 1.28, 0.0).with_scale(Vec3::new(2.2, 2.6, 1.8)),
+                ));
+                parts.push(self.creature_part(
+                    commands,
+                    &m.armor_torso,
+                    &mat.steel,
+                    Transform::from_xyz(0.0, 2.02, 0.0).with_scale(Vec3::new(1.32, 0.92, 0.95)),
+                ));
+                parts.push(self.creature_part(
+                    commands,
+                    &m.crystal_spire,
+                    &mat.frost_crystal,
+                    Transform::from_xyz(0.0, 2.02, 0.34).with_scale(Vec3::splat(0.62)),
+                ));
+                parts.push(self.creature_part(
+                    commands,
+                    &m.orb,
+                    &mat.void_black,
+                    Transform::from_xyz(0.0, 2.74, 0.06).with_scale(Vec3::splat(0.88)),
+                ));
+                for (x, y) in [(-0.11, 2.76), (0.11, 2.76), (0.0, 2.90)] {
+                    parts.push(self.creature_part(
+                        commands,
+                        &m.eye,
+                        &mat.frost_crystal,
+                        Transform::from_xyz(x, y, 0.34),
+                    ));
+                }
+                for side in [-1.0_f32, 1.0] {
+                    parts.push(self.creature_part(
+                        commands,
+                        &m.bat_wing,
+                        &mat.dark_bronze,
+                        Transform::from_xyz(side * 0.72, 2.15, -0.18).with_scale(Vec3::new(
+                            side * 1.45,
+                            1.55,
+                            1.3,
+                        )),
+                    ));
                 }
             }
         }

@@ -42,6 +42,73 @@ pub struct ModifierDef {
     pub effects: Vec<ModifierEffect>,
 }
 
+/// Automatic Duo-Synergies unlocked when complementary relic effects stack.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DuoSynergyId {
+    /// Frost chill + Chain Lightning -> +20% weapon damage & +15% chain arc damage.
+    ShatterStorm,
+    /// Life-steal on kill + Overdrive charge boost -> +25% overdrive charge & +4 HP on kill.
+    CrimsonFrenzy,
+    /// Extra projectiles + Mana cost reduction/siphon -> -12% fire cooldown & +4 mana on kill.
+    ArcaneBarrage,
+    /// Artifact potency + Weapon tempo/damage -> -15% incoming damage & +20% artifact potency.
+    AlchemicalAegis,
+}
+
+/// Descriptive metadata for one Duo-Synergy displayed in HUD & reward cards.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DuoSynergySpec {
+    /// Synergy identifier.
+    pub id: DuoSynergyId,
+    /// Localized German synergy title.
+    pub name_de: &'static str,
+    /// Localized German trigger condition.
+    pub requirement_de: &'static str,
+    /// Localized German bonus description.
+    pub bonus_de: &'static str,
+}
+
+impl DuoSynergyId {
+    /// Canonical list of all Duo-Synergies in R6.
+    pub const ALL: [Self; 4] = [
+        Self::ShatterStorm,
+        Self::CrimsonFrenzy,
+        Self::ArcaneBarrage,
+        Self::AlchemicalAegis,
+    ];
+}
+
+/// Returns display and bonus metadata for `id`.
+#[must_use]
+pub const fn duo_synergy_spec(id: DuoSynergyId) -> DuoSynergySpec {
+    match id {
+        DuoSynergyId::ShatterStorm => DuoSynergySpec {
+            id,
+            name_de: "Splittersturm",
+            requirement_de: "Frost-Effekt + Kettenblitz",
+            bonus_de: "+20 % Waffenschaden · +15 % Blitz-Übersprung",
+        },
+        DuoSynergyId::CrimsonFrenzy => DuoSynergySpec {
+            id,
+            name_de: "Blutrausch",
+            requirement_de: "Lebensraub + Overdrive-Ladung",
+            bonus_de: "+25 % Overdrive-Ladung · +4 LP pro Kill",
+        },
+        DuoSynergyId::ArcaneBarrage => DuoSynergySpec {
+            id,
+            name_de: "Arkane Salve",
+            requirement_de: "Extra-Projektile + Manaspar/Siphon",
+            bonus_de: "-12 % Abklingzeit · +4 Mana pro Kill",
+        },
+        DuoSynergyId::AlchemicalAegis => DuoSynergySpec {
+            id,
+            name_de: "Alchemie-Aegis",
+            requirement_de: "Artefakt-Stärke + Waffenfokus",
+            bonus_de: "-15 % erlittener Schaden · +20 % Artefakt-Kraft",
+        },
+    }
+}
+
 /// Active collection of stacked weapon and artifact modifiers.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CombatModifiers {
@@ -89,49 +156,169 @@ impl CombatModifiers {
         factor.clamp(min, max)
     }
 
-    /// Combined damage multiplier clamped to `0.25..=4.0`.
-    #[must_use]
-    pub fn damage_multiplier(&self) -> f32 {
+    fn base_damage_multiplier(&self) -> f32 {
         self.aggregate_product(0.25, 4.0, |e| match e {
             ModifierEffect::WeaponDamageMultiplier(v) => Some(v),
             _ => None,
         })
     }
 
-    /// Combined cooldown multiplier clamped to `0.35..=2.5`.
-    #[must_use]
-    pub fn cooldown_multiplier(&self) -> f32 {
+    fn base_cooldown_multiplier(&self) -> f32 {
         self.aggregate_product(0.35, 2.5, |e| match e {
             ModifierEffect::FireCooldownMultiplier(v) => Some(v),
             _ => None,
         })
     }
 
-    /// Combined mana-cost multiplier clamped to `0.25..=2.5`.
-    #[must_use]
-    pub fn mana_cost_multiplier(&self) -> f32 {
+    fn base_mana_cost_multiplier(&self) -> f32 {
         self.aggregate_product(0.25, 2.5, |e| match e {
             ModifierEffect::ManaCostMultiplier(v) => Some(v),
             _ => None,
         })
     }
 
-    /// Combined artifact potency multiplier clamped to `0.50..=3.0`.
-    #[must_use]
-    pub fn artifact_potency_multiplier(&self) -> f32 {
+    fn base_artifact_potency_multiplier(&self) -> f32 {
         self.aggregate_product(0.50, 3.0, |e| match e {
             ModifierEffect::ArtifactPotencyMultiplier(v) => Some(v),
             _ => None,
         })
     }
 
-    /// Combined Tome-of-Overdrive charge multiplier clamped to `0.25..=3.0`.
-    #[must_use]
-    pub fn overdrive_charge_multiplier(&self) -> f32 {
+    fn base_overdrive_charge_multiplier(&self) -> f32 {
         self.aggregate_product(0.25, 3.0, |e| match e {
             ModifierEffect::OverdriveChargeMultiplier(v) => Some(v),
             _ => None,
         })
+    }
+
+    fn base_lifesteal_on_kill(&self) -> i32 {
+        self.aggregate_sum_i32(40, |e| match e {
+            ModifierEffect::LifeStealOnKill(v) => Some(v),
+            _ => None,
+        })
+    }
+
+    fn base_mana_on_kill(&self) -> i32 {
+        self.aggregate_sum_i32(30, |e| match e {
+            ModifierEffect::ManaOnKill(v) => Some(v),
+            _ => None,
+        })
+    }
+
+    fn base_frost_proc_secs(&self) -> f32 {
+        self.aggregate_sum_f32(5.0, |e| match e {
+            ModifierEffect::FrostProcSecs(v) => Some(v),
+            _ => None,
+        })
+    }
+
+    fn base_chain_lightning_pct(&self) -> f32 {
+        self.aggregate_sum_f32(0.75, |e| match e {
+            ModifierEffect::ChainLightningPct(v) => Some(v),
+            _ => None,
+        })
+    }
+
+    fn base_incoming_damage_multiplier(&self) -> f32 {
+        self.aggregate_product(0.50, 2.0, |e| match e {
+            ModifierEffect::IncomingDamageMultiplier(v) => Some(v),
+            _ => None,
+        })
+    }
+
+    /// Returns all Duo-Synergies currently satisfied by stacked modifiers (requires >= 2 runes).
+    #[must_use]
+    pub fn active_duo_synergies(&self) -> Vec<DuoSynergyId> {
+        if self.modifiers.len() < 2 {
+            return Vec::new();
+        }
+        let mut active = Vec::new();
+        if self.base_frost_proc_secs() > 0.0 && self.base_chain_lightning_pct() > 0.0 {
+            active.push(DuoSynergyId::ShatterStorm);
+        }
+        if self.base_lifesteal_on_kill() > 0 && self.base_overdrive_charge_multiplier() > 1.01 {
+            active.push(DuoSynergyId::CrimsonFrenzy);
+        }
+        if self.extra_projectiles() > 0
+            && (self.base_mana_cost_multiplier() < 0.99 || self.base_mana_on_kill() > 0)
+        {
+            active.push(DuoSynergyId::ArcaneBarrage);
+        }
+        if self.base_artifact_potency_multiplier() > 1.01
+            && (self.base_damage_multiplier() > 1.01 || self.base_cooldown_multiplier() < 0.99)
+        {
+            active.push(DuoSynergyId::AlchemicalAegis);
+        }
+        active
+    }
+
+    /// Returns true if Duo-Synergy `id` is currently active.
+    #[must_use]
+    pub fn has_duo_synergy(&self, id: DuoSynergyId) -> bool {
+        self.active_duo_synergies().contains(&id)
+    }
+
+    /// Returns which new Duo-Synergies would activate if `candidate` were added.
+    #[must_use]
+    pub fn preview_new_synergies(&self, candidate: &ModifierDef) -> Vec<DuoSynergyId> {
+        let before = self.active_duo_synergies();
+        let mut simulated = self.clone();
+        simulated.add(candidate.clone());
+        simulated
+            .active_duo_synergies()
+            .into_iter()
+            .filter(|id| !before.contains(id))
+            .collect()
+    }
+
+    /// Combined damage multiplier clamped to `0.25..=4.0`.
+    #[must_use]
+    pub fn damage_multiplier(&self) -> f32 {
+        let bonus = if self.has_duo_synergy(DuoSynergyId::ShatterStorm) {
+            1.20
+        } else {
+            1.0
+        };
+        (self.base_damage_multiplier() * bonus).clamp(0.25, 4.0)
+    }
+
+    /// Combined cooldown multiplier clamped to `0.35..=2.5`.
+    #[must_use]
+    pub fn cooldown_multiplier(&self) -> f32 {
+        let bonus = if self.has_duo_synergy(DuoSynergyId::ArcaneBarrage) {
+            0.88
+        } else {
+            1.0
+        };
+        (self.base_cooldown_multiplier() * bonus).clamp(0.35, 2.5)
+    }
+
+    /// Combined mana-cost multiplier clamped to `0.25..=2.5`.
+    #[must_use]
+    pub fn mana_cost_multiplier(&self) -> f32 {
+        self.base_mana_cost_multiplier()
+    }
+
+    /// Combined artifact potency multiplier clamped to `0.50..=3.0`.
+    #[must_use]
+    pub fn artifact_potency_multiplier(&self) -> f32 {
+        let bonus = if self.has_duo_synergy(DuoSynergyId::AlchemicalAegis) {
+            1.20
+        } else {
+            1.0
+        };
+        (self.base_artifact_potency_multiplier() * bonus).clamp(0.50, 3.0)
+    }
+
+    /// Combined Tome-of-Overdrive charge multiplier clamped to `0.25..=3.0`.
+    #[must_use]
+    pub fn overdrive_charge_multiplier(&self) -> f32 {
+        let bonus = if self.has_duo_synergy(DuoSynergyId::CrimsonFrenzy) {
+            1.25
+        } else {
+            1.0
+        };
+        (self.base_overdrive_charge_multiplier() * bonus).clamp(0.25, 3.0)
     }
 
     fn aggregate_sum_f32<F>(&self, max: f32, extract: F) -> f32
@@ -185,46 +372,51 @@ impl CombatModifiers {
     /// Health restored per enemy kill, clamped to `0..=40`.
     #[must_use]
     pub fn lifesteal_on_kill(&self) -> i32 {
-        self.aggregate_sum_i32(40, |e| match e {
-            ModifierEffect::LifeStealOnKill(v) => Some(v),
-            _ => None,
-        })
+        let bonus = if self.has_duo_synergy(DuoSynergyId::CrimsonFrenzy) {
+            4
+        } else {
+            0
+        };
+        (self.base_lifesteal_on_kill().saturating_add(bonus)).clamp(0, 40)
     }
 
     /// Blue and Green mana restored per enemy kill, clamped to `0..=30`.
     #[must_use]
     pub fn mana_on_kill(&self) -> i32 {
-        self.aggregate_sum_i32(30, |e| match e {
-            ModifierEffect::ManaOnKill(v) => Some(v),
-            _ => None,
-        })
+        let bonus = if self.has_duo_synergy(DuoSynergyId::ArcaneBarrage) {
+            4
+        } else {
+            0
+        };
+        (self.base_mana_on_kill().saturating_add(bonus)).clamp(0, 30)
     }
 
     /// Chill duration applied to enemies on weapon hit in seconds, clamped to `0.0..=5.0`.
     #[must_use]
     pub fn frost_proc_secs(&self) -> f32 {
-        self.aggregate_sum_f32(5.0, |e| match e {
-            ModifierEffect::FrostProcSecs(v) => Some(v),
-            _ => None,
-        })
+        self.base_frost_proc_secs()
     }
 
     /// Fraction of weapon hit damage arced to a nearby secondary enemy, clamped to `0.0..=0.75`.
     #[must_use]
     pub fn chain_lightning_pct(&self) -> f32 {
-        self.aggregate_sum_f32(0.75, |e| match e {
-            ModifierEffect::ChainLightningPct(v) => Some(v),
-            _ => None,
-        })
+        let bonus = if self.has_duo_synergy(DuoSynergyId::ShatterStorm) {
+            0.15
+        } else {
+            0.0
+        };
+        (self.base_chain_lightning_pct() + bonus).clamp(0.0, 0.75)
     }
 
     /// Combined incoming damage multiplier clamped to `0.50..=2.0`.
     #[must_use]
     pub fn incoming_damage_multiplier(&self) -> f32 {
-        self.aggregate_product(0.50, 2.0, |e| match e {
-            ModifierEffect::IncomingDamageMultiplier(v) => Some(v),
-            _ => None,
-        })
+        let bonus = if self.has_duo_synergy(DuoSynergyId::AlchemicalAegis) {
+            0.85
+        } else {
+            1.0
+        };
+        (self.base_incoming_damage_multiplier() * bonus).clamp(0.50, 2.0)
     }
 
     /// Applies stacked modifiers onto `spec`, leaving base MVP stats untouched when empty.
@@ -377,5 +569,48 @@ mod tests {
             panic!("synergy modifiers should deserialize from RON");
         };
         assert_eq!(decoded, modifiers);
+    }
+
+    #[test]
+    fn duo_synergies_preview_and_boost_all_four_pairs() {
+        let mut m = CombatModifiers::default();
+        let frost = ModifierDef {
+            id: "frost".to_string(),
+            label_de: "Frost".to_string(),
+            effects: vec![ModifierEffect::FrostProcSecs(2.0)],
+        };
+        let lightning = ModifierDef {
+            id: "lightning".to_string(),
+            label_de: "Blitz".to_string(),
+            effects: vec![ModifierEffect::ChainLightningPct(0.40)],
+        };
+        m.add(frost);
+        assert!(m.active_duo_synergies().is_empty());
+        assert_eq!(
+            m.preview_new_synergies(&lightning),
+            vec![DuoSynergyId::ShatterStorm]
+        );
+        m.add(lightning);
+        assert!(m.has_duo_synergy(DuoSynergyId::ShatterStorm));
+        assert!((m.damage_multiplier() - 1.20).abs() < 1e-4);
+        assert!((m.chain_lightning_pct() - 0.55).abs() < 1e-4);
+
+        m.add(ModifierDef {
+            id: "vamp".to_string(),
+            label_de: "Blut".to_string(),
+            effects: vec![
+                ModifierEffect::LifeStealOnKill(8),
+                ModifierEffect::OverdriveChargeMultiplier(1.2),
+                ModifierEffect::ExtraProjectiles(1),
+                ModifierEffect::ManaCostMultiplier(0.85),
+                ModifierEffect::ArtifactPotencyMultiplier(1.3),
+                ModifierEffect::WeaponDamageMultiplier(1.1),
+            ],
+        });
+        assert_eq!(m.active_duo_synergies().len(), 4);
+        assert_eq!(m.lifesteal_on_kill(), 12);
+        assert_eq!(m.mana_on_kill(), 4);
+        assert!(m.cooldown_multiplier() < 0.90);
+        assert!(m.incoming_damage_multiplier() < 0.90);
     }
 }

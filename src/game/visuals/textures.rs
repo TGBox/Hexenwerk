@@ -384,6 +384,12 @@ pub(super) fn generate_projectile_sprite(kind: ProjectileVisualKind) -> Image {
         ProjectileVisualKind::HexSpore => {
             ([22, 58, 16], [64, 154, 42], [138, 236, 90], [228, 255, 188])
         }
+        ProjectileVisualKind::AstralOrb => (
+            [24, 34, 88],
+            [68, 118, 224],
+            [138, 214, 255],
+            [236, 252, 255],
+        ),
     };
 
     c.ellipse(16.0, 16.0, 11.5, 11.5, rim);

@@ -5,6 +5,7 @@ use bevy::prelude::*;
 use bevy::ui_widgets::Button as UiButton;
 
 use crate::domain::combat::PlayerCombatState;
+use crate::domain::modifiers::duo_synergy_spec;
 use crate::domain::persistence::{ascension_spec, MetaProgression, MetaUpgradeId};
 use crate::domain::roguelite::{ChamberMutator, RelicRarity, RunState, ShrineOffer};
 use crate::game::state::{PlayerCombat, RogueliteStatsRes, RunStateRes};
@@ -113,14 +114,15 @@ fn build_run_reward_ui(
                     TextColor(TEXT_GOLD),
                     TextLayout::justify(Justify::Center),
                 ));
+                let heal_amt = run_state.post_chamber_heal_amount();
                 let reward_prompt = if run_state.current_mutator() == ChamberMutator::EliteGauntlet
                 {
                     format!(
-                        "Elite-Kammer {stage_num}/{total} geräumt (Seed #{seed}){boss_preview} – Seltene Rune garantiert + Bonus-Artefakt!"
+                        "Elite-Kammer {stage_num}/{total} geräumt (Seed #{seed}){boss_preview} – Seltene Rune garantiert + Bonus-Artefakt (+{heal_amt} LP & +25 Mana)!"
                     )
                 } else {
                     format!(
-                        "Kammer {stage_num}/{total} geräumt (Seed #{seed}){boss_preview} – Wähle 1 Synergie (+25 LP & +25 Mana):"
+                        "Kammer {stage_num}/{total} geräumt (Seed #{seed}){boss_preview} – Wähle 1 Synergie (+{heal_amt} LP & +25 Mana):"
                     )
                 };
                 panel.spawn((
@@ -188,6 +190,19 @@ fn build_run_reward_ui(
                                     fonts.regular(14.0),
                                     TextColor(TEXT_PARCHMENT),
                                 ));
+                                let unlocked =
+                                    combat.modifiers.preview_new_synergies(&relic.modifier);
+                                if let Some(&syn_id) = unlocked.first() {
+                                    let spec = duo_synergy_spec(syn_id);
+                                    card.spawn((
+                                        Text::new(format!(
+                                            "+ Duo-Synergie: {} ({})",
+                                            spec.name_de, spec.bonus_de
+                                        )),
+                                        fonts.bold(12.5),
+                                        TextColor(TEXT_GOLD),
+                                    ));
+                                }
                             });
                         }
                     });

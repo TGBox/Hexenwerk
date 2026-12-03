@@ -9,6 +9,7 @@ use bevy::window::{PrimaryWindow, WindowMode};
 
 use crate::domain::audio_synth::SfxId;
 use crate::domain::combat::{ArtifactKind, ManaPoolKind, PlayerCombatState};
+use crate::domain::modifiers::duo_synergy_spec;
 use crate::domain::persistence::UserSettings;
 use crate::domain::roguelite::{
     current_daily_seed, ClaimedReward, RunState, SeededRng, ShrineOutcome,
@@ -164,6 +165,11 @@ pub(super) fn on_menu_button_activate(
             {
                 let label = relic.modifier.label_de.clone();
                 let heal_amt = flow.run_state.0.post_chamber_heal_amount();
+                let new_synergies = fx
+                    .player_combat
+                    .0
+                    .modifiers
+                    .preview_new_synergies(&relic.modifier);
                 fx.player_combat.0.modifiers.add(relic.modifier);
                 fx.player_combat.0.heal(heal_amt);
                 fx.player_combat.0.add_mana(ManaPoolKind::Blue, 25);
@@ -174,9 +180,21 @@ pub(super) fn on_menu_button_activate(
                 } else {
                     String::new()
                 };
-                fx.feedback
-                    .set_notice(format!("Rune erhalten: {label}!{bonus_note}"), 2.8);
-                fx.sfx.write(PlaySfx::new(SfxId::WingSealPickup));
+                let synergy_note = if let Some(&syn_id) = new_synergies.first() {
+                    format!(" · Duo-Synergie: {}!", duo_synergy_spec(syn_id).name_de)
+                } else {
+                    String::new()
+                };
+                fx.feedback.set_notice(
+                    format!("Rune erhalten: {label}!{bonus_note}{synergy_note}"),
+                    3.2,
+                );
+                let cue = if new_synergies.is_empty() {
+                    SfxId::WingSealPickup
+                } else {
+                    SfxId::WingSealUnlock
+                };
+                fx.sfx.write(PlaySfx::new(cue));
                 if let Some(room_id) = next_room {
                     flow.room_transition.0 = Some(room_id);
                     flow.next_state.set(AppState::Playing);
